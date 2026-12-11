@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "basic_think_and_text",
+      "tools_as_text": true,
+      "chunks": ["<think>plan</think>answer"],
+      "expected": [
+        { "kind": "thinking", "value": "plan" },
+        { "kind": "text", "value": "answer" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "split_tags_across_chunks",
+      "tools_as_text": true,
+      "chunks": [
+        "<thi",
+        "nk>hmm</th",
+        "ink>Hello <tool",
+        "_call>{\"name\":\"x\"}</tool_c",
+        "all> bye"
+      ],
+      "expected": [
+        { "kind": "thinking", "value": "hmm" },
+        { "kind": "text", "value": "Hello " },
+        { "kind": "tool_call", "value": "{\"name\":\"x\"}" },
+        { "kind": "text", "value": " bye" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "tool_tags_are_text_when_native",
+      "tools_as_text": false,
+      "chunks": ["a <tool_call>b</tool_call>"],
+      "expected": [
+        { "kind": "text", "value": "a <tool_call>b</tool_call>" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "false_start_tag_held_and_released",
+      "tools_as_text": true,
+      "chunks": ["a <thi", "n b"],
+      "expected": [
+        { "kind": "text", "value": "a <thin b" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "trailing_lone_angle_bracket",
+      "tools_as_text": true,
+      "chunks": ["x <"],
+      "expected": [
+        { "kind": "text", "value": "x <" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "multibyte_utf8_around_tags",
+      "tools_as_text": false,
+      "chunks": ["日本語<", "think>考</think>です🙂"],
+      "expected": [
+        { "kind": "text", "value": "日本語" },
+        { "kind": "thinking", "value": "考" },
+        { "kind": "text", "value": "です🙂" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "multiple_tool_calls_trimmed",
+      "tools_as_text": true,
+      "chunks": [
+        "<tool_call>\n  {\"name\":\"a\"}\n</tool_call>",
+        "<tool_call> {\"name\":\"b\"} </tool_call>"
+      ],
+      "expected": [
+        { "kind": "tool_call", "value": "{\"name\":\"a\"}" },
+        { "kind": "tool_call", "value": "{\"name\":\"b\"}" }
+      ],
+      "expected_inside_tool_call_before_finish": false
+    },
+    {
+      "name": "unclosed_tool_call_in_progress_before_finish",
+      "tools_as_text": true,
+      "chunks": ["<tool_call>{\"a\":1}"],
+      "expected": [
+        { "kind": "tool_call", "value": "{\"a\":1}" }
+      ],
+      "expected_inside_tool_call_before_finish": true
+    }
+  ]
+}

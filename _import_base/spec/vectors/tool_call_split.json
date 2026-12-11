@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "single_object",
+      "input": "{\"a\":1}",
+      "expected": ["{\"a\":1}"]
+    },
+    {
+      "name": "braces_inside_string",
+      "input": "{\"a\":\"}{\"}",
+      "expected": ["{\"a\":\"}{\"}"]
+    },
+    {
+      "name": "escaped_quotes_inside_string",
+      "input": "{\"a\":\"\\\"}{\\\"\"}{\"b\":2}",
+      "expected": ["{\"a\":\"\\\"}{\\\"\"}", "{\"b\":2}"]
+    },
+    {
+      "name": "two_adjacent_objects",
+      "input": "{\"p\":\"}{\"}{\"p\":2}",
+      "expected": ["{\"p\":\"}{\"}", "{\"p\":2}"]
+    },
+    {
+      "name": "whitespace_separated_objects",
+      "input": "{\"a\":1} \n {\"b\":2}",
+      "expected": ["{\"a\":1}", "{\"b\":2}"]
+    },
+    {
+      "name": "garbage_between_objects_not_split",
+      "input": "{\"a\":1}x{\"b\":2}",
+      "expected": ["{\"a\":1}x{\"b\":2}"]
+    },
+    {
+      "name": "unclosed_object_not_split",
+      "input": "{\"a\":1",
+      "expected": ["{\"a\":1"]
+    },
+    {
+      "name": "invalid_json_inside_braces_not_split",
+      "input": "{bad}{\"b\":2}",
+      "expected": ["{bad}{\"b\":2}"]
+    },
+    {
+      "name": "stray_closing_brace_not_split",
+      "input": "}{",
+      "expected": ["}{"]
+    }
+  ]
+}

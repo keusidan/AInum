@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "defaults": {
+    "api_key_env": "",
+    "models": [],
+    "tool_mode": "auto",
+    "supports_tools": true,
+    "prompt_cache": false,
+    "prompt_cache_field": "prompt_cache_key",
+    "stream_usage": true
+  },
+  "presets": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "base_url": "https://api.openai.com/v1"
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "base_url": "https://api.deepseek.com/v1"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"
+    },
+    {
+      "id": "zai",
+      "name": "Z.ai",
+      "base_url": "https://api.z.ai/api/paas/v4"
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "base_url": "https://api.groq.com/openai/v1"
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "base_url": "https://api.mistral.ai/v1"
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama（この端末）",
+      "base_url": "http://127.0.0.1:11434/v1"
+    },
+    {
+      "id": "llamacpp",
+      "name": "llama.cpp server（この端末）",
+      "base_url": "http://127.0.0.1:8080/v1"
+    }
+  ]
+}

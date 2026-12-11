@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "estimate_tokens_cases": [
+    { "input": "", "expected": 0 },
+    { "input": "abcdef", "expected": 2 },
+    { "input": "日本", "expected": 2 }
+  ],
+  "cut_index_cases": [
+    {
+      "name": "skips_feedback_and_non_user_messages",
+      "history": [
+        { "role": "user", "content": "one" },
+        {
+          "role": "assistant",
+          "content": "a",
+          "tool_calls": [{ "id": "1", "name": "grep", "arguments": "{}" }]
+        },
+        { "role": "tool", "tool_call_id": "1", "name": "grep", "content": "result" },
+        { "role": "user", "content": "[from the app] note" },
+        { "role": "user", "content": "two" },
+        { "role": "assistant", "content": "b" },
+        { "role": "user", "content": "three" }
+      ],
+      "checks": [
+        { "keep_turns": 1, "expected": 6 },
+        { "keep_turns": 2, "expected": 4 },
+        { "keep_turns": 3, "expected": null },
+        { "keep_turns": 0, "expected": 6 }
+      ]
+    }
+  ],
+  "clip_tool_results_cases": [
+    {
+      "name": "threshold_is_max_chars_plus_80",
+      "max_chars": 100,
+      "up_to": 2,
+      "tool_contents": [
+        { "index": 0, "len": 180, "expected_clipped": false },
+        { "index": 1, "len": 181, "expected_clipped": true, "expected_omitted": 81 },
+        { "index": 2, "len": 500, "expected_clipped": false }
+      ]
+    },
+    {
+      "name": "zero_max_chars_leaves_untouched",
+      "max_chars": 0,
+      "up_to": 2,
+      "tool_contents": [
+        { "index": 0, "len": 500, "expected_clipped": false }
+      ]
+    }
+  ],
+  "chunks_cases": [
+    {
+      "name": "packs_lines_by_max_chars",
+      "lines": ["aaaa", "bbbb", "cccc"],
+      "max_chars": 9,
+      "expected": ["aaaa\nbbbb", "cccc"]
+    },
+    {
+      "name": "oversized_line_stays_in_own_chunk",
+      "lines": ["aa", "0123456789", "bb"],
+      "max_chars": 5,
+      "expected": ["aa", "0123456789", "bb"]
+    },
+    {
+      "name": "empty_lines",
+      "lines": [],
+      "max_chars": 10,
+      "expected": []
+    }
+  ],
+  "replace_cases": [
+    {
+      "name": "replaces_prefix_into_kept_user_turn",
+      "history": [
+        { "role": "user", "content": "one" },
+        { "role": "assistant", "content": "a" },
+        { "role": "user", "content": "two" },
+        { "role": "assistant", "content": "b" }
+      ],
+      "cut": 2,
+      "summary": "  sum  ",
+      "expected_len": 2,
+      "expected_first_ends_with": "two"
+    },
+    {
+      "name": "cut_oob_does_not_panic",
+      "history": [
+        { "role": "user", "content": "one" },
+        { "role": "assistant", "content": "a" }
+      ],
+      "cut": 2,
+      "summary": "  sum  ",
+      "expected_len": 1,
+      "expected_first_ends_with": "sum"
+    }
+  ],
+  "clean_cases": [
+    { "input": "<think>x\ny</think>\n sum ", "expected": "sum" },
+    { "input": "<think>x</think>", "expected": null },
+    { "input": "<think>unclosed reasoning", "expected": null },
+    { "input": "sum\n<think>unclosed", "expected": "sum" },
+    { "input": "   ", "expected": null }
+  ]
+}

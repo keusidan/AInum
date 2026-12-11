@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "attachment_bonus": {
+    "agent_id": "file-analysis",
+    "points": 2
+  },
+  "empty_fallback": {
+    "cli": "coding",
+    "gui": "general"
+  },
+  "roles": [
+    {
+      "id": "general",
+      "display_name": "General Chat",
+      "min_model_params_b": 1.7,
+      "keywords": [],
+      "instructions": "Answer conversationally. Use tools only when they are clearly needed.",
+      "surfaces": {
+        "cli": {
+          "tools": [
+            "read_file",
+            "list_dir",
+            "glob",
+            "grep",
+            "ask_user",
+            "web_search",
+            "http_request",
+            "get_settings",
+            "update_settings",
+            "update_plan"
+          ],
+          "instructions": "Answer conversationally. Use tools only when they are clearly needed.",
+          "extra_keywords": []
+        },
+        "gui": {
+          "tools": [
+            "ask_user",
+            "web_search",
+            "get_weather",
+            "get_time",
+            "get_settings",
+            "update_settings",
+            "add_provider"
+          ],
+          "instructions": "Answer conversationally. Use tools only when they are clearly needed.",
+          "extra_keywords": []
+        }
+      }
+    },
+    {
+      "id": "coding",
+      "display_name": "Coding",
+      "min_model_params_b": 4.0,
+      "keywords": [
+        "作って",
+        "実装",
+        "コード",
+        "プログラム",
+        "関数",
+        "バグ",
+        "エラー",
+        "code",
+        "implement",
+        "function",
+        "bug",
+        "python",
+        "java",
+        "javascript",
+        "rust",
+        "c++",
+        "script",
+        "スクリプト"
+      ],
+      "instructions": "You are working in the user's repository. Read the code before changing it, keep changes small and in the style of the surrounding code, and prefer edit_file over rewriting whole files. Run the project's own build and tests with run_command when they exist and report what passed. Ask with ask_user when a key choice (language, platform, scope) is missing instead of guessing.",
+      "surfaces": {
+        "cli": {
+          "tools": [
+            "*"
+          ],
+          "instructions": "You are working in the user's repository. Read the code before changing it, keep changes small and in the style of the surrounding code, and prefer edit_file over rewriting whole files. Run the project's own build and tests with run_command when they exist and report what passed. Ask with ask_user when a key choice (language, platform, scope) is missing instead of guessing.",
+          "extra_keywords": [
+            "直して",
+            "修正",
+            "テスト",
+            "ビルド",
+            "リファクタ",
+            "fix",
+            "test",
+            "build",
+            "refactor",
+            "compile",
+            "typescript",
+            "go ",
+            "cargo",
+            "npm",
+            "make"
+          ]
+        },
+        "gui": {
+          "tools": [
+            "ask_user",
+            "web_search",
+            "get_settings",
+            "update_settings",
+            "add_provider",
+            "delegate"
+          ],
+          "instructions": "You are writing code. Give complete, runnable files, each in its own fenced block with the language (```rust, ```python, ```html ...). Ask with ask_user when a key choice (language, platform, scope) is missing instead of guessing.",
+          "extra_keywords": []
+        }
+      }
+    },
+    {
+      "id": "research",
+      "display_name": "Research / Search",
+      "min_model_params_b": 4.0,
+      "keywords": [
+        "調べ",
+        "検索",
+        "最新",
+        "ニュース",
+        "比較",
+        "ソース",
+        "search",
+        "latest",
+        "news",
+        "compare",
+        "source"
+      ],
+      "instructions": "Research the question. Search first, compare sources, and cite the URLs you rely on.",
+      "surfaces": {
+        "cli": {
+          "tools": [
+            "web_search",
+            "http_request",
+            "read_file",
+            "list_dir",
+            "glob",
+            "grep",
+            "ask_user",
+            "get_settings",
+            "update_settings",
+            "update_plan"
+          ],
+          "instructions": "Research the question. Search first, compare sources, and cite the URLs you rely on.",
+          "extra_keywords": [
+            "出典"
+          ]
+        },
+        "gui": {
+          "tools": [
+            "web_search",
+            "get_time",
+            "ask_user",
+            "get_settings",
+            "update_settings",
+            "add_provider"
+          ],
+          "instructions": "Research the question. Search first, compare sources, and cite the URLs you rely on.",
+          "extra_keywords": []
+        }
+      }
+    },
+    {
+      "id": "artifact",
+      "display_name": "Artifact",
+      "min_model_params_b": 4.0,
+      "keywords": [
+        "html",
+        "css",
+        "webページ",
+        "ウェブページ",
+        "サイト",
+        "ゲーム",
+        "プレビュー",
+        "artifact",
+        "アーティファクト",
+        "page",
+        "game"
+      ],
+      "instructions": "Build a self-contained web page. Put all HTML, CSS and JavaScript in ONE file (write it with write_file when the user wants a file, else one ```html block); do not load external scripts. Add a short usage note.",
+      "surfaces": {
+        "cli": {
+          "tools": [
+            "write_file",
+            "read_file",
+            "list_dir",
+            "ask_user",
+            "get_settings",
+            "update_settings",
+            "update_plan"
+          ],
+          "instructions": "Build a self-contained web page. Put all HTML, CSS and JavaScript in ONE file (write it with write_file when the user wants a file, else one ```html block); do not load external scripts. Add a short usage note.",
+          "extra_keywords": []
+        },
+        "gui": {
+          "tools": [
+            "ask_user",
+            "get_settings",
+            "update_settings",
+            "add_provider"
+          ],
+          "instructions": "Build a self-contained web page. Put all HTML, CSS and JavaScript in ONE ```html block so it can be previewed; do not load external scripts. Add a short usage note after the block.",
+          "extra_keywords": [
+            "生成物",
+            "ui"
+          ]
+        }
+      }
+    },
+    {
+      "id": "file-analysis",
+      "display_name": "File Analysis",
+      "min_model_params_b": 4.0,
+      "keywords": [
+        "ファイル",
+        "添付",
+        "要約",
+        "解析",
+        "読んで",
+        "file",
+        "attached",
+        "summarize",
+        "analyze"
+      ],
+      "instructions": "The user attached or pointed at files. Base the answer on their contents and quote the relevant parts.",
+      "surfaces": {
+        "cli": {
+          "tools": [
+            "read_file",
+            "list_dir",
+            "glob",
+            "grep",
+            "ask_user",
+            "update_plan",
+            "get_settings",
+            "update_settings"
+          ],
+          "instructions": "The user attached or pointed at files. Base the answer on their contents and quote the relevant parts.",
+          "extra_keywords": []
+        },
+        "gui": {
+          "tools": [
+            "ask_user",
+            "get_settings",
+            "update_settings",
+            "add_provider"
+          ],
+          "instructions": "The user attached files. Base the answer on their contents and quote the relevant parts.",
+          "extra_keywords": []
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "simple_search",
+      "input": "{\"name\": \"web_search\", \"arguments\": {\"query\": \"Dart programming language\"}}",
+      "n": 0,
+      "expected": {"id": "call_t0", "name": "web_search", "arguments": "{\"query\":\"Dart programming language\"}"}
+    },
+    {
+      "name": "simple_calculate",
+      "input": "{\"name\": \"calculate\", \"arguments\": {\"expr\": \"2+2\"}}",
+      "n": 1,
+      "expected": {"id": "call_t1", "name": "calculate", "arguments": "{\"expr\":\"2+2\"}"}
+    },
+    {
+      "name": "empty_arguments",
+      "input": "{\"name\": \"custom_tool\", \"arguments\": {}}",
+      "n": 2,
+      "expected": {"id": "call_t2", "name": "custom_tool", "arguments": "{}"}
+    },
+    {
+      "name": "string_arguments",
+      "input": "{\"name\": \"echo\", \"arguments\": \"hello world\"}",
+      "n": 0,
+      "expected": {"id": "call_t0", "name": "echo", "arguments": "hello world"}
+    },
+    {
+      "name": "parameters_fallback",
+      "input": "{\"name\": \"lookup\", \"parameters\": {\"id\": \"123\"}}",
+      "n": 3,
+      "expected": {"id": "call_t3", "name": "lookup", "arguments": "{\"id\":\"123\"}"}
+    },
+    {
+      "name": "missing_name_returns_null",
+      "input": "{\"arguments\": {\"q\": \"x\"}}",
+      "n": 0,
+      "expected": null
+    },
+    {
+      "name": "invalid_json_returns_null",
+      "input": "not json",
+      "n": 0,
+      "expected": null
+    }
+  ]
+}

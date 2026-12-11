@@ -1,0 +1,21 @@
+# Rust
+target/
+rust/target/
+rust/Cargo.lock
+
+# Dart
+build/
+dart/build/
+.dart_tool/
+dart/.dart_tool/
+.pub/
+dart/.pub/
+.packages
+dart/pubspec.lock
+
+# IDE & OS
+*.iml
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

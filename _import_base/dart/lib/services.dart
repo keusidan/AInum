@@ -1,0 +1,17 @@
+export 'src/services/bspatch.dart';
+export 'src/services/ci_client.dart';
+export 'src/services/conversation_database.dart';
+export 'src/services/conversation_search.dart';
+export 'src/services/desktop_installer.dart';
+export 'src/services/desktop_shell.dart';
+export 'src/services/download_errors.dart';
+export 'src/services/file_downloader.dart';
+export 'src/services/kv_snapshots.dart';
+export 'src/services/linux_env.dart';
+export 'src/services/model_downloader.dart';
+export 'src/services/model_info_fetcher.dart';
+export 'src/services/preview_server.dart';
+export 'src/services/proot_check.dart';
+export 'src/services/segmented_download.dart';
+export 'src/services/session_engine.dart';
+export 'src/services/shell_sessions.dart';

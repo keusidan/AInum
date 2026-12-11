@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "parse_cases": [
+    {
+      "name": "standard_fenced_mermaid_with_fan_in_and_styles",
+      "input": "```mermaid\nflowchart TD\n  a[\"Model\"] --> d[\"Screen\"]\n  b[API] & c(Settings) --> d\n  d -->|then| e{Tests}\n  style a fill:#fff\n```",
+      "expected_null": false,
+      "expected_ids": ["a", "d", "b", "c", "e"],
+      "expected_labels": {
+        "a": "Model",
+        "d": "Screen",
+        "b": "API",
+        "c": "Settings",
+        "e": "Tests"
+      },
+      "expected_edges": [
+        ["a", "d"],
+        ["b", "d"],
+        ["c", "d"],
+        ["d", "e"]
+      ],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "labelled_arrows_and_semicolons",
+      "input": "graph LR\na -- uses --> b --> c; c -.-> d; d ==> e; e --- f",
+      "expected_null": false,
+      "expected_ids": ["a", "b", "c", "d", "e", "f"],
+      "expected_labels": {
+        "a": "",
+        "b": "",
+        "c": "",
+        "d": "",
+        "e": "",
+        "f": ""
+      },
+      "expected_edges": [
+        ["a", "b"],
+        ["b", "c"],
+        ["c", "d"],
+        ["d", "e"],
+        ["e", "f"]
+      ],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "double_parens_br_and_class_suffix",
+      "input": "flowchart TD\n  a[\"OK\"]:::done --> i((Two<br/>Lines))",
+      "expected_null": false,
+      "expected_ids": ["a", "i"],
+      "expected_labels": {
+        "a": "OK",
+        "i": "Two Lines"
+      },
+      "expected_edges": [
+        ["a", "i"]
+      ],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "dedup_edges_and_drop_self_loop",
+      "input": "flowchart TD\n  a --> b\n  a --> b\n  c --> c",
+      "expected_null": false,
+      "expected_ids": ["a", "b", "c"],
+      "expected_labels": {
+        "a": "",
+        "b": "",
+        "c": ""
+      },
+      "expected_edges": [
+        ["a", "b"]
+      ],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "empty_and_comments_only_is_null",
+      "input": "flowchart TD\n%% nothing here\nclassDef ok fill:#efe",
+      "expected_null": true,
+      "expected_ids": [],
+      "expected_labels": {},
+      "expected_edges": [],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "cycle_detection",
+      "input": "flowchart TD\na --> b\nb --> c\nc --> a\nx",
+      "expected_null": false,
+      "expected_ids": ["a", "b", "c", "x"],
+      "expected_labels": {
+        "a": "",
+        "b": "",
+        "c": "",
+        "x": ""
+      },
+      "expected_edges": [
+        ["a", "b"],
+        ["b", "c"],
+        ["c", "a"]
+      ],
+      "expected_has_cycle": true,
+      "expected_cycle_nodes_set": ["a", "b", "c"]
+    },
+    {
+      "name": "quoted_pipes_arrows_hyphen_class_and_parens",
+      "input": "flowchart TD\n  a[\"a | b\"]:::my-class --> b[\"x --> y\"]\n  b --> c[Call foo(bar)]",
+      "expected_null": false,
+      "expected_ids": ["a", "b", "c"],
+      "expected_labels": {
+        "a": "a | b",
+        "b": "x --> y",
+        "c": "Call foo(bar)"
+      },
+      "expected_edges": [
+        ["a", "b"],
+        ["b", "c"]
+      ],
+      "expected_has_cycle": false,
+      "expected_cycle_nodes_set": []
+    },
+    {
+      "name": "cycle_excludes_acyclic_downstream_node",
+      "input": "flowchart TD\n  a --> b\n  b --> a\n  a --> x",
+      "expected_null": false,
+      "expected_ids": ["a", "b", "x"],
+      "expected_labels": {
+        "a": "",
+        "b": "",
+        "x": ""
+      },
+      "expected_edges": [
+        ["a", "b"],
+        ["b", "a"],
+        ["a", "x"]
+      ],
+      "expected_has_cycle": true,
+      "expected_cycle_nodes_set": ["a", "b"]
+    }
+  ],
+  "from_tasks_cases": [
+    {
+      "name": "round_trip_with_quotes",
+      "tasks": [
+        { "id": "a", "title": "A", "depends_on": [] },
+        { "id": "b", "title": "B \"x\"", "depends_on": ["a"] }
+      ],
+      "expected_labels": {
+        "a": "A",
+        "b": "B 'x'"
+      },
+      "expected_edges": [
+        ["a", "b"]
+      ]
+    },
+    {
+      "name": "round_trip_with_semicolon",
+      "tasks": [
+        { "id": "a", "title": "Step 1; init", "depends_on": [] },
+        { "id": "b", "title": "Step 2", "depends_on": ["a"] }
+      ],
+      "expected_labels": {
+        "a": "Step 1; init",
+        "b": "Step 2"
+      },
+      "expected_edges": [
+        ["a", "b"]
+      ]
+    },
+    {
+      "name": "round_trip_with_newlines",
+      "tasks": [
+        { "id": "a", "title": "Line 1\nLine 2", "depends_on": [] },
+        { "id": "b", "title": "Line 3\r\nLine 4", "depends_on": ["a"] }
+      ],
+      "expected_labels": {
+        "a": "Line 1 Line 2",
+        "b": "Line 3 Line 4"
+      },
+      "expected_edges": [
+        ["a", "b"]
+      ]
+    }
+  ]
+}

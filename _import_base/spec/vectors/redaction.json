@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "min_length": 4,
+  "min_aligned_length": 8,
+  "cases": [
+    {
+      "name": "raw_url_json_hex_b64_utf16_html",
+      "secrets": {
+        "k": "s3cr3t/value+x"
+      },
+      "input": "raw s3cr3t/value+x url s3cr3t%2Fvalue%2Bx json s3cr3t\\/value+x b64 czNjcjN0L3ZhbHVlK3g= b64url czNjcjN0L3ZhbHVlK3g hex 7333637233742f76616c75652b78 HEX 7333637233742F76616C75652B78 u16 \\u0073\\u0033\\u0063\\u0072\\u0033\\u0074\\u002f\\u0076\\u0061\\u006c\\u0075\\u0065\\u002b\\u0078 html &#115;&#51;&#99;&#114;&#51;&#116;&#47;&#118;&#97;&#108;&#117;&#101;&#43;&#120; htmlx &#x73;&#x33;&#x63;&#x72;&#x33;&#x74;&#x2f;&#x76;&#x61;&#x6c;&#x75;&#x65;&#x2b;&#x78;",
+      "trim_tail": false,
+      "expected": "raw [secret:k] url [secret:k] json [secret:k] b64 [secret:k] b64url [secret:k] hex [secret:k] HEX [secret:k] u16 [secret:k] html [secret:k] htmlx [secret:k]",
+      "forbidden_substrings": [
+        "s3cr3t",
+        "czNjcjN0L3ZhbHVlK3g",
+        "7333637233742f76616c75652b78",
+        "7333637233742F76616C75652B78"
+      ]
+    },
+    {
+      "name": "json_escaped_quotes_and_backslash",
+      "secrets": {
+        "q": "ab\"c\\d"
+      },
+      "input": "payload={\"v\":\"ab\\\"c\\\\d\"}",
+      "trim_tail": false,
+      "expected": "payload={\"v\":\"[secret:q]\"}",
+      "forbidden_substrings": [
+        "ab\\\"c\\\\d"
+      ]
+    },
+    {
+      "name": "aligned_base64_offset_0",
+      "secrets": {
+        "k": "token-123456"
+      },
+      "input": "dG9rZW4tMTIzNDU2IGFuZCBtb3Jl",
+      "trim_tail": false,
+      "expected": "[secret:k]IGFuZCBtb3Jl",
+      "forbidden_substrings": [
+        "dG9rZW4tMTIzNDU2"
+      ]
+    },
+    {
+      "name": "aligned_base64_offset_1",
+      "secrets": {
+        "k": "token-123456"
+      },
+      "input": "YXRva2VuLTEyMzQ1NiBhbmQgbW9yZQ==",
+      "trim_tail": false,
+      "expected": "YX[secret:k]iBhbmQgbW9yZQ==",
+      "forbidden_substrings": [
+        "Rva2VuLTEyMzQ1N"
+      ]
+    },
+    {
+      "name": "aligned_base64_offset_2",
+      "secrets": {
+        "k": "token-123456"
+      },
+      "input": "YWJ0b2tlbi0xMjM0NTYgYW5kIG1vcmU=",
+      "trim_tail": false,
+      "expected": "YWJ[secret:k]YgYW5kIG1vcmU=",
+      "forbidden_substrings": [
+        "0b2tlbi0xMjM0NT"
+      ]
+    },
+    {
+      "name": "overlapping_longest_first",
+      "secrets": {
+        "long": "AAAA-BBBB-CCCC",
+        "part": "BBBB"
+      },
+      "input": "t=AAAA-BBBB-CCCC",
+      "trim_tail": false,
+      "expected": "t=[secret:long]",
+      "forbidden_substrings": [
+        "AAAA",
+        "BBBB",
+        "CCCC"
+      ]
+    },
+    {
+      "name": "short_secret_untouched",
+      "secrets": {
+        "k": "abc"
+      },
+      "input": "abc abc",
+      "trim_tail": false,
+      "expected": "abc abc",
+      "forbidden_substrings": []
+    },
+    {
+      "name": "trim_tail_cuts_prefix_ge_4",
+      "secrets": {
+        "k": "abcdefghij"
+      },
+      "input": "value: abcdef",
+      "trim_tail": true,
+      "expected": "value: ",
+      "forbidden_substrings": [
+        "abcdef"
+      ]
+    },
+    {
+      "name": "trim_tail_keeps_prefix_lt_4",
+      "secrets": {
+        "k": "abcdefghij"
+      },
+      "input": "value: abc",
+      "trim_tail": true,
+      "expected": "value: abc",
+      "forbidden_substrings": []
+    },
+    {
+      "name": "trim_tail_false_keeps_partial_tail",
+      "secrets": {
+        "k": "abcdefghij"
+      },
+      "input": "value: abcdef",
+      "trim_tail": false,
+      "expected": "value: abcdef",
+      "forbidden_substrings": []
+    },
+    {
+      "name": "overlapping_partial_merge",
+      "secrets": {
+        "k1": "12345",
+        "k2": "56789"
+      },
+      "input": "tok=123456789",
+      "trim_tail": false,
+      "expected": "tok=[secret:k1][secret:k2]",
+      "forbidden_substrings": ["12345", "56789", "6789"]
+    },
+    {
+      "name": "id_collision_no_rescan",
+      "secrets": {
+        "abcd": "wxyz1234",
+        "k1": "abcd"
+      },
+      "input": "val=wxyz1234",
+      "trim_tail": false,
+      "expected": "val=[secret:abcd]",
+      "forbidden_substrings": ["wxyz1234", "[secret:[secret:"]
+    },
+    {
+      "name": "marker_word_secret_no_rescan",
+      "secrets": {
+        "k1": "secret",
+        "k2": "mysecretval"
+      },
+      "input": "mysecretval",
+      "trim_tail": false,
+      "expected": "[secret:k2]",
+      "forbidden_substrings": ["mysecretval", "[[secret:"]
+    },
+    {
+      "name": "trim_tail_protects_emitted_marker",
+      "secrets": {
+        "k": "wxyz",
+        "m": "ret:k]1234"
+      },
+      "input": "val=wxyz",
+      "trim_tail": true,
+      "expected": "val=[secret:k]",
+      "forbidden_substrings": ["wxyz"]
+    },
+    {
+      "name": "trim_tail_astral_char_count_lt_4",
+      "secrets": {
+        "k": "🔑abcdef"
+      },
+      "input": "val=🔑",
+      "trim_tail": true,
+      "expected": "val=🔑",
+      "forbidden_substrings": []
+    },
+    {
+      "name": "utf16_uppercase_astral",
+      "secrets": {
+        "emoji": "🔑🔒🗝🛡"
+      },
+      "input": "u=\\uD83D\\uDD11\\uD83D\\uDD12\\uD83D\\uDDDD\\uD83D\\uDEE1",
+      "trim_tail": false,
+      "expected": "u=[secret:emoji]",
+      "forbidden_substrings": ["\\uD83D\\uDD11"]
+    }
+  ]
+}

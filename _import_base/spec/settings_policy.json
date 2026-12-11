@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "untrusted_blocked": [
+    "providers",
+    "fallback",
+    "fallback_enabled",
+    "permissions",
+    "hooks",
+    "mcp",
+    "search",
+    "secret_hosts",
+    "secrets_off_for_model"
+  ],
+  "chat_changeable": [
+    {
+      "cli_key": "model",
+      "gui_key": null,
+      "kind": "text",
+      "label": "使うモデル（provider|model）"
+    },
+    {
+      "cli_key": "agent",
+      "gui_key": "agentOverride",
+      "kind": "text",
+      "label": "エージェント（auto か id）"
+    },
+    {
+      "cli_key": "thinking",
+      "gui_key": "thinking",
+      "kind": "flag",
+      "label": "思考する"
+    },
+    {
+      "cli_key": "effort",
+      "gui_key": "speedAccuracy",
+      "kind": "decimal",
+      "min": 0,
+      "max": 1,
+      "label": "速度⇔精度（0〜1）"
+    },
+    {
+      "cli_key": "tone",
+      "gui_key": "tone",
+      "kind": "text",
+      "label": "口調"
+    },
+    {
+      "cli_key": "extra_prompt",
+      "gui_key": "onlinePrompt",
+      "kind": "text",
+      "label": "追加の指示"
+    },
+    {
+      "cli_key": "limits.max_tool_rounds",
+      "gui_key": "maxToolRounds",
+      "kind": "whole",
+      "min": 0,
+      "label": "ツールを呼ぶ回数の上限"
+    },
+    {
+      "cli_key": "limits.repeat_limit",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 0,
+      "label": "同じ呼び出しの繰り返しで止める回数"
+    },
+    {
+      "cli_key": "limits.retry_limit",
+      "gui_key": "retryLimit",
+      "kind": "whole",
+      "min": 0,
+      "label": "書き直しの回数"
+    },
+    {
+      "cli_key": "limits.command_timeout_secs",
+      "gui_key": "shellTimeoutSeconds",
+      "kind": "whole",
+      "min": 1,
+      "label": "コマンドの既定の待ち時間（秒）"
+    },
+    {
+      "cli_key": "limits.command_max_output_chars",
+      "gui_key": "shellMaxOutputChars",
+      "kind": "whole",
+      "min": 0,
+      "label": "コマンドの出力の最大文字数"
+    },
+    {
+      "cli_key": "limits.read_max_chars",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 0,
+      "label": "ファイルを読む最大文字数"
+    },
+    {
+      "cli_key": "limits.grep_max_results",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 0,
+      "label": "検索の最大件数"
+    },
+    {
+      "cli_key": "limits.default_max_tokens",
+      "gui_key": "maxTokens",
+      "kind": "whole",
+      "min": 1,
+      "label": "返信の長さの既定（トークン）"
+    },
+    {
+      "cli_key": "online.temperature",
+      "gui_key": "onlineTemperature",
+      "kind": "decimal",
+      "min": 0,
+      "max": 2,
+      "label": "temperature"
+    },
+    {
+      "cli_key": "online.top_p",
+      "gui_key": "onlineTopP",
+      "kind": "decimal",
+      "min": 0,
+      "max": 1,
+      "label": "top_p"
+    },
+    {
+      "cli_key": "online.max_tokens",
+      "gui_key": "onlineMaxTokens",
+      "kind": "whole",
+      "min": 0,
+      "label": "返信の最大トークン"
+    },
+    {
+      "cli_key": "online.use_model_max",
+      "gui_key": "onlineUseModelMax",
+      "kind": "flag",
+      "label": "モデルの最大出力を使う"
+    },
+    {
+      "cli_key": "compaction.enabled",
+      "gui_key": "compactEnabled",
+      "kind": "flag",
+      "label": "会話の自動要約"
+    },
+    {
+      "cli_key": "compaction.at_percent",
+      "gui_key": "compactAtPercent",
+      "kind": "whole",
+      "min": 30,
+      "max": 95,
+      "label": "要約を始める文脈の割合（%）"
+    },
+    {
+      "cli_key": "compaction.keep_turns",
+      "gui_key": "compactKeepTurns",
+      "kind": "whole",
+      "min": 1,
+      "max": 30,
+      "label": "要約せずに残す発言の数"
+    },
+    {
+      "cli_key": "compaction.summary_chars",
+      "gui_key": "compactSummaryChars",
+      "kind": "whole",
+      "min": 300,
+      "max": 20000,
+      "label": "要約の長さ（文字）"
+    },
+    {
+      "cli_key": "compaction.tool_result_chars",
+      "gui_key": "compactToolResultChars",
+      "kind": "whole",
+      "min": 200,
+      "max": 50000,
+      "label": "古い道具の結果を切り詰める長さ"
+    },
+    {
+      "cli_key": "token_precheck.enabled",
+      "gui_key": null,
+      "kind": "flag",
+      "label": "送る前のトークンの確認"
+    },
+    {
+      "cli_key": "token_precheck.overhead_percent",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 1,
+      "max": 100,
+      "label": "指示と道具が文脈に占めてよい割合（%）"
+    },
+    {
+      "cli_key": "coding.enabled",
+      "gui_key": "codingPlanEnabled",
+      "kind": "flag",
+      "label": "分担モード（plan＋coding の分担）"
+    },
+    {
+      "cli_key": "coding.max_tasks",
+      "gui_key": "codingMaxTasks",
+      "kind": "whole",
+      "min": 1,
+      "max": 16,
+      "label": "1 回に渡すタスクの最大数"
+    },
+    {
+      "cli_key": "coding.parallel",
+      "gui_key": "codingParallel",
+      "kind": "whole",
+      "min": 1,
+      "max": 8,
+      "label": "1 つの coding が同時に走らせる数"
+    },
+    {
+      "cli_key": "coding.review_rounds",
+      "gui_key": "codingReviewRounds",
+      "kind": "whole",
+      "min": 0,
+      "max": 3,
+      "label": "書き直しを頼める回数"
+    },
+    {
+      "cli_key": "coding.result_chars",
+      "gui_key": "codingResultChars",
+      "kind": "whole",
+      "min": 500,
+      "max": 1000000,
+      "label": "plan が読む結果の長さ"
+    },
+    {
+      "cli_key": "search.enabled",
+      "gui_key": "searchEnabled",
+      "kind": "flag",
+      "label": "Web 検索"
+    },
+    {
+      "cli_key": "search.max_results",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 1,
+      "max": 20,
+      "label": "検索結果の件数"
+    },
+    {
+      "cli_key": "phone.enabled",
+      "gui_key": "phoneEnabled",
+      "kind": "flag",
+      "label": "スマホを操作する（phone）"
+    },
+    {
+      "cli_key": "phone.adb",
+      "gui_key": "phoneAdb",
+      "kind": "text",
+      "label": "phone が動かす adb プログラム"
+    },
+    {
+      "cli_key": "ui.show_thinking",
+      "gui_key": null,
+      "kind": "choice",
+      "choices": [
+        "full",
+        "summary",
+        "hidden"
+      ],
+      "label": "思考の表示（full / summary / hidden）"
+    },
+    {
+      "cli_key": "ui.markdown",
+      "gui_key": null,
+      "kind": "flag",
+      "label": "Markdown を整えて表示"
+    },
+    {
+      "cli_key": "ui.run_summary",
+      "gui_key": null,
+      "kind": "flag",
+      "label": "返信のあとの集計の行"
+    },
+    {
+      "cli_key": "ui.code_fold_lines",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 0,
+      "label": "長いコードを畳む行数"
+    },
+    {
+      "cli_key": "ui.token_line",
+      "gui_key": null,
+      "kind": "flag",
+      "label": "送る前のトークン数の行"
+    },
+    {
+      "cli_key": "title_max_chars",
+      "gui_key": null,
+      "kind": "whole",
+      "min": 1,
+      "label": "セッションの題の長さ"
+    }
+  ],
+  "blocked": {
+    "cli_categories": [
+      "providers",
+      "fallback",
+      "fallback_enabled",
+      "permissions",
+      "mode",
+      "hooks",
+      "mcp",
+      "secret_hosts",
+      "secrets_off_for_model",
+      "coding",
+      "search"
+    ],
+    "gui_keys": [
+      "lastModelPath",
+      "updateRepo",
+      "kvCache",
+      "errorReportEnabled",
+      "errorReportRepo",
+      "shellConfirm",
+      "shellConfirmAfterExternal",
+      "approvedTools",
+      "shellSecrets",
+      "secretsOffForModel",
+      "httpRequestConfirm",
+      "httpRequestAllowInsecure",
+      "autoShowPages",
+      "linuxRootfsUrl",
+      "linuxRootfsSha256",
+      "linuxDns",
+      "desktopSandbox",
+      "desktopHostApproval",
+      "desktopDangerPatterns",
+      "desktopHostShell",
+      "desktopContainerEngine",
+      "desktopContainerImage",
+      "desktopContainerName",
+      "desktopContainerNetwork"
+    ]
+  },
+  "shared_defaults": {
+    "thinking": true,
+    "fallback_enabled": true,
+    "online": {
+      "use_model_max": true
+    },
+    "compaction": {
+      "enabled": true,
+      "at_percent": 80,
+      "keep_turns": 4,
+      "summary_chars": 3000,
+      "tool_result_chars": 1500
+    },
+    "token_precheck": {
+      "enabled": true,
+      "overhead_percent": 80
+    },
+    "coding": {
+      "enabled": false,
+      "planner_follows_model": true,
+      "max_tasks": 8,
+      "parallel": 4,
+      "review_rounds": 1,
+      "developer_max_tokens": 0,
+      "developer_temperature": 0.2,
+      "result_chars": 12000,
+      "apply_files": true
+    },
+    "limits": {
+      "max_tool_rounds": 30,
+      "repeat_limit": 3,
+      "retry_limit": 2,
+      "connect_timeout_secs": 30,
+      "command_timeout_secs": 120
+    },
+    "http": {
+      "confirm_after_external": true,
+      "allow_insecure": false,
+      "max_redirects": 5,
+      "timeout_secs": 30,
+      "max_response_chars": 20000
+    }
+  }
+}
