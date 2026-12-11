@@ -1,0 +1,17 @@
+# Rust
+target/
+# Dart / Flutter live in dart/ and gui/ (gui/.gitignore covers the Flutter build output)
+.dart_tool/
+.pub/
+.packages
+dart/pubspec.lock
+build/
+# IDE & OS
+*.iml
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+# agent session files of the CLI
+.arce/sessions/

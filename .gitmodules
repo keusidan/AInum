@@ -1,0 +1,6 @@
+[submodule "gui/third_party/llama.cpp"]
+	path = gui/third_party/llama.cpp
+	url = https://github.com/ggml-org/llama.cpp
+[submodule "gui/third_party/proot"]
+	path = gui/third_party/proot
+	url = https://github.com/termux/proot

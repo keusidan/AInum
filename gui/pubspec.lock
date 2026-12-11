@@ -12,11 +12,9 @@ packages:
   arce_ai_base:
     dependency: "direct main"
     description:
-      path: dart
-      ref: "5ad6433"
-      resolved-ref: "5ad6433cc1460fe5064b6a33328bb44816c50384"
-      url: "https://github.com/keusidan/arce.ai-base.git"
-    source: git
+      path: "../dart"
+      relative: true
+    source: path
     version: "0.3.0"
   archive:
     dependency: "direct main"

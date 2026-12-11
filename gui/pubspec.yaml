@@ -25,10 +25,7 @@ dependencies:
   path_provider: ^2.1.6
   shared_preferences: ^2.5.5
   arce_ai_base:
-    git:
-      url: https://github.com/keusidan/arce.ai-base.git
-      path: dart
-      ref: 5ad6433
+    path: ../dart
   sqlite3: ^3.7.1
   timezone: ^0.11.1
   url_launcher: ^6.3.3
@@ -59,7 +56,7 @@ flutter_launcher_icons:
   image_path: "assets/icon/icon.png"
   android: true
   min_sdk_android: 31
-  adaptive_icon_background: "#171920"
+  adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "assets/icon/icon_foreground.png"
   ios: true
   remove_alpha_ios: true

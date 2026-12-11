@@ -17,7 +17,7 @@ path = "src/lib.rs"
 
 [dependencies]
 
-arce_base = { git = "https://github.com/keusidan/arce.ai-base.git", branch = "main" }
+arce_base = { path = "../rust" }
 anyhow = "1.0.104"
 base64 = "0.22"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
@@ -43,9 +43,3 @@ url = "2"
 
 [dev-dependencies]
 tempfile = "3"
-
-[profile.release]
-lto = "thin"
-codegen-units = 1
-strip = true
-panic = "abort"

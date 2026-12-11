@@ -1,0 +1,10 @@
+[package]
+name = "ainum-relay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "AInum collaboration relay (owner-side proxy rendezvous; never stores API keys)"
+license = "MIT"
+publish = false
+
+[dependencies]

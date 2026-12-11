@@ -1,0 +1,16 @@
+[package]
+name = "ainum"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "AInum: one install for ARCE.AI (CLI, GUI launcher, collaboration relay)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ainum"
+path = "src/main.rs"
+
+[dependencies]
+arce-ai-cli = { path = "../cli" }
+tokio = { version = "1.54.1", features = ["full"] }
