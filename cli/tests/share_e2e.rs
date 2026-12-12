@@ -506,9 +506,15 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
 
     // the agent stops cleanly: state saved, lock removed
     let code = serve.stop().await;
+    // Windows has no SIGTERM: the test can only kill the process there, so a clean exit (code 0, lock
+    // removed) is checked on Unix only. The state written while the grant changed is checked everywhere.
+    #[cfg(unix)]
     assert_eq!(code, 0, "{}", serve.output());
+    #[cfg(not(unix))]
+    let _ = code;
     let share_dir = w.owner.home.join("data/share");
     assert!(share_dir.join("owner-state.json").exists());
+    #[cfg(unix)]
     assert!(!share_dir.join("owner.lock").exists());
     let state = std::fs::read_to_string(share_dir.join("owner-state.json")).unwrap();
     assert!(state.contains(&grant_id) && state.contains("revoked_at"), "the revocation and the counters are persisted");
