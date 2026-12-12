@@ -71,6 +71,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      # Without a cache the Flutter action downloads the SDK as a zip and unpacks it with `unzip`, which
+      # this runner image does not put on the PATH of its bash. (The first run of a repository has no cache.)
+      - name: Install unzip
+        run: choco install unzip --no-progress -y
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
