@@ -21,10 +21,10 @@ void main() {
     expect(File('pubspec.yaml').readAsStringSync(), contains('assets/brand/'), reason: 'the mark is a declared asset');
   });
 
-  test('pubspec: the version is 2.0.0 and the number after + is the one the release workflow derives from it', () {
+  test('pubspec: the version is at least 2.0.0 and the number after + is the one the release workflow derives from it', () {
     final match = RegExp(r'^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!;
     final (major, minor, patch, build) = (int.parse(match[1]!), int.parse(match[2]!), int.parse(match[3]!), int.parse(match[4]!));
-    expect('$major.$minor.$patch', '2.0.0');
+    expect(major * 1000000 + minor * 1000 + patch, greaterThanOrEqualTo(2000000), reason: 'AInum starts at 2.0.0');
     expect(build, major * 1000000 + minor * 1000 + patch);
   });
 }
