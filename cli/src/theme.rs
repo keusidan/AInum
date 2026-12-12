@@ -1,4 +1,4 @@
-//! The colours of ARCE.AI in the terminal.
+//! The colours of AInum in the terminal.
 //!
 //! The shared design tokens for a light and a dark background (`arce_base::tokens`). A terminal that cannot show
 //! 24-bit colour gets the nearest of the 256 colours; `NO_COLOR` (or the setting `theme = "none"`) turns every colour off.

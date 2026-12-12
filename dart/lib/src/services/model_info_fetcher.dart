@@ -35,7 +35,7 @@ class ModelInfoFetcher {
             Uri.parse('$hubBase/$modelId/raw/main/config.json'),
             headers: const {
               'Accept': 'application/json',
-              'User-Agent': 'ARCE.AI',
+              'User-Agent': 'AInum',
             },
           )
           .timeout(const Duration(seconds: 15));

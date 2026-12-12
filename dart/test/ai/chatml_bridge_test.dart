@@ -25,7 +25,7 @@ void main() {
       );
       expect(messages[1].text, 'こんにちは');
       expect(messages[2].text, 'やあ');
-      expect(messages.first.text, contains('ARCE.AI'));
+      expect(messages.first.text, contains('AInum'));
     });
 
     test('口調の指示はシステムメッセージの中に残る', () {
@@ -271,7 +271,7 @@ void main() {
 
     test('ツールの説明はシステムメッセージから外す（定義は tools で 1 回だけ送る）', () {
       final messages = native(const [UserTurn('x')]);
-      expect(messages.first.text, contains('ARCE.AI'));
+      expect(messages.first.text, contains('AInum'));
       expect(messages.first.text, isNot(contains('# Tools')));
       expect(messages.first.text, isNot(contains('<tools>')));
       expect(messages.first.text, isNot(contains('<tool_call>')));

@@ -29,7 +29,7 @@ HttpPost packageHttpPost({
   http.Client? client,
   Duration timeout = const Duration(seconds: 20),
   Duration Function()? timeoutOf,
-  String userAgent = 'ARCE.AI',
+  String userAgent = 'AInum',
 }) {
   final c = client ?? http.Client();
   return (url, headers, body) async {
@@ -56,7 +56,7 @@ HttpGet packageHttpGet({
   http.Client? client,
   Duration timeout = const Duration(seconds: 20),
   Duration Function()? timeoutOf,
-  String userAgent = 'ARCE.AI',
+  String userAgent = 'AInum',
 }) {
   final c = client ?? http.Client();
   return (url, headers) async {

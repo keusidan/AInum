@@ -1,4 +1,4 @@
-//! ARCE.AI in the terminal.
+//! AInum in the terminal.
 //!
 //! The pure core (conversation shape, providers, secrets, permissions, prompts, compaction,
 //! delegation, plan graphs, agents, the settings schema) lives in the shared `arce_base` crate

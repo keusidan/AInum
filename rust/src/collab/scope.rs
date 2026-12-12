@@ -6,10 +6,13 @@ use serde::{Deserialize, Serialize};
 
 /// Default lifetime of a grant when the owner does not choose one: 24 hours.
 pub const DEFAULT_TTL_SECS: u64 = 86_400;
-/// What an approval is pre-filled with (the owner's decision): 400 000 tokens per 24 h, 60 requests per minute,
-/// concurrency 4, a lifetime of 7 days, tools off, one model. These are suggestions the owner can change; the
+/// What an approval is pre-filled with (the owner's decision): 400 000 tokens over the whole lifetime of the
+/// grant (no budget period, so nothing resets), 60 requests per minute, concurrency 4, a lifetime of 7 days,
+/// tools off, one model. These are suggestions the owner can change; the
 /// owner's own ceilings still decide what is accepted (a template is lowered to them, see the CLI).
 pub const APPROVAL_DEFAULT_BUDGET_TOKENS: u64 = 400_000;
+/// The budget period of the approval default: none, one budget for the grant's whole lifetime.
+pub const APPROVAL_DEFAULT_PERIOD_SECS: Option<u64> = None;
 pub const APPROVAL_DEFAULT_RPM: u32 = 60;
 pub const APPROVAL_DEFAULT_CONCURRENCY: u32 = 4;
 pub const APPROVAL_DEFAULT_TTL_SECS: u64 = 7 * 86_400;
@@ -62,12 +65,12 @@ impl Scope {
         }
     }
 
-    /// The scope an approval starts from: [`APPROVAL_DEFAULT_BUDGET_TOKENS`] per 24 h, [`APPROVAL_DEFAULT_RPM`]
-    /// requests per minute, concurrency [`APPROVAL_DEFAULT_CONCURRENCY`], chat only, tools off, no signature
-    /// requirement, on the given models (the owner passes the one the guest asked for, or none).
+    /// The scope an approval starts from: [`APPROVAL_DEFAULT_BUDGET_TOKENS`] over the grant's whole lifetime (no
+    /// budget period), [`APPROVAL_DEFAULT_RPM`] requests per minute, concurrency [`APPROVAL_DEFAULT_CONCURRENCY`],
+    /// chat only, tools off, no signature requirement, on the given models (the owner passes the one the guest asked for, or none).
     pub fn approval_default(models: Vec<String>) -> Self {
         Self {
-            budget: Budget { tokens: APPROVAL_DEFAULT_BUDGET_TOKENS, period_secs: Some(DEFAULT_TTL_SECS) },
+            budget: Budget { tokens: APPROVAL_DEFAULT_BUDGET_TOKENS, period_secs: APPROVAL_DEFAULT_PERIOD_SECS },
             requests_per_minute: APPROVAL_DEFAULT_RPM,
             max_concurrency: APPROVAL_DEFAULT_CONCURRENCY,
             ..Self::conservative(models)
@@ -243,7 +246,7 @@ mod tests {
         let s = Scope::approval_default(vec!["m1".into()]);
         assert_eq!(
             (s.budget.tokens, s.budget.period_secs, s.requests_per_minute, s.max_concurrency, s.allow_tools, s.models.len()),
-            (400_000, Some(86_400), 60, 4, false, 1)
+            (400_000, None, 60, 4, false, 1)
         );
         assert_eq!(APPROVAL_DEFAULT_TTL_SECS, 7 * 86_400);
         let limits = ScopeLimits { allowed_models: Some(vec!["m1".into()]), ..ScopeLimits::default() };

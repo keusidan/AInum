@@ -275,6 +275,31 @@ async fn over_budget_is_rejected_not_clamped() {
 }
 
 #[tokio::test]
+async fn a_budget_without_a_period_stays_spent_for_the_whole_grant() {
+    let mut s = scope();
+    s.budget = Budget { tokens: 300, period_secs: None };
+    s.requests_per_minute = 100;
+    let r = rig_with(sse_ok(), s, |_| {});
+    let ok = br#"{"model":"m1","stream":true,"max_tokens":100,"messages":[]}"#;
+    let mut n = 0;
+    loop {
+        let frames = run(&r.agent, job(&r.grant_id, ok, None)).await;
+        if frames.len() == 1 {
+            assert_eq!(error_of(&frames).1, "budget_exceeded");
+            break;
+        }
+        n += 1;
+        assert!(n < 50);
+    }
+    assert!(n >= 2);
+    // much later in the same grant nothing has been given back
+    for _ in 0..3 {
+        r.clock.advance(1000);
+        assert_eq!(error_of(&run(&r.agent, job(&r.grant_id, ok, None)).await), (429, "budget_exceeded".into()));
+    }
+}
+
+#[tokio::test]
 async fn rate_limit_at_the_owner_too() {
     let mut s = scope();
     s.requests_per_minute = 2;

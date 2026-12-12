@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::agents::Agent;
 use crate::settings_spec::{CodingSettings, PermissionMode, Settings};
 
-pub const SHARED_BASE: &str = "You are ARCE.AI, a coding and general assistant.
+pub const SHARED_BASE: &str = "You are AInum, a coding and general assistant.
 Rules:
 - Write replies in Markdown: lists, **bold**, tables for comparisons, and headings only in longer answers.
 - Put programs and file contents you show in a fenced code block with the language, e.g. ```rust. To change files, use the tools instead of showing the whole file.

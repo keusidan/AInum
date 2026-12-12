@@ -11,8 +11,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Fakes the GitHub API: a latest release whose assets live behind a redirect to "storage".
-MockClient githubWith({required List<int> payload, required String checksum, int status = 200}) {
-  final assetName = 'ARCE.AI-v0.5.0-${UpdateService.target?.suffix.substring(1) ?? 'linux-x64.tar.gz'}';
+/// [product] is the start of the asset names: `AInum` now, `ARCE.AI` in the releases of the old repository.
+MockClient githubWith({required List<int> payload, required String checksum, int status = 200, String product = 'AInum'}) {
+  final assetName = '$product-v0.5.0-${UpdateService.target?.suffix.substring(1) ?? 'linux-x64.tar.gz'}';
   return MockClient.streaming((request, body) async {
     final url = request.url.toString();
     http.StreamedResponse reply(int code, List<int> bytes, [Map<String, String> headers = const {}]) =>
@@ -84,6 +85,18 @@ void main() {
     final ready = service.state as UpdateReady;
     expect(await ready.file.readAsBytes(), payload);
     expect(ready.file.parent.path, startsWith(dir.path));
+  }, skip: UpdateService.target == null || UpdateService.target == UpdateTarget.ios);
+
+  test('the asset is found by its ending, whether the release is named AInum-v… or ARCE.AI-v…', () async {
+    for (final product in ['AInum', 'ARCE.AI']) {
+      final (service, _) = await serviceFor(githubWith(payload: payload, checksum: good, product: product));
+      await service.check();
+      expect((service.state as UpdateAvailable).release.version, const Version(0, 5, 0), reason: product);
+      await service.download();
+      final ready = service.state as UpdateReady;
+      expect(await ready.file.readAsBytes(), payload, reason: product);
+      expect(ready.file.path.split(Platform.pathSeparator).last, startsWith('$product-v0.5.0-'), reason: product);
+    }
   }, skip: UpdateService.target == null || UpdateService.target == UpdateTarget.ios);
 
   test('a download that does not match its checksum is discarded', () async {

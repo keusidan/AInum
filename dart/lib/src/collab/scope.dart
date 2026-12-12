@@ -7,10 +7,14 @@ library;
 /// Default lifetime of a grant when the owner does not choose one: 24 hours.
 const int defaultTtlSecs = 86400;
 
-/// What an approval is pre-filled with (the owner's decision): 400 000 tokens per 24 h, 60 requests per minute,
-/// concurrency 4, a lifetime of 7 days, tools off, one model. Suggestions the owner can change; the owner's own
+/// What an approval is pre-filled with (the owner's decision): 400 000 tokens over the whole lifetime of the grant
+/// (no budget period, so nothing resets), 60 requests per minute, concurrency 4, a lifetime of 7 days, tools off,
+/// one model. Suggestions the owner can change; the owner's own
 /// ceilings still decide what is accepted. (Not to be confused with `ScopeLimits.maxBudgetTokens`, a ceiling.)
 const int approvalDefaultBudgetTokens = 400000;
+
+/// The budget period of the approval default: none (`null`), one budget for the grant's whole lifetime.
+const int? approvalDefaultPeriodSecs = null;
 const int approvalDefaultRequestsPerMinute = 60;
 const int approvalDefaultConcurrency = 4;
 const int approvalDefaultTtlSecs = 7 * 86400;
@@ -95,14 +99,14 @@ class GrantScope {
     maxConcurrency: 1,
   );
 
-  /// The scope an approval starts from: [approvalDefaultBudgetTokens] per 24 h, [approvalDefaultRequestsPerMinute]
-  /// requests per minute, concurrency [approvalDefaultConcurrency], chat only, tools off, no signature
+  /// The scope an approval starts from: [approvalDefaultBudgetTokens] over the grant's whole lifetime (no budget
+  /// period), [approvalDefaultRequestsPerMinute] requests per minute, concurrency [approvalDefaultConcurrency], chat only, tools off, no signature
   /// requirement. The lifetime to pre-fill is [approvalDefaultTtlSecs].
   factory GrantScope.approvalDefault(List<String> models) => GrantScope(
     models: models,
     budget: const GrantBudget(
       tokens: approvalDefaultBudgetTokens,
-      periodSecs: defaultTtlSecs,
+      periodSecs: approvalDefaultPeriodSecs,
     ),
     requestsPerMinute: approvalDefaultRequestsPerMinute,
     maxConcurrency: approvalDefaultConcurrency,

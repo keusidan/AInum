@@ -1,4 +1,4 @@
-import 'package:arce_ai_base/collab.dart' show approvalDefaultBudgetTokens, approvalDefaultConcurrency, approvalDefaultRequestsPerMinute, approvalDefaultTtlSecs, defaultTtlSecs;
+import 'package:arce_ai_base/collab.dart' show approvalDefaultBudgetTokens, approvalDefaultConcurrency, approvalDefaultRequestsPerMinute, approvalDefaultPeriodSecs, approvalDefaultTtlSecs;
 import 'package:arce_ai/ui/app_scope.dart';
 import 'package:arce_ai/ui/arce_text_field.dart';
 import 'package:arce_ai/ui/settings_pages.dart';
@@ -367,7 +367,7 @@ void main() {
       expect(sharing.calls, isEmpty);
     });
 
-    page('approval starts from 400,000 tokens (per 24 h), 60 a minute, 4 at once, 7 days, no tools and no model chosen', (tester) async {
+    page('approval starts from 400,000 tokens (over the whole grant), 60 a minute, 4 at once, 7 days, no tools and no model chosen', (tester) async {
       final sharing = FakeOwnerSharing(_full())
         ..form = const ApprovalForm(
           who: 'Ren',
@@ -375,7 +375,7 @@ void main() {
           initial: ScopeInput(
             models: [],
             budgetTokens: approvalDefaultBudgetTokens,
-            periodSecs: defaultTtlSecs,
+            periodSecs: approvalDefaultPeriodSecs,
             requestsPerMinute: approvalDefaultRequestsPerMinute,
             maxConcurrency: approvalDefaultConcurrency,
             ttlSecs: approvalDefaultTtlSecs,
@@ -388,6 +388,7 @@ void main() {
       expect(text('scope-budget'), '400000');
       expect(text('scope-rpm'), '60');
       expect(text('scope-concurrency'), '4');
+      expect(find.text('期間全体'), findsWidgets, reason: 'a budget without a period is spent over the whole grant');
       expect(find.textContaining('上限 5,000,000'), findsOneWidget, reason: 'the ceilings are the same as before');
       expect(find.textContaining('上限 120'), findsOneWidget);
       expect(find.textContaining('上限 4'), findsOneWidget);
@@ -402,7 +403,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('scope-confirm')));
       await tester.pumpAndSettle();
-      expect(sharing.calls, ['approveWith:p1|flash|400000|86400|60|604800|false']);
+      expect(sharing.calls, ['approveWith:p1|flash|400000|$approvalDefaultPeriodSecs|60|604800|false']);
     });
 
     page('deny and block reach the controller; pause, change and revoke work on a grant', (tester) async {

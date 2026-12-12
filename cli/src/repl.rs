@@ -76,7 +76,7 @@ impl Validator for ArceHelper {}
 impl Helper for ArceHelper {}
 
 fn banner(c: &Controller) {
-    let logo = paint("ARCE.AI", Style::fg(Token::Accent).bold());
+    let logo = paint("AInum", Style::fg(Token::Accent).bold());
     println!("{logo} {}", faint(&format!("cli {}", env!("CARGO_PKG_VERSION"))));
     let mode = c.perms.mode;
     println!("{} {}  {} {}  {} {}", muted("モデル"), c.settings.model, muted("モード"), mode_badge(mode), muted("場所"), c.cwd.display());

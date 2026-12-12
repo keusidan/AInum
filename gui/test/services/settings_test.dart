@@ -44,6 +44,46 @@ void main() {
     expect((mine.updateRepo, mine.errorReportRepo), ('me/fork', 'me/fork'), reason: 'a repository the user typed is kept');
   });
 
+  test('each old default (keusidan/arce.ai and keusidan/arce.ai-gui) is read as keusidan/AInum for both keys, however it is written', () {
+    for (final old in ['keusidan/arce.ai', 'keusidan/arce.ai-gui', 'Keusidan/ARCE.AI-GUI', '  keusidan/arce.ai  ', ' KEUSIDAN/Arce.Ai-Gui ']) {
+      final s = AppSettings.fromJson({'updateRepo': old, 'errorReportRepo': old});
+      expect((s.updateRepo, s.errorReportRepo), ('keusidan/AInum', 'keusidan/AInum'), reason: old);
+      final onlyUpdate = AppSettings.fromJson({'updateRepo': old});
+      expect((onlyUpdate.updateRepo, onlyUpdate.errorReportRepo), ('keusidan/AInum', 'keusidan/AInum'), reason: old);
+      final onlyReport = AppSettings.fromJson({'errorReportRepo': old});
+      expect((onlyReport.updateRepo, onlyReport.errorReportRepo), ('keusidan/AInum', 'keusidan/AInum'), reason: old);
+    }
+  });
+
+  test('a repository the user typed, a near miss of an old default and the new default are kept', () {
+    for (final repo in ['me/fork', 'keusidan/arce.ai-gui2', 'other/arce.ai', 'keusidan/arce.ai-cli', 'keusidan/AInum']) {
+      final s = AppSettings.fromJson({'updateRepo': repo, 'errorReportRepo': repo});
+      expect((s.updateRepo, s.errorReportRepo), (repo, repo), reason: repo);
+    }
+    final mixed = AppSettings.fromJson({'updateRepo': 'me/fork', 'errorReportRepo': 'keusidan/arce.ai-gui'});
+    expect((mixed.updateRepo, mixed.errorReportRepo), ('me/fork', 'keusidan/AInum'), reason: 'each key is read on its own');
+  });
+
+  test('a missing or empty repository is the default', () {
+    final none = AppSettings.fromJson(const {});
+    expect((none.updateRepo, none.errorReportRepo), (AppSettings.defaultRepo, AppSettings.defaultRepo));
+    for (final blank in ['', '   ']) {
+      final s = AppSettings.fromJson({'updateRepo': blank, 'errorReportRepo': blank});
+      expect((s.updateRepo, s.errorReportRepo), (AppSettings.defaultRepo, AppSettings.defaultRepo), reason: 'blank "$blank"');
+    }
+  });
+
+  test('saving a migrated repository and loading it again is stable at keusidan/AInum', () {
+    final loaded = AppSettings.fromJson({'updateRepo': 'keusidan/arce.ai-gui', 'errorReportRepo': 'keusidan/arce.ai'});
+    final json = loaded.toJson();
+    expect((json['updateRepo'], json['errorReportRepo']), ('keusidan/AInum', 'keusidan/AInum'));
+    final again = AppSettings.fromJson(json);
+    expect((again.updateRepo, again.errorReportRepo), ('keusidan/AInum', 'keusidan/AInum'));
+    expect(again.toJson(), json);
+    final mine = AppSettings.fromJson(AppSettings.fromJson({'updateRepo': 'me/fork'}).toJson());
+    expect(mine.updateRepo, 'me/fork');
+  });
+
   test('the commands on a PC: sandboxed and automatic by default, every value survives a save, and a bad one falls back', () {
     const d = AppSettings();
     expect((d.desktopSandbox, d.desktopHostApproval, d.desktopContainerImage), (true, HostApproval.auto, 'ubuntu:24.04'));

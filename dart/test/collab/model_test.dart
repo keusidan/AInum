@@ -35,8 +35,9 @@ void main() {
           s.allowTools,
           s.models.length,
         ],
-        [400000, 86400, 60, 4, false, 1],
+        [400000, null, 60, 4, false, 1],
       );
+      expect(approvalDefaultPeriodSecs, isNull);
       expect(approvalDefaultTtlSecs, 7 * 86400);
       expect(
         validateScope(
@@ -187,6 +188,29 @@ void main() {
       );
       m.abort(t);
       expect(refusal(() => m.admit(0, s, 0, 1)), isNull);
+    });
+
+    test('a budget without a period is never reset', () {
+      final s = scope(100, null, 100, 10);
+      final m = Meter();
+      final t = m.admit(1000, s, 1000, 100);
+      m.finish(1001, s, 1000, t, 100);
+      for (final now in [
+        1002,
+        1000 + 86400,
+        1000 + 7 * 86400,
+        1000 + 400 * 86400,
+      ]) {
+        expect(
+          refusal(() => m.admit(now, s, 1000, 1)),
+          const UseError(UseErrorKind.budgetExceeded),
+        );
+        final v = m.view(now, s, 1000);
+        expect(
+          [v.usedTokens, v.remainingTokens, v.windowEndsAt],
+          [100, 0, null],
+        );
+      }
     });
 
     test('periodic window resets', () {

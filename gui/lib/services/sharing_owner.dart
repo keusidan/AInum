@@ -506,9 +506,10 @@ class OwnerSide implements OwnerSocketListener {
       initial: ScopeInput(
         models: const [],
         // the numbers are the shared ones (arce_ai_base), so the GUI and the CLI start from the same scope: 400,000
-        // tokens per 24 h, 60 requests a minute, 4 at once, for 7 days, tools off; all inside [ownerCaps]
+        // tokens over the whole grant (no period), 60 requests a minute, 4 at once, for 7 days, tools off; all inside
+        // [ownerCaps]
         budgetTokens: approvalDefaultBudgetTokens,
-        periodSecs: defaultTtlSecs,
+        periodSecs: approvalDefaultPeriodSecs,
         requestsPerMinute: approvalDefaultRequestsPerMinute,
         maxConcurrency: approvalDefaultConcurrency,
         ttlSecs: approvalDefaultTtlSecs,

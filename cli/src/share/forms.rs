@@ -168,8 +168,8 @@ pub fn limits_for(settings: &ShareSettings, enabled: &[String]) -> ScopeLimits {
 }
 
 /// The starting point offered to an owner on an approval: the library's approval default (one model, 400 000
-/// tokens a day, 60 requests a minute, concurrency 4, tools off, 7 days), lowered to the owner's own
-/// ceilings so that the template itself is always acceptable. This is the only place a value is lowered:
+/// tokens over the grant's whole lifetime, 60 requests a minute, concurrency 4, tools off, 7 days), lowered to
+/// the owner's own ceilings so that the template itself is always acceptable. This is the only place a value is lowered:
 /// it is a suggestion that is shown, not something a guest or the relay asked for. With the shipped ceilings
 /// (1 000 000 tokens, 60, 4, 7 days) nothing is lowered.
 pub fn template(settings: &ShareSettings, enabled: &[String], first_model: Option<&str>) -> (Scope, u64) {
@@ -298,12 +298,16 @@ mod tests {
         let (scope, ttl) = template(&s, &enabled(), None);
         assert_eq!(
             (scope.budget.tokens, scope.budget.period_secs, scope.requests_per_minute, scope.max_concurrency, scope.allow_tools, ttl),
-            (400_000, Some(86_400), 60, 4, false, 7 * 86_400)
+            (400_000, None, 60, 4, false, 7 * 86_400)
         );
         assert!(scope.budget.tokens <= s.cap_budget_tokens && s.cap_budget_tokens == 1_000_000, "the ceiling stays where it was");
         validate(&scope, ttl, &limits_for(&s, &enabled()), &s).unwrap();
         // the line shown to the owner says so too
-        assert!(form_line(&scope, ttl).contains("budget=400000/1d"), "{}", form_line(&scope, ttl));
+        assert!(form_line(&scope, ttl).contains("budget=400000/none"), "{}", form_line(&scope, ttl));
+        assert!(describe_scope(&scope).contains("400,000 トークン/全期間"), "{}", describe_scope(&scope));
+        // and the line parses back to the same scope: `none` is a budget over the whole grant, not "unset"
+        let form = ApprovalForm::parse_line(&form_line(&scope, ttl)).unwrap();
+        assert_eq!(form.period_secs, Some(None));
     }
 
     #[test]

@@ -313,6 +313,35 @@ void main() {
     expect(n, greaterThanOrEqualTo(2));
   });
 
+  test('a budget without a period stays spent for the whole grant', () async {
+    final s = baseScope().copyWith(
+      budget: const GrantBudget(tokens: 300),
+      requestsPerMinute: 100,
+    );
+    final r = rigWith(sseOk(), s);
+    final ok = utf8.encode(
+      '{"model":"m1","stream":true,"max_tokens":100,"messages":[]}',
+    );
+    var n = 0;
+    while (true) {
+      final frames = await run(r.agent, job(r.grantId, ok));
+      if (frames.length == 1) {
+        expect(errorOf(frames).$2, 'budget_exceeded');
+        break;
+      }
+      n++;
+      expect(n, lessThan(50));
+    }
+    expect(n, greaterThanOrEqualTo(2));
+    for (var i = 0; i < 3; i++) {
+      r.clock.advance(1000);
+      expect(errorOf(await run(r.agent, job(r.grantId, ok))), (
+        429,
+        'budget_exceeded',
+      ));
+    }
+  });
+
   test('rate limit at the owner too', () async {
     final r = rigWith(sseOk(), baseScope().copyWith(requestsPerMinute: 2));
     for (var i = 0; i < 2; i++) {

@@ -205,6 +205,39 @@ async fn budget_runs_out_from_real_usage() {
 }
 
 #[tokio::test]
+async fn a_budget_without_a_period_is_spent_over_the_whole_grant_and_never_resets() {
+    let env = env(|_| {}).await;
+    let mut owner = register_owner(&env, "Alice").await;
+    owner.connect(&env).await;
+    // the approval default: one budget over the grant's lifetime (no period)
+    let mut s = arce_base::collab::scope::Scope::approval_default(vec!["m1".into()]);
+    s.budget.tokens = 450;
+    assert_eq!(s.budget.period_secs, None);
+    let guest = onboard(&env, &mut owner, "Bob", s, 7 * 86_400).await;
+    owner.upstream.script.lock().unwrap().chunks = vec![r#"{"usage":{"prompt_tokens":100,"completion_tokens":100}}"#.into()];
+    let mut ok = 0;
+    loop {
+        let resp = guest.chat(&env, "m1", false).await;
+        if resp.status() != 200 {
+            assert!(resp.headers().get("retry-after").is_none(), "a lifetime budget has no window to wait for");
+            assert_eq!(json(resp).await.1["error"]["code"], "budget_exceeded");
+            break;
+        }
+        read_all(resp).await;
+        ok += 1;
+        assert!(ok < 10);
+    }
+    assert_eq!(ok, 2);
+    // days later (the grant is still valid) the budget is still spent: nothing resets it
+    for _ in 0..3 {
+        env.clock.advance(86_400);
+        let resp = guest.chat(&env, "m1", false).await;
+        assert_eq!(resp.status(), 429);
+        assert_eq!(json(resp).await.1["error"]["code"], "budget_exceeded");
+    }
+}
+
+#[tokio::test]
 async fn owner_offline_gives_503_and_back_online_works() {
     let env = env(|_| {}).await;
     let mut owner = register_owner(&env, "Alice").await;

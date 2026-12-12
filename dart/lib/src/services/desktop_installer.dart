@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 /// waits for this process to exit, copies the new files over the old ones and restarts the app.
 /// The archive layouts are fixed by the release workflow:
 /// - Windows `.zip` and Linux `.tar.gz`: the contents of the build folder (executable at the top)
-/// - macOS `.zip`: app bundle directory (e.g. `ARCE.AI.app`) at the top
+/// - macOS `.zip`: app bundle directory (e.g. `AInum.app`) at the top
 abstract final class DesktopInstaller {
   static Future<void> apply(
     File archive, {

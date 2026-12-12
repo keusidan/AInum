@@ -135,5 +135,5 @@ class ModelDownloader {
             expected.toLowerCase();
   }
 
-  static Map<String, String> get _headers => const {'User-Agent': 'ARCE.AI'};
+  static Map<String, String> get _headers => const {'User-Agent': 'AInum'};
 }

@@ -15,7 +15,7 @@ class ErrorReport {
     this.stack = '',
     this.facts = const {},
     required this.at,
-    this.appName = 'ARCE.AI',
+    this.appName = 'AInum',
   });
 
   /// `crash` (an uncaught error), `chat` (a reply that failed) or `test` (the check in the settings).
@@ -49,7 +49,7 @@ class ErrorReport {
     StackTrace? stack,
     Map<String, String> facts = const {},
     DateTime? at,
-    String appName = 'ARCE.AI',
+    String appName = 'AInum',
     List<String> packagePrefixes = ErrorRedactor.defaultPackagePrefixes,
   }) {
     return ErrorReport(

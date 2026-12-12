@@ -26,6 +26,30 @@ void main() {
     expect(ReleaseParser.parseChecksum('nope'), isNull);
   });
 
+  test('assets are chosen by their suffix, so the old and the new release names both work', () {
+    for (final prefix in ['ARCE.AI', 'AInum']) {
+      final release = ReleaseParser.parse('''{"tag_name":"v0.9.0","assets":[
+        {"id":1,"name":"$prefix-v0.9.0-android.apk","size":1},
+        {"id":2,"name":"$prefix-v0.9.0-android.apk.sha256","size":1},
+        {"id":3,"name":"$prefix-v0.9.0-windows-x64.zip","size":1},
+        {"id":4,"name":"$prefix-v0.9.0-linux-x64.tar.gz","size":1},
+        {"id":5,"name":"$prefix-v0.9.0-macos.zip","size":1},
+        {"id":6,"name":"$prefix-v0.9.0-android.apk.from-0.8.0.patch","size":1}]}''')!;
+      expect(release.assetFor(UpdateTarget.android)!.id, 1, reason: prefix);
+      expect(release.checksumFor(release.assetFor(UpdateTarget.android)!)!.id, 2, reason: prefix);
+      expect(release.assetFor(UpdateTarget.windows)!.id, 3, reason: prefix);
+      expect(release.assetFor(UpdateTarget.linux)!.id, 4, reason: prefix);
+      expect(release.assetFor(UpdateTarget.macos)!.id, 5, reason: prefix);
+      expect(release.patchFor(release.assetFor(UpdateTarget.android)!, const Version(0, 8, 0))!.id, 6, reason: prefix);
+    }
+    expect(ReleaseParser.parseChecksum('${'cd' * 32}  AInum-v0.9.0-android.apk\n'), 'cd' * 32);
+    const list = '''[
+      {"tag_name":"windows-v0.4.5","assets":[{"id":1,"name":"ARCE.AI-v0.4.5-windows-x64.zip","size":1}]},
+      {"tag_name":"windows-v0.5.0","assets":[{"id":2,"name":"AInum-v0.5.0-windows-x64.zip","size":1}]}
+    ]''';
+    expect(ReleaseParser.latestFor(list, UpdateTarget.windows)!.assetFor(UpdateTarget.windows)!.id, 2);
+  });
+
   test('each platform has its own tags and the newest one of its own is picked', () {
     const list = '''[
       {"tag_name":"ios-v0.5.0","assets":[{"id":1,"name":"ARCE.AI-v0.5.0-ios-unsigned.ipa","size":1}]},

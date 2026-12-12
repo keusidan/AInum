@@ -1,4 +1,4 @@
-//! The command line of ARCE.AI (`arce`, and `ainum` which runs the same commands).
+//! The command line of AInum (`arce`, and `ainum` which runs the same commands).
 //!
 //! Both binaries call [`main_entry`]; the argument parser and the subcommands live here so that the
 //! `ainum` launcher shares them without a second copy.
@@ -22,7 +22,7 @@ use crate::theme::{accent, faint, green, muted, red};
 use crate::ui::{JsonUi, TerminalUi, Ui, pad};
 
 #[derive(Parser)]
-#[command(name = "arce", version, about = "ARCE.AI — ターミナルで使うコーディング／チャットのアシスタント", long_about = None)]
+#[command(name = "arce", version, about = "AInum — ターミナルで使うコーディング／チャットのアシスタント", long_about = None)]
 struct Cli {
     /// 最初に送るメッセージ（-p のときは、送って終わる）
     prompt: Vec<String>,

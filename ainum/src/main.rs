@@ -1,4 +1,4 @@
-//! `ainum`: one install for ARCE.AI.
+//! `ainum`: one install for AInum.
 //!
 //! `ainum` runs exactly the commands of `arce` (it calls [`arce::cli::main_entry`]). A few launcher
 //! subcommands are handled first, before the arguments reach `arce`'s own parser:

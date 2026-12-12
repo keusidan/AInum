@@ -121,7 +121,7 @@ class CiClient {
   final http.Client _client;
 
   /// GitHub asks for a friendlier name than the app has inside it.
-  static const userAgent = 'ARCE.AI';
+  static const userAgent = 'AInum';
 
   Map<String, String> get headers => {
     'Accept': 'application/vnd.github+json',

@@ -185,12 +185,19 @@ class AppSettings {
 
   static const defaultRepo = 'keusidan/AInum';
 
-  /// Where the app lived until 1.3.0. A save that still names it (the default then, written into every save) is
-  /// read as [defaultRepo], so the installed app finds its updates in the new place; any other repository a user
-  /// typed is kept.
-  static const formerRepo = 'keusidan/arce.ai';
+  /// Where the app lived before [defaultRepo]: the first one was the default of the old app's source, the
+  /// second the default of its GUI. A save that still names one of them (a default is written into every save)
+  /// is read as [defaultRepo], so the installed app finds its updates and sends its reports to the new place.
+  /// Any other repository a user typed is kept as it is.
+  static const formerRepos = ['keusidan/arce.ai', 'keusidan/arce.ai-gui'];
 
-  static String _movedRepo(String repo) => repo.trim() == formerRepo ? defaultRepo : repo;
+  /// A blank value is the default; a former default is read as the current one; anything else is kept.
+  static String _movedRepo(String repo) {
+    final name = repo.trim();
+    if (name.isEmpty) return defaultRepo;
+    final lower = name.toLowerCase();
+    return formerRepos.any((former) => former.toLowerCase() == lower) ? defaultRepo : repo;
+  }
 
   /// The Ubuntu Base 24.04.5 for arm64 that was checked on 2026-10-28 (29,936,675 bytes; the
   /// SHA-256 matches the `SHA256SUMS` beside it and a real download).

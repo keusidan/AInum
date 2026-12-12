@@ -266,6 +266,20 @@ mod tests {
     }
 
     #[test]
+    fn a_budget_without_a_period_is_never_reset() {
+        let s = scope(100, None, 100, 10);
+        let mut m = Meter::new();
+        let t = m.admit(1000, &s, 1000, 100).unwrap();
+        m.finish(1001, &s, 1000, t, 100);
+        // days and weeks later the same lifetime budget is still spent, and there is no window to wait for
+        for now in [1002, 1000 + 86_400, 1000 + 7 * 86_400, 1000 + 400 * 86_400] {
+            assert_eq!(m.admit(now, &s, 1000, 1), Err(UseError::BudgetExceeded { retry_after_secs: None }));
+            let v = m.view(now, &s, 1000);
+            assert_eq!((v.used_tokens, v.remaining_tokens, v.window_ends_at), (100, 0, None));
+        }
+    }
+
+    #[test]
     fn periodic_window_resets() {
         let s = scope(100, Some(3600), 100, 10);
         let mut m = Meter::new();

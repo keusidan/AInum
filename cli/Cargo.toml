@@ -3,7 +3,7 @@ name = "arce-ai-cli"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "ARCE.AI in the terminal: a coding and chat assistant for OpenAI-compatible models"
+description = "AInum in the terminal: a coding and chat assistant for OpenAI-compatible models"
 license = "MIT"
 publish = false
 

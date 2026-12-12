@@ -4,7 +4,7 @@
 
 # AInum
 
-AInum は、ARCE.AI（コーディング／チャットの AI アシスタント）を 1 つにまとめたリポジトリです。ターミナルで使う CLI、Android・iOS・Windows・macOS・Linux の GUI アプリ、共同利用のための relay、それらが共有する仕様とコア（`spec/` `rust/` `dart/`）が入っています。
+AInum は、コーディング／チャットの AI アシスタントを 1 つにまとめたリポジトリです（旧名 ARCE.AI）。ターミナルで使う CLI、Android・iOS・Windows・macOS・Linux の GUI アプリ、共同利用のための relay、それらが共有する仕様とコア（`spec/` `rust/` `dart/`）が入っています。
 
 `ainum` は、CLI の `arce` と同じコマンドをそのまま動かし、そのうえで GUI の起動・自己更新・診断・relay の起動を足した 1 つの入口です。
 
@@ -78,11 +78,11 @@ OS ごとの [GitHub Releases](https://github.com/keusidan/AInum/releases) か�
 
 | OS | タグ | ファイル |
 |---|---|---|
-| Android | `vX.Y.Z` | `ARCE.AI-vX.Y.Z-android.apk` |
-| iOS | `ios-vX.Y.Z` | `ARCE.AI-vX.Y.Z-ios-unsigned.ipa`（未署名） |
-| Windows | `windows-vX.Y.Z` | `ARCE.AI-vX.Y.Z-windows-x64.zip` |
-| macOS | `macos-vX.Y.Z` | `ARCE.AI-vX.Y.Z-macos.zip` |
-| Linux | `linux-vX.Y.Z` | `ARCE.AI-vX.Y.Z-linux-x64.tar.gz` |
+| Android | `vX.Y.Z` | `AInum-vX.Y.Z-android.apk` |
+| iOS | `ios-vX.Y.Z` | `AInum-vX.Y.Z-ios-unsigned.ipa`（未署名） |
+| Windows | `windows-vX.Y.Z` | `AInum-vX.Y.Z-windows-x64.zip` |
+| macOS | `macos-vX.Y.Z` | `AInum-vX.Y.Z-macos.zip` |
+| Linux | `linux-vX.Y.Z` | `AInum-vX.Y.Z-linux-x64.tar.gz` |
 
 GUI の更新は、アプリの中の「アップデート」から行います（`ainum update` が更新するのは `ainum` と `arce` だけです）。CLI の `ainum-v*` リリースと、GUI の OS ごとのリリースは、別々に出ます。
 

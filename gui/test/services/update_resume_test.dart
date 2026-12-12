@@ -16,8 +16,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'bsdiff_fixture.dart';
 
 /// The name the release workflow gives the asset of this platform,
-/// e.g. `ARCE.AI-v0.5.0-linux-x64.tar.gz`.
-String assetName() => 'ARCE.AI-v0.5.0-${UpdateService.target?.suffix.substring(1) ?? 'linux-x64.tar.gz'}';
+/// e.g. `AInum-v0.5.0-linux-x64.tar.gz`.
+String assetName() => 'AInum-v0.5.0-${UpdateService.target?.suffix.substring(1) ?? 'linux-x64.tar.gz'}';
 
 /// A GitHub that serves one release, and a storage that honours a range request, ignores it, or
 /// stops in the middle of the stream (as a dropped connection does).
@@ -342,8 +342,8 @@ void main() {
     );
     await updates(dir).create(recursive: true);
     final old = File('${updates(dir).path}${Platform.pathSeparator}ARCE.AI-v0.3.0-old.apk');
-    final installed = File('${updates(dir).path}${Platform.pathSeparator}ARCE.AI-v0.4.0-current.apk');
-    final next = File('${updates(dir).path}${Platform.pathSeparator}ARCE.AI-v0.5.0-next.apk.part');
+    final installed = File('${updates(dir).path}${Platform.pathSeparator}AInum-v0.4.0-current.apk');
+    final next = File('${updates(dir).path}${Platform.pathSeparator}AInum-v0.5.0-next.apk.part');
     for (final f in [old, installed, next]) {
       await f.writeAsBytes(const [1, 2, 3]);
     }

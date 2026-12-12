@@ -62,12 +62,12 @@ void main() {
 
     test('上書きヘッダーと body を往復できる', () {
       final custom = _openai.copyWith(
-        headers: {'X-Title': 'ARCE.AI'},
+        headers: {'X-Title': 'AInum'},
         body: {'reasoning_effort': 'low'},
         supportsTools: false,
       );
       final back = ProviderList.decode(ProviderList.encode([custom])).single;
-      expect(back.headers, {'X-Title': 'ARCE.AI'});
+      expect(back.headers, {'X-Title': 'AInum'});
       expect(back.body, {'reasoning_effort': 'low'});
       expect(back.supportsTools, isFalse);
     });

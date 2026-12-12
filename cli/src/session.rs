@@ -317,13 +317,13 @@ pub fn title_from(text: &str, max: usize) -> String {
 
 /// The conversation as Markdown (for `/export`).
 pub fn to_markdown(title: &str, history: &[Message]) -> String {
-    let mut b = format!("# {}\n\n", if title.is_empty() { "ARCE.AI" } else { title });
+    let mut b = format!("# {}\n\n", if title.is_empty() { "AInum" } else { title });
     for m in history {
         match m {
             Message::User { content, .. } => b.push_str(&format!("## ユーザー\n\n{content}\n\n")),
             Message::Assistant { content, tool_calls, .. } => {
                 if !content.trim().is_empty() {
-                    b.push_str(&format!("## ARCE.AI\n\n{content}\n\n"));
+                    b.push_str(&format!("## AInum\n\n{content}\n\n"));
                 }
                 for c in tool_calls {
                     b.push_str(&format!("> 道具 `{}` {}\n\n", c.name, c.arguments.chars().take(200).collect::<String>()));

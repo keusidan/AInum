@@ -271,13 +271,13 @@ void main() {
     final form = (await owner.service.approvalFormFor(id))!;
     expect(form.blocker, isEmpty);
     expect(form.models.map((m) => m.id), ['m1', 'm2']);
-    // what the form is filled with: no model is chosen for the owner; 400,000 tokens, 60 a minute, 4 at once, 7 days, no tools
+    // what the form is filled with: no model is chosen for the owner; 400,000 tokens over the whole grant, 60 a minute, 4 at once, 7 days, no tools
     expect(form.initial.models, isEmpty);
     expect(form.initial.budgetTokens, 400000);
     expect(form.initial.requestsPerMinute, 60);
     expect(form.initial.maxConcurrency, 4);
     expect(form.initial.ttlSecs, 7 * 86400);
-    expect(form.initial.periodSecs, 86400, reason: 'one budget per 24 h, as the shared default scope says');
+    expect(form.initial.periodSecs, isNull, reason: 'no period: the budget is spent over the whole grant');
     expect(form.initial.allowTools, isFalse);
     expect(owner.service.scopeProblem(form.initial), contains('1 つ以上'), reason: 'the owner has to choose a model first');
     // the ceilings did not change

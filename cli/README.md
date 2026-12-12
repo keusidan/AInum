@@ -1,6 +1,6 @@
-# ARCE.AI CLI
+# AInum CLI
 
-ARCE.AI を、ターミナルで使うコーディング／チャットのアシスタントにしたものです。Rust 製の 1 つの実行ファイル `arce` で、Linux・macOS・Windows で動きます。
+AInum を、ターミナルで使うコーディング／チャットのアシスタントにしたものです。Rust 製の 1 つの実行ファイル `arce` で、Linux・macOS・Windows で動きます。
 
 - OpenAI 互換の窓口ならどのモデルでも（クラウドの提供元、この端末の Ollama・llama.cpp server など）。設定するまでは、ネットワークを使わないデモのモデルが答えます。
 - 作業フォルダのファイルを読み書きし、コマンドを動かし、HTTP を送る道具を持ち、危ない操作は**承認のモード**（ask / auto-edit / plan / yolo）と **allow / ask / deny の規則**で止めます。
@@ -117,7 +117,7 @@ arce share leave
 | `share.serve_in_tui` | `false` | 全画面を開くと共有エージェントも動かす |
 | `share.models` | `[]` | 共有に出すモデル（`プロバイダ\|モデル`）。ほかは出ません |
 | `share.cap_budget_tokens` / `cap_requests_per_minute` / `cap_concurrency` / `cap_ttl_secs` | 1,000,000 / 60 / 4 / 7 日 | 1 件の許可の天井。承認はこれを超えられません |
-| （承認の初期値。設定ではありません） | 400,000 トークン/日 / 60 / 4 / 7 日・ツール off・モデルは相手が求めた 1 つ | 承認の画面とコマンドが最初に出す値です。直して承認できます。天井より大きくはならず（天井が低ければその値まで下げて出します）、天井そのものは上の行のまま変わりません |
+| （承認の初期値。設定ではありません） | 400,000 トークン（許可の間ずっと。日ごとにはもどりません）/ 60 / 4 / 7 日・ツール off・モデルは相手が求めた 1 つ | 承認の画面とコマンドが最初に出す値です。直して承認できます。天井より大きくはならず（天井が低ければその値まで下げて出します）、天井そのものは上の行のまま変わりません |
 | `share.cap_allow_tools` | `false` | 道具（tools）を許可できるか |
 | `share.assumed_max_tokens` | 4096 | `max_tokens` のないリクエストの見積り |
 | `share.reconnect_initial_ms` / `reconnect_max_ms` / `reconnect_jitter_percent` | 1000 / 60000 / 20 | 再接続の待ち（指数・ばらつき付き） |

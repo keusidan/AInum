@@ -36,7 +36,7 @@ class McpClient {
   McpClient({
     required this.url,
     this.token = '',
-    this.clientName = 'ARCE.AI',
+    this.clientName = 'AInum',
     this.clientVersion = '0.6.0',
     http.Client? client,
     this.timeout = const Duration(seconds: 40),
