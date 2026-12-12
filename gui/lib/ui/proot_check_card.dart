@@ -44,7 +44,7 @@ class _ProotCheckRowState extends State<ProotCheckRow> {
           width: double.infinity,
           padding: const EdgeInsets.all(10),
           margin: const EdgeInsets.only(top: 4, bottom: 6),
-          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(4), border: Border.all(color: c.line)),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: c.line)),
           child: SelectableText(_report!, style: ts(context, 10, color: c.ink, height: 1.55)),
         ),
     ]);

@@ -1,0 +1,172 @@
+import 'package:flutter/material.dart';
+
+import '../services/app_controller.dart';
+import 'history_panel.dart';
+import 'shell_parts.dart';
+import 'svg_icons.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// The history, which comes in from the left over a dimmed page: the title 履歴 and 閉じる, 新しい会話, the search
+/// field and the conversations, and at the bottom the way to every other page that is not in the header
+/// (すべて表示, 生成物, モデル管理), the dark-mode switch (on a desktop; a phone has it in its settings sheet) and
+/// the version.
+class HistoryDrawer extends StatelessWidget {
+  const HistoryDrawer({super.key, required this.app});
+
+  final AppController app;
+
+  /// The width of the drawer (a narrower screen shows it a little narrower than the screen).
+  static const width = 340.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final phone = context.isPhone;
+    final screen = MediaQuery.sizeOf(context).width;
+    void close() => Scaffold.of(context).closeDrawer();
+    void go(AppPage page) {
+      close();
+      app.goTo(page);
+    }
+
+    return Drawer(
+      key: const ValueKey('history-drawer'),
+      width: width < screen ? width : screen * .92,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border(right: BorderSide(color: c.line))),
+        child: SafeArea(
+          child: Column(children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+              child: Row(children: [
+                Expanded(child: Text('履歴', style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
+                ChromeButton(label: '閉じる', onTap: close),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: SizedBox(
+                width: double.infinity,
+                child: PrimaryChromeButton(
+                  label: '新しい会話',
+                  onTap: () {
+                    close();
+                    app.newConversation();
+                  },
+                ),
+              ),
+            ),
+            Expanded(child: HistoryPanel(app: app, withClear: phone, onOpen: close)),
+            ConstrainedBox(
+              // a large text must not push the list out: the bottom scrolls when it is taller than this
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .42),
+              child: _Footer(app: app, phone: phone, onGo: go),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({required this.app, required this.phone, required this.onGo});
+
+  final AppController app;
+  final bool phone;
+  final void Function(AppPage page) onGo;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.divider))),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Link(key: const ValueKey('drawer-all'), label: 'すべて表示', small: true, onTap: () => onGo(AppPage.history)),
+          _Link(key: const ValueKey('drawer-artifacts'), label: '生成物', onTap: () => onGo(AppPage.artifacts)),
+          _Link(key: const ValueKey('drawer-models'), label: 'モデル管理', onTap: () => onGo(AppPage.models)),
+          if (!phone) DarkModeRow(app: app),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+            child: VersionLine(app: app),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Link extends StatelessWidget {
+  const _Link({super.key, required this.label, required this.onTap, this.small = false});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(children: [
+            Expanded(child: Text(label, style: ts(context, small ? 13 : 14, color: small ? c.muted : c.ink, weight: small ? FontWeight.w400 : FontWeight.w600))),
+            ArceIcon(ArceSvg.chevronRight, size: 15, color: c.muted),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 設定 → ダークモード: one switch, in the drawer (desktop) and the settings sheet (phone).
+class DarkModeRow extends StatelessWidget {
+  const DarkModeRow({super.key, required this.app, this.minHeight = 48, this.padding = const EdgeInsets.symmetric(horizontal: 16)});
+
+  final AppController app;
+  final double minHeight;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    return Semantics(
+      container: true,
+      label: 'ダークモード',
+      toggled: dark,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minHeight),
+        child: Padding(
+          padding: padding,
+          child: Row(children: [
+            Expanded(child: ExcludeSemantics(child: Text('ダークモード', style: ts(context, 15, weight: FontWeight.w600)))),
+            ArceSwitch(
+              key: const ValueKey('dark-mode-switch'),
+              value: dark,
+              onChanged: (v) => app.settings.update((s) => s.copyWith(theme: v ? ThemeMode.dark : ThemeMode.light)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// `AInum v1.2.3`, the version that is running.
+class VersionLine extends StatelessWidget {
+  const VersionLine({super.key, required this.app});
+
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: app.updates,
+        builder: (context, _) => Text('AInum v${app.updates.currentVersion ?? '—'}', key: const ValueKey('version-line'), style: ts(context, 12, color: context.c.faint)),
+      );
+}

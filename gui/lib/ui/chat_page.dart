@@ -14,6 +14,8 @@ import '../services/app_controller.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
+import 'provider_widgets.dart' show pickChatModel;
+import 'shell_parts.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'thinking_level_slider.dart';
@@ -49,6 +51,16 @@ class _ChatPageState extends State<ChatPage> {
   /// Whether the user is scrolling the list now (programmatic jumps do not set this).
   bool _userScrolling = false;
 
+  /// The input has the keyboard focus: the composer's border turns to the focus colour and a ring.
+  bool _focused = false;
+
+  /// The slider of the 思考 button is open under the tools.
+  bool _thinkingOpen = false;
+
+  void _onFocus() {
+    if (_focused != _focus.hasFocus) setState(() => _focused = _focus.hasFocus);
+  }
+
   void _syncDraft() {
     final app = _app;
     if (app == null) return;
@@ -56,6 +68,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   bool get _desktop => const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform);
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+  }
 
   @override
   void didChangeDependencies() {
@@ -78,6 +96,7 @@ class _ChatPageState extends State<ChatPage> {
     _app?.chat.removeListener(_onChat);
     _draft.dispose();
     _input.dispose();
+    _focus.removeListener(_onFocus);
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -178,23 +197,6 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(app.chat.send(shown, attachments: files));
   }
 
-  /// The row under the input: the tools on the left and the send (or 割り込む / 停止) buttons on the right.
-  /// At the normal text size it is one row. When the text is larger the tools wrap onto more lines, and the
-  /// send buttons go on a line of their own, at the right: neither pushes the other out of the screen.
-  Widget _toolsAndSend({required List<Widget> tools, required List<Widget> send}) {
-    final large = MediaQuery.textScalerOf(context).scale(10) / 10 > 1.25;
-    final toolsWrap = Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 4, children: tools);
-    final sendRow = Row(mainAxisSize: MainAxisSize.min, children: send);
-    if (large) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        toolsWrap,
-        const SizedBox(height: 6),
-        Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: sendRow)),
-      ]);
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: toolsWrap), const SizedBox(width: 8), sendRow]);
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = ArceScope.of(context);
@@ -204,197 +206,224 @@ class _ChatPageState extends State<ChatPage> {
           onNotification: _onScrollNotification,
           child: ListenableBuilder(
             listenable: Listenable.merge([app.chat, app.settings, app.models]),
-            builder: (context, _) => _Messages(app: app, scroll: _scroll, onPrompt: _usePrompt),
+            builder: (context, _) => _Messages(app: app, scroll: _scroll),
           ),
         ),
       ),
-      PageColumn(
-        maxWidth: 860,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([app.chat, app.settings]),
-          builder: (context, _) => _composer(context, app),
-        ),
+      ListenableBuilder(
+        listenable: Listenable.merge([app.chat, app.settings, app.providers, app.models]),
+        builder: (context, _) => _composer(context, app),
       ),
     ]);
   }
 
-  void _usePrompt(String prompt) {
-    _input.text = prompt;
-    _input.selection = TextSelection.collapsed(offset: prompt.length);
-    _focus.requestFocus();
-    setState(() {});
-    _syncDraft();
+  /// The tools under the input: text only, no icons and no borders.
+  List<Widget> _tools(BuildContext context, AppController app) {
+    final settings = app.settings.value;
+    final phone = context.isPhone;
+    final thinking = ThinkingLevelSlider.summary(app);
+    return [
+      _ToolText(key: const ValueKey('tool-attach'), label: '+', big: true, tooltip: 'ファイルを添付', onTap: _pickFiles),
+      _ToolText(
+        key: const ValueKey('tool-model'),
+        label: 'モデル',
+        // a phone has no room for the name beside the other four: the button is lit green, the name is its hint
+        value: phone ? null : app.currentModelName,
+        valueOn: true,
+        accent: phone,
+        maxWidth: phone ? 110 : 220,
+        tooltip: 'この会話のモデル: ${app.currentModelName}',
+        onTap: () => app.providers.providers.isEmpty ? app.goTo(AppPage.models) : pickChatModel(context, app),
+      ),
+      _ToolText(
+        key: const ValueKey('tool-thinking'),
+        label: '思考',
+        value: thinking.name,
+        valueOn: thinking.on,
+        open: _thinkingOpen,
+        tooltip: '思考の量（押すと、量を動かすスライダーが開きます）',
+        onTap: () => setState(() => _thinkingOpen = !_thinkingOpen),
+      ),
+      _ToolText(
+        key: const ValueKey('tool-search'),
+        label: '検索',
+        on: settings.searchEnabled,
+        onTap: () {
+          app.settings.update((s) => s.copyWith(searchEnabled: !s.searchEnabled));
+          app.showToast(!settings.searchEnabled ? '検索をオン' : '検索をオフ');
+        },
+      ),
+      _ToolText(
+        key: const ValueKey('tool-split'),
+        label: '分担',
+        on: settings.codingPlanEnabled,
+        tooltip: '分担モード：plan が設計と分担数を決め、coding が調べてから実装します',
+        onTap: () {
+          app.settings.update((s) => s.copyWith(codingPlanEnabled: !s.codingPlanEnabled));
+          if (settings.codingPlanEnabled) {
+            app.showToast('分担モードをオフ');
+          } else if (!app.settings.value.coding.isReady) {
+            // on, but it cannot work until both models are chosen: take the user there
+            app.showToast('plan と coding のモデルを選んでください');
+            app.openSettings(SettingsSection.providers);
+          } else {
+            app.showToast('分担モードをオン');
+          }
+        },
+      ),
+    ];
+  }
+
+  /// The input and tools, with the send button at their right. When the text is larger the send button goes on a
+  /// line of its own, at the right: neither pushes the other out of the screen.
+  Widget _inputAndSend({required bool large, required List<Widget> input, required Widget send}) {
+    if (large) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...input,
+        Align(alignment: Alignment.centerRight, child: send),
+      ]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: input)),
+      const SizedBox(width: 8),
+      send,
+    ]);
   }
 
   Widget _composer(BuildContext context, AppController app) {
     final c = context.c;
+    final phone = context.isPhone;
+    final dark = context.isDark;
     final chat = app.chat.state;
-    final settings = app.settings.value;
     final canSend = _input.text.trim().isNotEmpty || _attachments.isNotEmpty;
+    final ringed = _focused;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(11, 0, 11, 7),
+      padding: EdgeInsets.fromLTRB(10, 8, 10, phone ? 20 : 24),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(9, 9, 9, 8),
+          key: const ValueKey('composer'),
+          padding: const EdgeInsets.fromLTRB(14, 5, 5, 5),
           decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(context.isDark ? ArceColors.composerRadius : 16),
-            border: Border.all(color: c.line),
-            boxShadow: context.isDark ? null : const [BoxShadow(color: Color(0x0B1E2537), blurRadius: 14, offset: Offset(0, 4))],
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.composerTop, c.composerBottom]),
+            borderRadius: BorderRadius.circular(ArceColors.composerRadius),
+            border: Border.all(color: ringed ? c.focus : c.composerBorder),
+            boxShadow: [
+              BoxShadow(color: dark ? const Color(0x99000000) : const Color(0x141E2537), blurRadius: dark ? 28 : 22, offset: Offset(0, dark ? 10 : 6)),
+              if (ringed) BoxShadow(color: c.focus.withValues(alpha: .18), spreadRadius: 3),
+            ],
           ),
-          child: Column(children: [
-            if (_attachments.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
-                  child: Wrap(spacing: 6, runSpacing: 6, children: [
-                    for (var i = 0; i < _attachments.length; i++)
-                      FileChip(
-                        name: _attachments[i].name,
-                        onRemove: () {
-                          setState(() => _attachments.removeAt(i));
-                          _syncDraft();
-                        },
+          child: Stack(clipBehavior: Clip.none, children: [
+            if (dark)
+              // the lit top edge of the pill (a 1 px line, which the rounded corners cut off)
+              const Positioned(top: -4, left: -6, right: -2, height: 1, child: ColoredBox(color: Color(0x0FFFFFFF))),
+            _inputAndSend(
+              large: context.textScale > 1.25,
+              input: [
+
+                  if (_attachments.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 6, 2, 4),
+                      child: Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (var i = 0; i < _attachments.length; i++)
+                          FileChip(
+                            name: _attachments[i].name,
+                            onRemove: () {
+                              setState(() => _attachments.removeAt(i));
+                              _syncDraft();
+                            },
+                          ),
+                      ]),
+                    ),
+                  if (chat.queued.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 6, 2, 4),
+                      child: Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (var i = 0; i < chat.queued.length; i++)
+                          FileChip(
+                            name: '次の区切りで伝える: ${chat.queued[i]}',
+                            onRemove: () => app.chat.unqueue(i),
+                          ),
+                      ]),
+                    ),
+                  Focus(
+                    onKeyEvent: (node, event) {
+                      // Enter sends on desktop; Shift+Enter adds a line
+                      if (_desktop &&
+                          event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.enter &&
+                          !HardwareKeyboard.instance.isShiftPressed &&
+                          !_input.value.composing.isValid) {
+                        _send();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: ArceTextField(
+                      key: const ValueKey('message-input'),
+                      controller: _input,
+                      focusNode: _focus,
+                      minLines: 1,
+                      maxLines: 5,
+                      maxLength: 4000,
+                      onChanged: (_) {
+                        setState(() {});
+                        _syncDraft();
+                      },
+                      style: ts(context, 15, height: 1.6),
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        counterText: '',
+                        contentPadding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+                        hintText: 'メッセージを入力',
+                        hintStyle: ts(context, 15, color: c.faint, height: 1.6),
+                        // the theme gives every field an outline; the composer is one pill, so none of them draws here
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
                       ),
-                  ]),
-                ),
-              ),
-            if (chat.queued.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
-                  child: Wrap(spacing: 6, runSpacing: 6, children: [
-                    for (var i = 0; i < chat.queued.length; i++)
-                      FileChip(
-                        name: '次の区切りで伝える: ${chat.queued[i]}',
-                        onRemove: () => app.chat.unqueue(i),
-                      ),
-                  ]),
-                ),
-              ),
-            Focus(
-              onKeyEvent: (node, event) {
-                // Enter sends on desktop; Shift+Enter adds a line
-                if (_desktop &&
-                    event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.enter &&
-                    !HardwareKeyboard.instance.isShiftPressed &&
-                    !_input.value.composing.isValid) {
-                  _send();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: ArceTextField(
-                controller: _input,
-                focusNode: _focus,
-                minLines: 1,
-                maxLines: 5,
-                maxLength: 4000,
-                onChanged: (_) {
-                  setState(() {});
-                  _syncDraft();
-                },
-                style: ts(context, 13, height: 1.55),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  counterText: '',
-                  contentPadding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-                  hintText: 'メッセージを入力してください…',
-                  hintStyle: ts(context, 13, color: c.faint),
-                  // the theme gives every field a 2 dp outline; the composer is one pill, so none of them draws here
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  errorBorder: InputBorder.none,
-                  focusedErrorBorder: InputBorder.none,
-                ),
-              ),
-            ),
-            _toolsAndSend(
-              tools: [
-              _ToolButton(svg: ArceSvg.paperclip, onTap: _pickFiles, tooltip: 'ファイルを添付'),
-              const SizedBox(width: 2),
-              Container(width: 1, height: 19, color: c.line),
-              const SizedBox(width: 2),
-              _ToolButton(
-                svg: ArceSvg.thinking,
-                label: '思考',
-                on: settings.thinking,
-                tooltip: '思考の量・送り方・表示',
-                onTap: () => showThinkingSheet(context, app),
-              ),
-              ThinkingLevelSlider(app: app),
-              _ToolButton(
-                svg: ArceSvg.search,
-                label: '検索',
-                on: settings.searchEnabled,
-                onTap: () {
-                  app.settings.update((s) => s.copyWith(searchEnabled: !s.searchEnabled));
-                  app.showToast(!settings.searchEnabled ? '検索をオン' : '検索をオフ');
-                },
-              ),
-              _ToolButton(
-                svg: ArceSvg.codeEdit,
-                label: '分担',
-                on: settings.codingPlanEnabled,
-                tooltip: '分担モード：plan が設計と分担数を決め、coding が調べてから実装します',
-                onTap: () {
-                  app.settings.update((s) => s.copyWith(codingPlanEnabled: !s.codingPlanEnabled));
-                  if (settings.codingPlanEnabled) {
-                    app.showToast('分担モードをオフ');
-                  } else if (!app.settings.value.coding.isReady) {
-                    // on, but it cannot work until both models are chosen: take the user there
-                    app.showToast('plan と coding のモデルを選んでください');
-                    app.openSettings(SettingsSection.providers);
-                  } else {
-                    app.showToast('分担モードをオン');
-                  }
-                },
-              ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(bottom: phone ? 2 : 4),
+                    child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: phone ? 0 : 4, children: _tools(context, app)),
+                  ),
+                  if (_thinkingOpen)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Wrap(key: const ValueKey('thinking-panel'), crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                        ThinkingLevelSlider(app: app),
+                        _ToolText(key: const ValueKey('tool-thinking-detail'), label: '詳細', tooltip: '思考の送り方・表示', onTap: () => showThinkingSheet(context, app)),
+                      ]),
+                    ),
               ],
-              send: [
-              if (chat.isGenerating) ...[
-                if (canSend) ...[
-                  _SendButton(label: '割り込む', svg: ArceSvg.send, onTap: _send),
-                  const SizedBox(width: 6),
-                ],
-                _SendButton(label: '停止', svg: ArceSvg.stop, onTap: app.chat.stop, stop: true),
-              ] else
-                _SendButton(label: '送信', svg: ArceSvg.send, onTap: canSend ? _send : null),
-              ],
+              send: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (chat.isGenerating) ...[
+                  if (canSend) ...[
+                    ChromeButton(key: const ValueKey('interject'), label: '割り込む', height: phone ? 44 : 40, onTap: _send),
+                    const SizedBox(width: 6),
+                  ],
+                  _SendCircle(key: const ValueKey('stop-button'), label: '停止', svg: ArceSvg.stop, onTap: app.chat.stop),
+                ] else
+                  _SendCircle(key: const ValueKey('send-button'), label: '送信', svg: ArceSvg.arrowUp, onTap: canSend ? _send : null),
+              ]),
             ),
           ]),
         ),
+        const SizedBox(height: 8),
         PromptTokenLine(app: app, draft: _draft),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 20),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            ArceIcon(ArceSvg.info, size: 11, color: app.engine.isLoaded ? c.green : c.amber),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                app.engineLabel,
-                overflow: TextOverflow.ellipsis,
-                style: ts(context, 10, color: c.muted),
-              ),
-            ),
-          ]),
-        ),
       ]),
     );
   }
 }
 
 class _Messages extends StatefulWidget {
-  const _Messages({required this.app, required this.scroll, required this.onPrompt});
+  const _Messages({required this.app, required this.scroll});
 
   final AppController app;
   final ScrollController scroll;
-  final ValueChanged<String> onPrompt;
 
   @override
   State<_Messages> createState() => _MessagesState();
@@ -447,14 +476,11 @@ class _MessagesState extends State<_Messages> {
     return SelectionArea(
       child: ListView(
         controller: widget.scroll,
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 13),
+        padding: const EdgeInsets.fromLTRB(14, 18, 14, 10),
         children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 920),
-              child: state.messages.isEmpty
-                  ? _Welcome(app: app, onPrompt: widget.onPrompt)
-                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          state.messages.isEmpty
+              ? const _Welcome()
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       for (var i = 0; i <= lastIndex; i++)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 16),
@@ -501,8 +527,6 @@ class _MessagesState extends State<_Messages> {
                           action: _resumeActions(app),
                         ),
                     ]),
-            ),
-          ),
         ],
       ),
     );
@@ -519,145 +543,30 @@ Widget _resumeActions(AppController app) => Row(
   ],
 );
 
-/// A four-pointed star.
-class _SparklePainter extends CustomPainter {
-  const _SparklePainter(this.color);
-  final Color color;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final path = Path()
-      ..moveTo(w / 2, 0)
-      ..quadraticBezierTo(w / 2, h / 2, w, h / 2)
-      ..quadraticBezierTo(w / 2, h / 2, w / 2, h)
-      ..quadraticBezierTo(w / 2, h / 2, 0, h / 2)
-      ..quadraticBezierTo(w / 2, h / 2, w / 2, 0)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_SparklePainter old) => old.color != color;
-}
-
+/// The first screen of an empty conversation: the name, and two lines about what to do. It sits a fifth of the
+/// way down, to the left, like the first line of a page.
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.app, required this.onPrompt});
-  final AppController app;
-  final ValueChanged<String> onPrompt;
+  const _Welcome();
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final loaded = app.engine.isLoaded;
-    final chips = <(String, String, VoidCallback)>[
-      ('コード生成を試す', ArceSvg.codeEdit, () => onPrompt('Pythonで簡単なToDoリストを作るコードを書いて')),
-      ('モデルを確認する', ArceSvg.cube, () => app.goTo(AppPage.models)),
-      ('生成物を見る', ArceSvg.grid, () => app.goTo(AppPage.artifacts)),
-      ('アプリ設定を開く', ArceSvg.settings, () => app.goTo(AppPage.settings)),
-    ];
+    final height = MediaQuery.sizeOf(context).height;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Column(children: [
-        Container(
-          width: 66,
-          height: 66,
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: c.line),
-            boxShadow: const [BoxShadow(color: Color(0x14192132), blurRadius: 30, offset: Offset(0, 10))],
-          ),
-          child: Stack(alignment: Alignment.center, children: [
-            const AinumMark(size: 38),
-            // drawn, not typed: the bundled font has no star, and a device without a symbol font showed a box
-            Positioned(right: 5, top: 7, child: CustomPaint(size: const Size(11, 11), painter: _SparklePainter(c.accent))),
-            Positioned(right: 15, top: 2, child: CustomPaint(size: const Size(8, 8), painter: _SparklePainter(c.accent))),
-          ]),
-        ),
-        const SizedBox(height: 15),
-        Text('AInum へようこそ', style: ts(context, 20, weight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 300),
-          child: Text(
-            'ローカルAIでチャットを始めましょう。\nモデルを設定すると、会話やコード生成に使えます。',
-            textAlign: TextAlign.center,
-            style: ts(context, 12, color: c.muted, height: 1.8),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Wrap(alignment: WrapAlignment.center, spacing: 7, runSpacing: 7, children: [
-          _Badge(icon: ArceSvg.shield, text: 'データは端末内に保存'),
-          _Badge(dot: loaded ? c.green : c.amber, text: loaded ? 'AIモデル接続済み' : 'ローカルモデル未接続'),
-        ]),
-        const SizedBox(height: 21),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-            childAspectRatio: 3.1,
-            children: [for (final chip in chips) _PromptChip(label: chip.$1, svg: chip.$2, onTap: chip.$3)],
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({this.icon, this.dot, required this.text});
-  final String? icon;
-  final Color? dot;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(30), border: Border.all(color: c.line)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ArceIcon(icon!, size: 12, color: c.muted),
-        if (dot != null) StatusDot(color: dot!),
-        const SizedBox(width: 5),
-        Text(text, style: ts(context, 10, weight: FontWeight.w600, color: c.muted)),
-      ]),
-    );
-  }
-}
-
-class _PromptChip extends StatelessWidget {
-  const _PromptChip({required this.label, required this.svg, required this.onTap});
-  final String label;
-  final String svg;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-              alignment: Alignment.center,
-              child: ArceIcon(svg, size: 15, color: c.accent),
+      key: const ValueKey('welcome'),
+      padding: EdgeInsets.fromLTRB(6, (height * .22 - 18).clamp(0.0, 400.0), 6, 0),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('AInum', style: ts(context, 30, weight: FontWeight.w800, letterSpacing: .6, color: context.isDark ? const Color(0xFFC9C9C9) : c.ink.withValues(alpha: .8))),
+            const SizedBox(height: 14),
+            Text(
+              'ローカルのモデルや、OpenAI 互換の API につないで使います。\n下の入力欄に、聞きたいことを書いてください。',
+              style: ts(context, 14, color: c.faint, height: 1.9),
             ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: ts(context, 11, weight: FontWeight.w500, height: 1.35))),
           ]),
         ),
       ),
@@ -665,66 +574,116 @@ class _PromptChip extends StatelessWidget {
   }
 }
 
-class _ToolButton extends StatelessWidget {
-  const _ToolButton({required this.svg, required this.onTap, this.label, this.on = false, this.tooltip});
-  final String svg;
-  final VoidCallback onTap;
-  final String? label;
+/// A tool of the composer: its name in text, 13 px bold, grey; lit green when it is on; the lighter text while the
+/// pointer is over it. [value] is a second word after the name (the model, the thinking step).
+class _ToolText extends StatefulWidget {
+  const _ToolText({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.value,
+    this.valueOn = false,
+    this.on = false,
+    this.accent = false,
+    this.open = false,
+    this.big = false,
+    this.tooltip,
+    this.maxWidth,
+  });
+
+  final String label;
+  final String? value;
+  final bool valueOn;
   final bool on;
+
+  /// The name is lit green without the tool being a switch (the model).
+  final bool accent;
+
+  /// Its panel is open (the 思考 slider).
+  final bool open;
+
+  /// The `+` is drawn larger.
+  final bool big;
   final String? tooltip;
+  final double? maxWidth;
+  final VoidCallback onTap;
+
+  @override
+  State<_ToolText> createState() => _ToolTextState();
+}
+
+class _ToolTextState extends State<_ToolText> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final color = on ? c.accent : c.muted;
-    final button = Material(
-      color: on ? c.accentSoft : Colors.transparent,
-      borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+    final phone = context.isPhone;
+    final base = widget.on || widget.accent ? c.toggleOn : (_hover || widget.open ? c.ink : c.muted);
+    final style = ts(context, widget.big ? 18 : 13, weight: FontWeight.w700, color: base, height: 1.25);
+    final value = widget.value;
+    final text = Text.rich(
+      TextSpan(children: [
+        TextSpan(text: widget.label),
+        if (value != null) TextSpan(text: ' $value', style: TextStyle(color: widget.valueOn ? c.toggleOn : c.muted)),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: style,
+    );
+    Widget button = Semantics(
+      button: true,
+      toggled: widget.on || widget.open ? true : null,
       child: InkWell(
-        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-        onTap: onTap,
-        child: Container(
-          height: context.touch(31),
-          constraints: BoxConstraints(minWidth: context.touch(31)),
-          padding: const EdgeInsets.symmetric(horizontal: 7),
-          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-            ArceIcon(svg, size: 17, color: color),
-            if (label != null) ...[const SizedBox(width: 5), Text(label!, style: ts(context, 10, weight: FontWeight.w600, color: color))],
-          ]),
+        borderRadius: BorderRadius.circular(ArceColors.radius),
+        onTap: widget.onTap,
+        onHover: (v) => setState(() => _hover = v),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 34, minWidth: phone ? 44 : 0, maxWidth: widget.maxWidth ?? double.infinity),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: widget.big ? 10 : 8, vertical: 7),
+            child: Center(widthFactor: 1, child: text),
+          ),
         ),
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+    if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
+    return button;
   }
 }
 
-class _SendButton extends StatelessWidget {
-  const _SendButton({required this.label, required this.svg, required this.onTap, this.stop = false});
+/// The round button at the right of the composer: a black arrow on a light circle to send, a square to stop.
+/// Dimmed and dead while there is nothing to send.
+class _SendCircle extends StatelessWidget {
+  const _SendCircle({super.key, required this.label, required this.svg, required this.onTap});
+
   final String label;
   final String svg;
   final VoidCallback? onTap;
-  final bool stop;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final size = context.isPhone ? 44.0 : 40.0;
+    final dark = context.isDark;
     return Opacity(
-      opacity: onTap == null ? .42 : 1,
-      child: Material(
-        // the black theme's nav is black too: the button is light there, with dark text
-        color: stop ? c.red : (context.isDark ? c.ink : c.nav),
-        borderRadius: BorderRadius.circular(context.isDark ? 18 : 11),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(context.isDark ? 18 : 11),
-          onTap: onTap,
-          child: Container(
-            height: context.touch(36),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              ArceIcon(svg, size: 17, color: stop || !context.isDark ? Colors.white : c.onAccent),
-              const SizedBox(width: 6),
-              Text(label, style: ts(context, 11, weight: FontWeight.w700, color: stop || !context.isDark ? Colors.white : c.onAccent)),
-            ]),
+      opacity: onTap == null ? .45 : 1,
+      child: Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          enabled: onTap != null,
+          label: label,
+          excludeSemantics: true,
+          child: Material(
+            color: dark ? c.ink : c.nav,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(width: size, height: size, child: Center(child: ArceIcon(svg, size: 20, color: dark ? Colors.black : Colors.white))),
+            ),
           ),
         ),
       ),

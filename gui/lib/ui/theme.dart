@@ -28,6 +28,18 @@ class ArceColors extends ThemeExtension<ArceColors> {
     required this.assistantBubble,
     required this.onAccent,
     required this.userBubbleEnd,
+    required this.sheet,
+    required this.control,
+    required this.controlBorder,
+    required this.field,
+    required this.selected,
+    required this.scrim,
+    required this.toggleOn,
+    required this.composerTop,
+    required this.composerBottom,
+    required this.composerBorder,
+    required this.focus,
+    required this.divider,
   });
 
   final Color bg;
@@ -60,13 +72,41 @@ class ArceColors extends ThemeExtension<ArceColors> {
   /// The far end of the user bubble's gradient (equal to [userBubble] where there is no gradient).
   final Color userBubbleEnd;
 
-  /// Corner radius of buttons, fields, chips and cards: the controls are nearly square.
-  static const double radius = 2;
+  /// The history drawer, the settings sheet and the header's backing: the surface that comes in front of the page.
+  final Color sheet;
+
+  /// A bordered text button of the header and the sheets, and its 1 px border.
+  final Color control;
+  final Color controlBorder;
+
+  /// The search field of the history drawer.
+  final Color field;
+
+  /// The row of the history list that is open now.
+  final Color selected;
+
+  /// The dim layer behind the drawer and the sheet.
+  final Color scrim;
+
+  /// The text of a tool that is on (検索, 分担, the model's name ...): green, dark enough to read on the surface.
+  final Color toggleOn;
+
+  /// The composer's pill: its gradient from the top to the bottom, its border, and the border while it has the focus.
+  final Color composerTop;
+  final Color composerBottom;
+  final Color composerBorder;
+  final Color focus;
+
+  /// The thin line between the header and the page, and between the rows of the drawer and the sheet.
+  final Color divider;
+
+  /// Corner radius of buttons, fields and chips.
+  static const double radius = 10;
 
   /// Corner radius of the larger surfaces (cards, tiles, banners, rows of a list).
-  static const double cardRadius = 4;
+  static const double cardRadius = 10;
 
-  /// The user's message in the black theme is a pill; the composer is a rounder box.
+  /// The user's message is a full pill; the composer is a rounder box.
   static const double bubbleRadius = 50;
   static const double composerRadius = 26;
 
@@ -95,6 +135,18 @@ class ArceColors extends ThemeExtension<ArceColors> {
     assistantBubble: Color(0xFFFFFFFF),
     onAccent: Color(0xFFFFFFFF),
     userBubbleEnd: Color(0xFFE9EBFF),
+    sheet: Color(0xFFFFFFFF),
+    control: Color(0xFFF1F3F7),
+    controlBorder: Color(0xFFCDD2DC),
+    field: Color(0xFFF1F3F7),
+    selected: Color(0xFFEEF0FF),
+    scrim: Color(0x73000000),
+    toggleOn: Color(0xFF17795A),
+    composerTop: Color(0xFFFFFFFF),
+    composerBottom: Color(0xFFF8F9FC),
+    composerBorder: Color(0xFFCDD2DC),
+    focus: Color(0xFF5D67E8),
+    divider: Color(0xFFE4E7ED),
   );
 
   /// The black-based theme: the same values as `ArcePalette.dark` (`spec/tokens.json`), plus the four
@@ -124,6 +176,18 @@ class ArceColors extends ThemeExtension<ArceColors> {
     assistantBubble: Color(0xFF000000),
     onAccent: Color(0xFF000000),
     userBubbleEnd: Color(0xFF1C1C1C),
+    sheet: Color(0xFF0A0A0A),
+    control: Color(0xFF141414),
+    controlBorder: Color(0xFF333333),
+    field: Color(0xFF050505),
+    selected: Color(0xFF1A1A1A),
+    scrim: Color(0xB8000000),
+    toggleOn: Color(0xFF2EE6A8),
+    composerTop: Color(0xFF1B1B1B),
+    composerBottom: Color(0xFF141414),
+    composerBorder: Color(0xFF3D3D3D),
+    focus: Color(0xFF5B6EE1),
+    divider: Color(0xFF1F1F1F),
   );
 
   @override
@@ -158,6 +222,18 @@ class ArceColors extends ThemeExtension<ArceColors> {
       assistantBubble: l(assistantBubble, other.assistantBubble),
       onAccent: l(onAccent, other.onAccent),
       userBubbleEnd: l(userBubbleEnd, other.userBubbleEnd),
+      sheet: l(sheet, other.sheet),
+      control: l(control, other.control),
+      controlBorder: l(controlBorder, other.controlBorder),
+      field: l(field, other.field),
+      selected: l(selected, other.selected),
+      scrim: l(scrim, other.scrim),
+      toggleOn: l(toggleOn, other.toggleOn),
+      composerTop: l(composerTop, other.composerTop),
+      composerBottom: l(composerBottom, other.composerBottom),
+      composerBorder: l(composerBorder, other.composerBorder),
+      focus: l(focus, other.focus),
+      divider: l(divider, other.divider),
     );
   }
 }
@@ -170,7 +246,23 @@ extension ArceContext on BuildContext {
 
   /// Whether the black theme is on.
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
+
+  /// Whether the screen is as narrow as a phone: the header shows 履歴 and 設定 only, 設定 is a sheet from below,
+  /// and every control is at least 44 dp tall.
+  bool get isPhone => MediaQuery.sizeOf(this).width < phoneBreakpoint;
+
+  /// How much larger than normal the text is drawn (the system's size times the app's own setting).
+  double get textScale => MediaQuery.textScalerOf(this).scale(100) / 100;
 }
+
+/// Width below which the phone layout is used.
+const phoneBreakpoint = 600.0;
+
+/// Width from which the conversation is one centred column with a line at each side; below it, it is full width.
+const columnBreakpoint = 900.0;
+
+/// The widest the conversation column gets.
+const columnMaxWidth = 820.0;
 
 /// Noto Sans JP is bundled (see pubspec.yaml); these system fonts only cover what it lacks.
 const _fontFamily = 'NotoSansJP';
@@ -221,24 +313,24 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     // a sheet from below: the page behind goes dark (72 % black on the dark theme), the sheet has a 1 dp line
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: c.surface,
-      modalBackgroundColor: c.surface,
-      modalBarrierColor: dark ? const Color(0xB8000000) : null,
+      backgroundColor: c.sheet,
+      modalBackgroundColor: c.sheet,
+      modalBarrierColor: c.scrim,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-        side: BorderSide(color: c.line),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(ArceColors.cardRadius)),
+        side: BorderSide(color: dark ? c.controlBorder : c.line),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: c.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
     ),
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: square, side: BorderSide(color: c.line)),
@@ -250,6 +342,14 @@ ThemeData buildTheme(Brightness brightness) {
       thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? (dark ? Colors.black : Colors.white) : c.muted),
       trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? (dark ? c.green : c.accent) : c.surface3),
       trackOutlineColor: WidgetStatePropertyAll(c.line),
+    ),
+    drawerTheme: DrawerThemeData(
+      backgroundColor: c.sheet,
+      surfaceTintColor: Colors.transparent,
+      scrimColor: c.scrim,
+      shape: const RoundedRectangleBorder(),
+      shadowColor: Colors.black,
+      elevation: 0,
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: square))),
     filledButtonTheme: FilledButtonThemeData(

@@ -273,9 +273,10 @@ void main() {
       }
     });
 
-    test('the dark theme is black based, with square controls', () {
+    test('the dark theme is black based, with controls rounded by about 10 dp', () {
       expect(ArceColors.dark.bg, const Color(0xFF000000));
-      expect(ArceColors.radius, lessThanOrEqualTo(2));
+      expect(ArceColors.radius, 10);
+      expect(ArceColors.cardRadius, 10);
       expect(ArceColors.dark.accent, const Color(0xFF93A5E8));
     });
   });

@@ -21,6 +21,25 @@ class ThinkingLevelSlider extends StatefulWidget {
   /// The width of the slider itself; the name of the step stands to its right.
   static const trackWidth = 84.0;
 
+  /// What the 思考 button of the composer says about the setting now: the step in words (オフ・自動・低・中・高・最大, a
+  /// percentage for the device model, 未設定 when the model's request format is not chosen) and whether the model
+  /// thinks at all.
+  static ({String name, bool on}) summary(AppController app) {
+    final provider = app.providers.active;
+    final model = app.providers.activeModel;
+    if (provider != null && model != null) {
+      final thinking = model.thinking;
+      if (thinking.format == ThinkingFormat.none || ThinkingRequest.levelsFor(thinking.format).isEmpty) return (name: '未設定', on: false);
+      final picked = ThinkingRequest.choiceOf(thinking);
+      final name = picked == 'on' ? 'オン' : ThinkingSheet.levelLabel(picked);
+      return (name: name, on: picked != 'off');
+    }
+    final s = app.settings.value;
+    final value = s.speedAccuracy.clamp(0.0, 1.0);
+    final off = !s.thinking || value < 0.25;
+    return (name: off ? 'オフ' : '${(value * 100).round()}%', on: !off);
+  }
+
   @override
   State<ThinkingLevelSlider> createState() => _ThinkingLevelSliderState();
 }

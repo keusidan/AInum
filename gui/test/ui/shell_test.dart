@@ -1,0 +1,415 @@
+import 'dart:async';
+
+import 'package:arce_ai/ai/provider_config.dart';
+import 'package:arce_ai/app.dart';
+import 'package:arce_ai/core/chat_controller.dart';
+import 'package:arce_ai/services/app_controller.dart';
+import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:arce_ai/ui/shell_parts.dart';
+import 'package:arce_ai/ui/theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'app_test.dart' show makeApp, setSize;
+
+/// The shell and the chat screen as the design draws them: one centred column, the history in a drawer from the
+/// left, the header with text buttons, the pill composer with text-only tools, the pill of the user's message.
+
+const _gem = ProviderConfig(
+  id: 'gem',
+  label: 'Gemini',
+  baseUrl: 'https://gemini.example/v1beta/openai',
+  models: [ModelConfig(id: 'gemini-2.5-flash', name: 'gemini-2.5-flash')],
+);
+
+Map<String, Object?> _conversation(String text) => {
+      'messages': [
+        {'id': 0, 'role': 'user', 'text': text, 'thinking': '', 'question': null, 'finish': null, 'activities': const [], 'agent': null, 'attachments': const [], 'time': 1700000000000},
+        {'id': 1, 'role': 'assistant', 'text': '答え：$text', 'thinking': '', 'question': null, 'finish': 'eog', 'activities': const [], 'agent': null, 'attachments': const [], 'time': 1700000005000},
+      ],
+      'history': [
+        {'type': 'user', 'text': text, 'toolCallJson': null},
+        {'type': 'assistant', 'text': '答え：$text', 'toolCallJson': null},
+      ],
+      'nextId': 2,
+    };
+
+Future<AppController> _open(WidgetTester tester, Size size, {List<String> saved = const [], bool dark = true}) async {
+  setSize(tester, size);
+  final app = await makeApp(tester);
+  await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light));
+  await tester.runAsync(() async {
+    for (final title in saved) {
+      await app.history.save(null, ConversationSnapshot.fromJson(_conversation(title)), generating: false);
+    }
+    await app.refreshConversations();
+  });
+  await tester.pumpWidget(ArceApp(app: app));
+  await tester.pump(const Duration(milliseconds: 500));
+  return app;
+}
+
+void main() {
+  setUp(ArceDisclosure.memory.clear);
+
+  group('the column', () {
+    testWidgets('820 wide with a line at each side from 900 dp, the whole width below it; no sidebar and no bottom bar', (tester) async {
+      for (final (width, expected, lines) in [(1280.0, 820.0, true), (900.0, 820.0, true), (899.0, 899.0, false), (390.0, 390.0, false), (1920.0, 820.0, true)]) {
+        await _open(tester, Size(width, 800));
+        final column = find.byKey(const ValueKey('shell-column'));
+        expect(tester.getSize(column).width, expected, reason: 'at $width');
+        final box = tester.widget<DecoratedBox>(find.descendant(of: column, matching: find.byType(DecoratedBox)).first);
+        final border = (box.decoration as BoxDecoration).border;
+        expect(border != null, lines, reason: 'the side lines at $width');
+        expect(find.byType(NavigationBar), findsNothing);
+        expect(find.text('チャット'), findsNothing, reason: 'no bottom bar on the chat');
+      }
+    });
+
+    testWidgets('the header: the name, who answers (a dot and provider · model), 履歴 / 消去 / 設定 at the height of the design', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      await app.providers.save(_gem);
+      await tester.runAsync(() => app.providers.setKey('gem', 'k'));
+      await app.providers.setActive('gem');
+      await tester.pump();
+      expect(find.byType(AinumLogo), findsOneWidget);
+      expect(find.text('Gemini · gemini-2.5-flash'), findsOneWidget);
+      final dot = tester.widget<Container>(find.byKey(const ValueKey('status-dot')));
+      expect((dot.decoration as BoxDecoration).color, ArceColors.dark.green);
+      for (final key in ['header-history', 'header-clear', 'header-settings']) {
+        expect(tester.getSize(find.byKey(ValueKey(key))).height, 38, reason: key);
+      }
+
+      await _open(tester, const Size(390, 844));
+      for (final key in ['header-history', 'header-settings']) {
+        expect(tester.getSize(find.byKey(ValueKey(key))).height, 44, reason: key);
+      }
+    });
+
+    testWidgets('the status dot is grey while no model is connected, and red after an error', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      Color? dot() => (tester.widget<Container>(find.byKey(const ValueKey('status-dot'))).decoration as BoxDecoration).color;
+      expect(dot(), ArceColors.dark.faint, reason: 'the device model is not loaded here');
+
+      // a provider that answers with an error
+      app.providers.clientFactory = () => MockClient((r) async => http.Response('{"error":"down"}', 500));
+      await app.providers.save(_gem);
+      await tester.runAsync(() => app.providers.setKey('gem', 'k'));
+      await app.providers.setActive('gem');
+      unawaited(app.chat.send('こんにちは'));
+      for (var i = 0; i < 20 && app.chat.state.error == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(app.chat.state.error, isNotNull);
+      await tester.pump();
+      expect(dot(), ArceColors.dark.red);
+    });
+  });
+
+  group('the history drawer', () {
+    testWidgets('title 履歴 and 閉じる, 新しい会話, search, rows with title and time, the open one lit; the footer has the pages and the version', (tester) async {
+      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話', '明日の天気']);
+      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.pumpAndSettle();
+
+      final drawer = find.byKey(const ValueKey('history-drawer'));
+      expect(tester.getSize(drawer).width, 340);
+      expect(find.descendant(of: drawer, matching: find.text('履歴')), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text('新しい会話')), findsOneWidget);
+      expect(find.byKey(const ValueKey('history-search')), findsOneWidget);
+      expect(find.text('りんごの話'), findsOneWidget);
+      expect(find.text('明日の天気'), findsOneWidget);
+      expect(find.descendant(of: drawer, matching: find.text('消去')), findsNothing, reason: 'wide: 消去 is in the header');
+      for (final key in ['drawer-all', 'drawer-artifacts', 'drawer-models']) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget);
+      }
+      expect(find.text('AInum v0.4.0'), findsOneWidget);
+      expect(find.text('ダークモード'), findsOneWidget);
+
+      // the dimmed page behind: 72 % black
+      expect(Theme.of(tester.element(drawer)).drawerTheme.scrimColor, const Color(0xB8000000));
+
+      // opening a row lights it
+      await tester.tap(find.text('りんごの話'));
+      await tester.pumpAndSettle();
+      expect(app.chat.state.messages.first.text, 'りんごの話');
+      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.pumpAndSettle();
+      final row = tester.widgetList<Container>(find.descendant(of: find.byType(Drawer), matching: find.byType(Container))).where((c) => c.decoration is BoxDecoration && (c.decoration! as BoxDecoration).color == ArceColors.dark.selected);
+      expect(row, isNotEmpty, reason: 'the conversation on the screen is highlighted');
+    });
+
+    testWidgets('新しい会話 closes the drawer and empties the chat; 生成物 and モデル管理 open their pages; すべて表示 opens the list', (tester) async {
+      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話']);
+      await app.openConversation(app.conversations.first.id);
+      await tester.pump();
+      expect(app.chat.state.messages, isNotEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('新しい会話')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
+      expect(app.chat.state.messages, isEmpty);
+
+      for (final (key, page) in [('drawer-artifacts', AppPage.artifacts), ('drawer-models', AppPage.models), ('drawer-all', AppPage.history)]) {
+        await tester.tap(find.byKey(const ValueKey('header-history')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        expect(app.page, page, reason: key);
+        expect(find.byType(Drawer), findsNothing);
+        expect(find.byKey(const ValueKey('header-chat')), findsOneWidget, reason: 'a page other than the chat has the way back');
+      }
+      await tester.tap(find.byKey(const ValueKey('header-chat')));
+      await tester.pumpAndSettle();
+      expect(app.page, AppPage.chat);
+    });
+
+    testWidgets('the dark-mode switch of the drawer changes the theme', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.pumpAndSettle();
+      expect(app.settings.value.theme, ThemeMode.dark);
+      await tester.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await tester.pumpAndSettle();
+      expect(app.settings.value.theme, ThemeMode.light);
+    });
+
+    testWidgets('phone: each row has 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
+      final app = await _open(tester, const Size(390, 844), saved: ['りんごの話', '明日の天気']);
+      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.pumpAndSettle();
+      final ids = [for (final m in app.conversations) m.id];
+      expect(ids, hasLength(2));
+      for (final id in ids) {
+        expect(find.byKey(ValueKey('history-clear-$id')), findsOneWidget);
+        expect(tester.getSize(find.byKey(ValueKey('history-clear-$id'))).height, greaterThanOrEqualTo(44));
+      }
+
+      await tester.tap(find.byKey(ValueKey('history-clear-${ids.first}')));
+      await tester.pumpAndSettle();
+      expect(find.text('この会話を消去しますか？'), findsOneWidget);
+      await tester.tap(find.text('やめる'));
+      await tester.pumpAndSettle();
+      expect(app.conversations, hasLength(2), reason: 'nothing is deleted without a yes');
+
+      await tester.tap(find.byKey(ValueKey('history-clear-${ids.first}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-clear')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect([for (final m in app.conversations) m.id], [ids.last]);
+    });
+  });
+
+  group('消去 of the header (wide)', () {
+    testWidgets('asks first; deleting a saved conversation removes it and shows an empty one', (tester) async {
+      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話']);
+      await app.openConversation(app.conversations.first.id);
+      await tester.pump();
+      expect(app.conversationId, isNotNull);
+
+      await tester.tap(find.byKey(const ValueKey('header-clear')));
+      await tester.pumpAndSettle();
+      expect(find.text('この会話を消去しますか？'), findsOneWidget);
+      expect(find.textContaining('りんごの話'), findsWidgets);
+      await tester.tap(find.text('やめる'));
+      await tester.pumpAndSettle();
+      expect(app.conversations, hasLength(1));
+      expect(app.chat.state.messages, isNotEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('header-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-clear')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(app.conversations, isEmpty);
+      expect(app.chat.state.messages, isEmpty);
+      expect(app.conversationId, isNull);
+    });
+
+    testWidgets('a conversation that was never saved is emptied; with nothing on the screen the button is dead', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      expect(tester.widget<InkWell>(find.descendant(of: find.byKey(const ValueKey('header-clear')), matching: find.byType(InkWell))).onTap, isNull);
+
+      app.chat.restore(const ConversationSnapshot(messages: [UiMessage(id: 0, role: Role.user, text: 'まだ保存されていない')], history: [], nextId: 1));
+      await tester.pump();
+      expect(app.hasConversationToClear, isTrue);
+      await tester.tap(find.byKey(const ValueKey('header-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-clear')));
+      await tester.pumpAndSettle();
+      expect(app.chat.state.messages, isEmpty);
+    });
+  });
+
+  group('the composer', () {
+    testWidgets('a pill with the placeholder, text-only tools (+, モデル, 思考, 検索, 分担) and a round send button', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      await app.providers.save(_gem);
+      await tester.runAsync(() => app.providers.setKey('gem', 'k'));
+      await app.providers.setActive('gem');
+      await tester.pump();
+
+      expect(find.text('メッセージを入力'), findsOneWidget);
+      final composer = tester.widget<Container>(find.byKey(const ValueKey('composer')));
+      final decoration = composer.decoration! as BoxDecoration;
+      expect(decoration.borderRadius, BorderRadius.circular(26));
+      expect(decoration.gradient, isNotNull);
+      for (final key in ['tool-attach', 'tool-model', 'tool-thinking', 'tool-search', 'tool-split']) {
+        final tool = find.byKey(ValueKey(key));
+        expect(tool, findsOneWidget, reason: key);
+        expect(find.descendant(of: tool, matching: find.byType(Image)), findsNothing, reason: '$key has no icon');
+        expect(find.descendant(of: tool, matching: find.byType(Icon)), findsNothing);
+      }
+      expect(find.descendant(of: find.byKey(const ValueKey('tool-model')), matching: find.textContaining('gemini-2.5-flash', findRichText: true)), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('tool-thinking')), matching: find.textContaining('思考', findRichText: true)), findsOneWidget);
+
+      final send = find.byKey(const ValueKey('send-button'));
+      expect(tester.getSize(send).width, 40);
+      expect(tester.getSize(send).height, 40);
+      // nothing typed: dim and dead
+      expect(tester.widget<Opacity>(find.descendant(of: send, matching: find.byType(Opacity)).first).opacity, .45);
+      await tester.enterText(find.byKey(const ValueKey('message-input')), 'こんにちは');
+      await tester.pump();
+      expect(tester.widget<Opacity>(find.descendant(of: send, matching: find.byType(Opacity)).first).opacity, 1);
+
+      await _open(tester, const Size(390, 844));
+      expect(tester.getSize(find.byKey(const ValueKey('send-button'))).width, 44);
+      for (final key in ['tool-attach', 'tool-model', 'tool-thinking', 'tool-search', 'tool-split']) {
+        expect(tester.getSize(find.byKey(ValueKey(key))).height, greaterThanOrEqualTo(44), reason: '$key is a touch target on a phone');
+      }
+    });
+
+    testWidgets('検索 and 分担 are switches: lit when on, and each keeps its job', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      final before = app.settings.value.searchEnabled;
+      await tester.tap(find.byKey(const ValueKey('tool-search')));
+      await tester.pump();
+      expect(app.settings.value.searchEnabled, !before);
+      await tester.tap(find.byKey(const ValueKey('tool-search')));
+      await tester.pump();
+      expect(app.settings.value.searchEnabled, before);
+      await tester.pump(const Duration(seconds: 3));
+
+      await tester.tap(find.byKey(const ValueKey('tool-split')));
+      await tester.pumpAndSettle();
+      expect(app.settings.value.codingPlanEnabled, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('モデル opens the picker of this conversation (the models page while no provider is saved)', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      await tester.tap(find.byKey(const ValueKey('tool-model')));
+      await tester.pumpAndSettle();
+      expect(app.page, AppPage.models, reason: 'no provider yet: the way to add one');
+
+      app.goTo(AppPage.chat);
+      await app.providers.save(_gem);
+      await app.providers.setActive('gem');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tool-model')));
+      await tester.pumpAndSettle();
+      expect(find.text('この会話のモデル'), findsOneWidget);
+    });
+
+    testWidgets('思考 opens the slider and 詳細 under it; the slider closes with another tap', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      expect(find.byKey(const ValueKey('thinking-panel')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tool-thinking')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('thinking-panel')), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tool-thinking-detail')));
+      await tester.pumpAndSettle();
+      expect(find.text('思考'), findsWidgets);
+      expect(app.settings.value.thinking, isTrue);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tool-thinking')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('thinking-panel')), findsNothing);
+    });
+
+    testWidgets('focus: the border turns to the focus colour with a ring', (tester) async {
+      await _open(tester, const Size(1280, 800));
+      BoxDecoration decoration() => tester.widget<Container>(find.byKey(const ValueKey('composer'))).decoration! as BoxDecoration;
+      expect((decoration().border! as Border).top.color, ArceColors.dark.composerBorder);
+      await tester.tap(find.byKey(const ValueKey('message-input')));
+      await tester.pump();
+      expect((decoration().border! as Border).top.color, ArceColors.dark.focus);
+      expect(decoration().boxShadow!.any((s) => s.spreadRadius == 3), isTrue, reason: 'the 3 px ring');
+    });
+  });
+
+  group('messages', () {
+    testWidgets('the user message is a full pill at the right, at most 86 % of the column; the reply keeps its look', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      app.chat.restore(ConversationSnapshot(
+        messages: [UiMessage(id: 0, role: Role.user, text: 'あ' * 200), const UiMessage(id: 1, role: Role.assistant, text: 'こたえ')],
+        history: const [],
+        nextId: 2,
+      ));
+      await tester.pump();
+      final bubble = find.ancestor(of: find.text('あ' * 200), matching: find.byType(Container)).first;
+      final decoration = tester.widget<Container>(bubble).decoration! as BoxDecoration;
+      expect(decoration.borderRadius, BorderRadius.circular(50));
+      final width = tester.getSize(bubble).width;
+      expect(width, lessThanOrEqualTo(820 * .86));
+      expect(tester.getRect(bubble).right, greaterThan(820 + 230 - 40), reason: 'at the right of the column');
+    });
+
+    testWidgets('the light theme keeps its own bubble colour (also a pill)', (tester) async {
+      final app = await _open(tester, const Size(1280, 800), dark: false);
+      app.chat.restore(const ConversationSnapshot(messages: [UiMessage(id: 0, role: Role.user, text: 'こんにちは')], history: [], nextId: 1));
+      await tester.pump();
+      final bubble = find.ancestor(of: find.text('こんにちは'), matching: find.byType(Container)).first;
+      final decoration = tester.widget<Container>(bubble).decoration! as BoxDecoration;
+      expect(decoration.color, ArceColors.light.userBubble);
+      expect(decoration.borderRadius, BorderRadius.circular(50));
+    });
+  });
+
+  group('the settings sheet (phone)', () {
+    testWidgets('the dark-mode switch in the sheet changes the theme', (tester) async {
+      final app = await _open(tester, const Size(390, 844));
+      await tester.tap(find.byKey(const ValueKey('header-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await tester.pumpAndSettle();
+      expect(app.settings.value.theme, ThemeMode.light);
+    });
+  });
+
+  group('colours', () {
+    double luminance(Color c) => c.computeLuminance();
+    double contrast(Color a, Color b) {
+      final hi = luminance(a) > luminance(b) ? a : b;
+      final lo = hi == a ? b : a;
+      return (luminance(hi) + .05) / (luminance(lo) + .05);
+    }
+
+    test('both themes: the tools, the token line, the hints and the drawer text read on their surfaces (4.5:1)', () {
+      for (final (name, c) in [('dark', ArceColors.dark), ('light', ArceColors.light)]) {
+        for (final surface in [c.composerTop, c.composerBottom]) {
+          expect(contrast(c.muted, surface), greaterThanOrEqualTo(4.5), reason: '$name muted on the composer');
+          expect(contrast(c.toggleOn, surface), greaterThanOrEqualTo(4.5), reason: '$name toggleOn on the composer');
+          expect(contrast(c.faint, surface), greaterThanOrEqualTo(4.5), reason: '$name faint on the composer');
+        }
+        expect(contrast(c.faint, c.bg), greaterThanOrEqualTo(4.5), reason: '$name the token line');
+        expect(contrast(c.ink, c.control), greaterThanOrEqualTo(4.5), reason: '$name the header buttons');
+        expect(contrast(c.accent, c.sheet), greaterThanOrEqualTo(4.5), reason: '$name the title of the drawer');
+        expect(contrast(c.ink, c.selected), greaterThanOrEqualTo(4.5), reason: '$name the lit row');
+        expect(contrast(c.muted, c.selected), greaterThanOrEqualTo(4.5), reason: '$name its time');
+        expect(contrast(c.muted, c.field), greaterThanOrEqualTo(4.5), reason: '$name the search hint');
+        expect(contrast(c.red, c.sheet), greaterThanOrEqualTo(4.5), reason: '$name 消去 on a row');
+      }
+    });
+  });
+}

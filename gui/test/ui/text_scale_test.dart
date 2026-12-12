@@ -162,7 +162,7 @@ void main() {
               'composer with text and the token line',
               problems,
             );
-            final send = find.text('送信');
+            final send = find.byTooltip('送信');
             if (send.evaluate().isNotEmpty) {
               await tester.tap(send.first);
               await tester.pump(const Duration(milliseconds: 60));
@@ -218,14 +218,14 @@ void main() {
               }
             }
 
-            // the phone's menu drawer
+            // the history drawer (the phone's width)
             if (size.width < 700) {
               app.goTo(AppPage.chat);
               await tester.pump();
-              final menu = find.byTooltip('メニュー');
+              final menu = find.byKey(const ValueKey('header-history'));
               if (menu.evaluate().isNotEmpty) {
                 await tester.tap(menu.first);
-                await _look(tester, 'menu drawer', problems);
+                await _look(tester, 'history drawer', problems);
               }
             }
           });

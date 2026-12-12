@@ -299,15 +299,13 @@ class AppController extends ChangeNotifier {
   String? _kvOwner;
   AppLifecycleListener? _lifecycle;
 
-  /// Which part of the settings page to scroll to (set by the desktop sidebar).
+  /// Which part of the settings page to open (set by the phone's settings sheet, the update banner, the 分担 button).
   final settingsSection = ValueNotifier<SettingsSection?>(null);
 
-  /// The group the settings page shows now (null: its buttons). The page sets it; the desktop sidebar marks
-  /// that group. Only meaningful while [page] is [AppPage.settings].
+  /// The group the settings page shows now (null: its buttons). The page sets it.
+  /// Only meaningful while [page] is [AppPage.settings].
   final shownSettingsGroup = ValueNotifier<SettingsSection?>(null);
 
-  /// Whether the desktop sidebar is shown (the hamburger button toggles it).
-  final sidebarOpen = ValueNotifier<bool>(true);
   InterruptedConversation? interrupted;
   List<ConversationMeta> conversations = const [];
 
@@ -1474,6 +1472,20 @@ class AppController extends ChangeNotifier {
     await refreshConversations();
   }
 
+  /// 消去 of the header: the conversation on the screen is deleted (with its saved copy), or, when it was never
+  /// saved, emptied. A new empty conversation is on the screen afterwards.
+  Future<void> clearCurrentConversation() async {
+    final id = conversationId;
+    if (id != null) {
+      await deleteConversation(id);
+    } else {
+      newConversation();
+    }
+  }
+
+  /// Whether the conversation on the screen has anything to clear: a saved copy, or at least one message.
+  bool get hasConversationToClear => conversationId != null || chat.state.messages.isNotEmpty;
+
   /// The user's choice for an interrupted generation: resume it, regenerate, or discard it.
   Future<void> resolveInterrupted(String action) async {
     final item = interrupted;
@@ -1650,6 +1662,21 @@ class AppController extends ChangeNotifier {
 
   /// Whether the model the conversation on the screen answers with is ready.
   bool get currentChatModelLoaded => (_current.chat.engine as SessionEngine).isLoaded;
+
+  /// The name of the model the conversation on the screen answers with, without its provider ("gemini-2.5-flash").
+  String get currentModelName {
+    final ref = currentModelRef;
+    if (ref != null) {
+      final parsed = CodingSettings.parseRef(ref);
+      if (parsed != null) {
+        final (providerId, modelId) = parsed;
+        return providerId == CodingSettings.localProvider ? (models.loadedName ?? 'ローカルモデル') : modelId;
+      }
+      return ref;
+    }
+    if (providers.active != null) return providers.activeModelId;
+    return providers.isCloud ? '未設定' : (models.loadedName ?? 'ローカルモデル');
+  }
 
   /// What the screen shows for the model in use: the conversation's own choice, or the app's.
   String modelLabelFor(String? ref) {

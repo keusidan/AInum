@@ -18,6 +18,7 @@ import 'package:arce_ai/ui/provider_widgets.dart';
 import 'package:arce_ai/ui/settings_index.dart' show settingsPageTitles;
 import 'package:arce_ai/ui/settings_pages.dart' show settingsPages;
 import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:arce_ai/ui/shell_parts.dart' show AinumLogo;
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/thinking_sheet.dart';
 import 'package:arce_ai/ui/widgets.dart';
@@ -68,19 +69,25 @@ void main() {
   // which 詳細 is open is remembered for the run; every test starts closed
   setUp(ArceDisclosure.memory.clear);
 
-  testWidgets('phone layout: welcome screen, bottom bar, and a demo reply', (tester) async {
+  testWidgets('phone layout: welcome screen, a header with 履歴 and 設定 only, and a demo reply', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    expect(find.text('AInum へようこそ'), findsOneWidget);
-    expect(find.text('生成物'), findsOneWidget, reason: 'bottom navigation');
+    expect(find.byKey(const ValueKey('welcome')), findsOneWidget);
+    expect(find.text('AInum'), findsWidgets);
+    expect(find.textContaining('OpenAI 互換の API につないで使います'), findsOneWidget);
+    expect(find.byType(AinumLogo), findsOneWidget);
+    expect(find.byKey(const ValueKey('header-history')), findsOneWidget);
+    expect(find.byKey(const ValueKey('header-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: 'on a phone 消去 is on the rows of the history, not in the header');
+    expect(find.text('生成物'), findsNothing, reason: 'no bottom bar: the other pages are in the history drawer');
     expect(find.text('ダークモード'), findsNothing, reason: 'no sidebar on a phone');
 
     await tester.enterText(find.byType(TextField), 'こんにちは');
     await tester.pump();
-    await tester.tap(find.text('送信'));
+    await tester.tap(find.byTooltip('送信'));
     await tester.pump();
     // the demo engine streams a few characters at a time
     for (var i = 0; i < 60; i++) {
@@ -91,43 +98,88 @@ void main() {
     expect(find.text('こんにちは'), findsWidgets);
   });
 
-  testWidgets('desktop sidebar: its settings are the pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
-    setSize(tester, const Size(1280, 1400));
+  testWidgets('phone: 設定 opens a sheet with the six pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
+    setSize(tester, const Size(411, 900));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    final items = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('sidebar-settings-'));
+    expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sheet')), findsOneWidget);
+    expect(app.page, AppPage.chat, reason: 'the sheet is in front of the chat; nothing is opened yet');
+
+    final items = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('settings-sheet-'));
     expect(items, findsNWidgets(settingsPages.length), reason: 'every page, none missing, none extra');
     expect(settingsPages, hasLength(6));
-    final shown = [for (final e in items.evaluate()) (e.widget.key! as ValueKey<String>).value.substring('sidebar-settings-'.length)];
+    final shown = [for (final e in items.evaluate()) (e.widget.key! as ValueKey<String>).value.substring('settings-sheet-'.length)];
     expect(shown, [for (final g in settingsPages) g.id], reason: 'the order of the settings screen');
     for (final g in settingsPages) {
-      expect(find.descendant(of: find.byKey(ValueKey('sidebar-settings-${g.id}')), matching: find.text(g.title)), findsOneWidget);
+      final row = find.byKey(ValueKey('settings-sheet-${g.id}'));
+      expect(find.descendant(of: row, matching: find.text(g.title)), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(g.hint)), findsOneWidget, reason: 'a line about what is in it');
+      expect(tester.getSize(row).height, greaterThanOrEqualTo(56), reason: 'a touch target');
       expect(g.title, settingsPageTitles[g.id], reason: 'the index and the page list say the same names');
     }
+    expect(find.text('ダークモード'), findsOneWidget, reason: 'the switch is in the sheet');
+    expect(find.textContaining('AInum v'), findsOneWidget);
+
+    // 閉じる closes it
+    await tester.tap(find.text('閉じる'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
 
     for (final page in [settingsPages[0], settingsPages[1], settingsPages[3], settingsPages[5]]) {
-      await tester.tap(find.byKey(ValueKey('sidebar-settings-${page.id}')));
-      await tester.pump();
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('header-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('settings-sheet-${page.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings-sheet')), findsNothing, reason: 'picking a row closes the sheet');
       expect(app.page, AppPage.settings);
-      expect(app.shownSettingsGroup.value, page.section, reason: 'the screen shows the page, and the sidebar marks it');
+      expect(app.shownSettingsGroup.value, page.section, reason: 'the screen shows the page');
     }
   });
 
-  testWidgets('desktop layout: sidebar with navigation, and dark mode switch', (tester) async {
+  testWidgets('wide: 設定 goes straight to the settings page (no sheet), and チャット comes back', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    expect(find.text('ダークモード'), findsOneWidget);
-    expect(find.text('ローカルAIインストール'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
+    expect(app.page, AppPage.settings);
+    for (final g in settingsPages) {
+      expect(find.byKey(ValueKey('settings-page-${g.id}')), findsOneWidget, reason: 'the list of the six pages');
+    }
+    await tester.tap(find.byKey(const ValueKey('header-chat')));
+    await tester.pumpAndSettle();
+    expect(app.page, AppPage.chat);
+  });
 
-    await tester.tap(find.text('モデル管理').first);
-    await tester.pump(const Duration(milliseconds: 300));
+  testWidgets('desktop layout: one column, no sidebar; the drawer has the other pages and the dark mode switch', (tester) async {
+    setSize(tester, const Size(1280, 800));
+    final app = await makeApp(tester);
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+
+    expect(find.text('ダークモード'), findsNothing, reason: 'no sidebar: it is in the drawer');
+    expect(find.text('ローカルAIインストール'), findsNothing);
+    final dark = find.byKey(const ValueKey('dark-mode-switch'));
+    expect(dark, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.text('ダークモード'), findsOneWidget);
+    expect(find.text('生成物'), findsOneWidget);
+    expect(find.textContaining('AInum v0.4.0'), findsOneWidget, reason: 'the version that runs');
+
+    await tester.tap(find.byKey(const ValueKey('drawer-models')));
+    await tester.pumpAndSettle();
     expect(app.page, AppPage.models);
+    expect(find.byType(Drawer), findsNothing, reason: 'going to a page closes the drawer');
     expect(find.text('このOSでは、モデルを読み込めません'), findsOneWidget);
     expect(find.textContaining('基本モデルをダウンロード'), findsOneWidget, reason: 'a PC downloads models too');
     // every catalog model has a download button that works here (loading stays on Android)
@@ -481,7 +533,10 @@ void main() {
     await tester.pump();
     expect(app.engine.isCloud, isTrue);
 
-    await tester.tap(find.text('思考'));
+    // 思考 opens the slider under the tools; 詳細 of it opens the menu
+    await tester.tap(find.byKey(const ValueKey('tool-thinking')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tool-thinking-detail')));
     await tester.pumpAndSettle();
     expect(find.textContaining('思考の送り方がまだ決まっていません'), findsOneWidget);
     expect(find.text('最大'), findsNothing, reason: 'no effort words until a format names them');
@@ -515,9 +570,11 @@ void main() {
     await tester.pump();
     expect(app.engine.isCloud, isFalse);
 
-    await tester.tap(find.text('思考'));
+    await tester.tap(find.byKey(const ValueKey('tool-thinking')));
     await tester.pumpAndSettle();
-    // one in the menu, and the chat's own beside the button (the same setting)
+    await tester.tap(find.byKey(const ValueKey('tool-thinking-detail')));
+    await tester.pumpAndSettle();
+    // one in the menu, and the chat's own under the button (the same setting)
     expect(find.byType(Slider), findsNWidgets(2));
     expect(find.descendant(of: find.byType(ThinkingSheet), matching: find.byType(Slider)), findsOneWidget);
     expect(app.settings.value.thinkingExpanded, isTrue);
@@ -672,7 +729,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'こんにちは');
     await tester.pump();
-    await tester.tap(find.text('送信'));
+    await tester.tap(find.byTooltip('送信'));
     await tester.pump(const Duration(milliseconds: 60));
     expect(app.chat.state.isGenerating, isTrue, reason: 'the reply is being written');
 
@@ -922,7 +979,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'こんにちは');
     await tester.pump();
-    await tester.tap(find.text('送信'));
+    await tester.tap(find.byTooltip('送信'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(find.text('こんにちは'), findsWidgets);
@@ -946,11 +1003,13 @@ void main() {
     expect(find.text('思考の表示'), findsNothing);
   });
 
-  testWidgets('settings page: the sidebar lists the six pages, and none of the twelve groups they replace', (tester) async {
+  testWidgets('settings page: the list shows the six pages, and none of the twelve groups they replace', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
+    app.goTo(AppPage.settings);
+    await tester.pumpAndSettle();
 
     for (final page in settingsPages) {
       expect(find.text(page.title), findsWidgets);
@@ -1001,7 +1060,7 @@ void main() {
     expect(online.temperature, isNull);
   });
 
-  testWidgets('phone: the hamburger opens a drawer where the history can be searched', (tester) async {
+  testWidgets('phone: 履歴 opens a drawer from the left where the history can be searched, and each row has 消去', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     Map<String, Object?> conversation(String text) => {
@@ -1024,9 +1083,12 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Drawer), findsNothing);
-    await tester.tap(find.byTooltip('メニュー'));
+    await tester.tap(find.byKey(const ValueKey('header-history')));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(Drawer)).dx, 0, reason: 'it comes in from the left');
+    expect(tester.getSize(find.byType(Drawer)).width, lessThanOrEqualTo(340));
+    expect(find.text('履歴'), findsWidgets);
     expect(find.text('りんごの話をして'), findsOneWidget);
     expect(find.text('明日の天気は？'), findsOneWidget);
 
@@ -1059,19 +1121,26 @@ void main() {
     expect(app.chat.state.messages.first.text, 'りんごの話をして');
   });
 
-  testWidgets('desktop: the hamburger hides and shows the sidebar', (tester) async {
+  testWidgets('desktop: 履歴 opens the drawer from the left, 閉じる and the dimmed page close it; there is no sidebar', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    expect(find.text('ダークモード'), findsOneWidget);
-    await tester.tap(find.byTooltip('サイドバーを開閉'));
-    await tester.pump();
-    expect(find.text('ダークモード'), findsNothing);
-    await tester.tap(find.byTooltip('サイドバーを開閉'));
-    await tester.pump();
-    expect(find.text('ダークモード'), findsOneWidget);
+    expect(find.byType(Drawer), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(tester.getSize(find.byType(Drawer)).width, 340);
+    await tester.tap(find.text('閉じる'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(1000, 400)); // the dimmed page
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsNothing);
   });
 
   testWidgets('under the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {
@@ -1118,22 +1187,27 @@ void main() {
     expect(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0).ratio, isNull);
   });
 
-  testWidgets('the header has no settings icon (the bar below, or the sidebar, already has 設定)', (tester) async {
+  testWidgets('the header has the text buttons 履歴, 消去 (not on a phone) and 設定, and no icon button of 設定', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(find.byTooltip('設定'), findsNothing);
-    expect(find.text('設定'), findsWidgets, reason: 'the bottom bar still opens it');
-    await tester.tap(find.text('設定').last);
-    await tester.pumpAndSettle();
-    expect(app.page, AppPage.settings);
+    expect(find.descendant(of: find.byKey(const ValueKey('header-history')), matching: find.text('履歴')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('header-settings')), matching: find.text('設定')), findsOneWidget);
+    expect(find.text('消去'), findsNothing, reason: 'phone: only in the history rows');
+    expect(tester.getSize(find.byKey(const ValueKey('header-history'))).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(find.byKey(const ValueKey('header-settings'))).height, greaterThanOrEqualTo(44));
 
     setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(find.byTooltip('設定'), findsNothing);
-    expect(find.text('設定'), findsWidgets, reason: 'the sidebar still has it');
+    expect(find.descendant(of: find.byKey(const ValueKey('header-clear')), matching: find.text('消去')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const ValueKey('header-clear'))).height, 38);
+    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.pumpAndSettle();
+    expect(app.page, AppPage.settings);
   });
 
   testWidgets('settings: the tools that are not asked about again are listed, and one can be taken out', (tester) async {

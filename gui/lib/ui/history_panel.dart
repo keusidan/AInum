@@ -3,35 +3,26 @@ import 'package:flutter/material.dart';
 import '../services/app_controller.dart';
 import '../services/conversation_search.dart';
 import 'arce_text_field.dart';
+import 'shell_parts.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// A search box and the conversations below it: every conversation while the box is empty, the
-/// ones that match in their title or in a message while something is typed.
+/// A search box and the conversations below it: every conversation while the box is empty, the ones that
+/// match in their title or in a message while something is typed. It is the body of the history drawer.
 ///
-/// Used in the phone drawer and the desktop sidebar. [onDark] picks the colours for the sidebar's
-/// dark background; [recentLimit] shows only the newest few while nothing is searched.
+/// A row is the title and the time. On a phone each row also carries 消去 ([withClear]), which asks before it
+/// deletes the conversation.
 class HistoryPanel extends StatefulWidget {
-  const HistoryPanel({
-    super.key,
-    required this.app,
-    this.onOpen,
-    this.recentLimit,
-    this.onDark = false,
-    this.scrollable = false,
-  });
+  const HistoryPanel({super.key, required this.app, this.onOpen, this.withClear = false});
 
   final AppController app;
 
   /// Called after a conversation was opened (the drawer closes itself with it).
   final VoidCallback? onOpen;
-  final int? recentLimit;
-  final bool onDark;
 
-  /// The list scrolls inside the panel, which then needs a bounded height (the drawer). Without
-  /// it the panel is as tall as its content (the sidebar scrolls as a whole).
-  final bool scrollable;
+  /// Whether each row has its own 消去 (the phone's drawer; the desktop's is in the header).
+  final bool withClear;
 
   @override
   State<HistoryPanel> createState() => _HistoryPanelState();
@@ -51,92 +42,89 @@ class _HistoryPanelState extends State<HistoryPanel> {
     widget.onOpen?.call();
   }
 
+  Future<void> _clear(ConversationHit hit) async {
+    if (!await confirmClearConversation(context, title: hit.meta.title)) return;
+    await widget.app.deleteConversation(hit.meta.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final text = widget.onDark ? c.navText : c.ink;
-    final muted = widget.onDark ? c.navMuted : c.muted;
     return ListenableBuilder(
       listenable: widget.app,
       builder: (context, _) {
         final query = _controller.text.trim();
-        final all = widget.app.searchConversations(query);
-        final shown = query.isEmpty && widget.recentLimit != null ? all.take(widget.recentLimit!).toList() : all;
+        final shown = widget.app.searchConversations(query);
 
         final field = Padding(
-          padding: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
           child: ArceTextField(
+            key: const ValueKey('history-search'),
             controller: _controller,
             onChanged: (_) => setState(() {}),
             textInputAction: TextInputAction.search,
-            style: ts(context, 12, color: text),
+            style: ts(context, 14),
             decoration: InputDecoration(
               isDense: true,
-              hintText: 'チャット履歴を検索',
-              hintStyle: ts(context, 12, color: muted),
+              hintText: '履歴を検索',
+              hintStyle: ts(context, 14, color: c.muted),
               filled: true,
-              fillColor: widget.onDark ? Colors.white.withValues(alpha: .07) : c.surface2,
-              prefixIcon: Padding(
-                padding: const EdgeInsets.all(10),
-                child: ArceIcon(ArceSvg.search, size: 16, color: muted),
-              ),
-              prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              fillColor: c.field,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              constraints: const BoxConstraints(minHeight: 44),
               suffixIcon: query.isEmpty
                   ? null
-                  : IconTap(
-                      svg: ArceSvg.close,
-                      size: 15,
-                      tooltip: '検索をクリア',
-                      color: muted,
-                      onTap: () => setState(_controller.clear),
+                  : IconTap(svg: ArceSvg.close, size: 15, tooltip: '検索をクリア', color: c.muted, onTap: () => setState(_controller.clear)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.radius), borderSide: BorderSide(color: c.controlBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.radius), borderSide: BorderSide(color: c.controlBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.radius), borderSide: BorderSide(color: c.focus)),
+            ),
+          ),
+        );
+
+        final Widget list = shown.isEmpty
+            ? Align(
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  child: Text(
+                    query.isEmpty ? '履歴はまだありません' : '「$query」に一致する会話はありません',
+                    style: ts(context, 13, color: c.faint, height: 1.5),
+                  ),
+                ),
+              )
+            : ListView(
+                children: [
+                  for (final hit in shown)
+                    HistoryTile(
+                      hit: hit,
+                      active: hit.meta.id == widget.app.conversationId && widget.app.page == AppPage.chat,
+                      running: widget.app.isRunning(hit.meta.id),
+                      onTap: () => _open(hit),
+                      onClear: widget.withClear ? () => _clear(hit) : null,
                     ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), borderSide: BorderSide.none),
-            ),
-          ),
-        );
-
-        final Widget empty = Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-          child: Text(
-            query.isEmpty ? '履歴はまだありません' : '「$query」に一致する会話はありません',
-            style: ts(context, 11, color: muted),
-          ),
-        );
-
-        final tiles = [
-          for (final hit in shown)
-            HistoryTile(
-              hit: hit,
-              active: hit.meta.id == widget.app.conversationId && widget.app.page == AppPage.chat,
-              running: widget.app.isRunning(hit.meta.id),
-              onDark: widget.onDark,
-              onTap: () => _open(hit),
-            ),
-        ];
-
-        if (widget.scrollable) {
-          return Column(children: [
-            field,
-            Expanded(child: shown.isEmpty ? Align(alignment: Alignment.topLeft, child: empty) : ListView(children: tiles)),
-          ]);
-        }
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                ],
+              );
+        return Column(children: [
           field,
-          if (shown.isEmpty) empty else ...tiles,
+          Expanded(child: DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: c.divider))), child: list)),
         ]);
       },
     );
   }
 }
 
-/// One conversation of the list: its title, the matching line when searching, and its date.
+/// One conversation of the list: its title and its time (and the matching line when searching). The one that
+/// is open is lit.
 class HistoryTile extends StatelessWidget {
-  const HistoryTile({super.key, required this.hit, required this.onTap, this.active = false, this.onDark = false, this.running = false});
+  const HistoryTile({super.key, required this.hit, required this.onTap, this.onClear, this.active = false, this.running = false});
 
   final ConversationHit hit;
   final VoidCallback onTap;
+
+  /// 消去 of this row, when it has one.
+  final VoidCallback? onClear;
   final bool active;
-  final bool onDark;
 
   /// The conversation is being answered now (maybe in the background).
   final bool running;
@@ -144,44 +132,57 @@ class HistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final text = onDark ? c.navText : c.ink;
-    final muted = onDark ? c.navMuted : c.muted;
     final snippet = hit.snippet;
-    return InkWell(
-      borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 1),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? const Color(0x2E737BF5) : Colors.transparent,
-          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+    return Container(
+      decoration: BoxDecoration(color: active ? c.selected : null, border: Border(bottom: BorderSide(color: c.divider))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: InkWell(
+            key: ValueKey('history-row-${hit.meta.id}'),
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, onClear == null ? 16 : 4, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  Expanded(
+                    child: Text(
+                      hit.meta.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(context, 14, weight: active ? FontWeight.w600 : FontWeight.w400, color: active ? c.ink : c.ink.withValues(alpha: .88), height: 1.5),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  if (running) ...[
+                    Text('生成中', style: ts(context, 11, color: c.accent, weight: FontWeight.w600)),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(formatDate(hit.meta.updatedAt), style: ts(context, 11, color: active ? c.muted : c.faint)),
+                ]),
+                if (snippet != null) ...[
+                  const SizedBox(height: 3),
+                  HighlightedSnippet(snippet, color: c.muted, highlight: c.accent),
+                ],
+              ]),
+            ),
+          ),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Text(
-                hit.meta.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: ts(context, 11.5, weight: FontWeight.w600, color: active && onDark ? Colors.white : text),
+        if (onClear != null)
+          Semantics(
+            button: true,
+            label: '${hit.meta.title} を消去',
+            excludeSemantics: true,
+            child: InkWell(
+              key: ValueKey('history-clear-${hit.meta.id}'),
+              borderRadius: BorderRadius.circular(ArceColors.radius),
+              onTap: onClear,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 52, minHeight: 48),
+                child: Center(child: Text('消去', style: ts(context, 12, weight: FontWeight.w700, color: c.red))),
               ),
             ),
-            const SizedBox(width: 6),
-            if (running) ...[
-              SizedBox(width: 9, height: 9, child: CircularProgressIndicator(strokeWidth: 1.6, color: c.accent)),
-              const SizedBox(width: 4),
-              Text('生成中', style: ts(context, 9.5, color: c.accent, weight: FontWeight.w600)),
-              const SizedBox(width: 6),
-            ],
-            Text(formatDate(hit.meta.updatedAt), style: ts(context, 9.5, color: muted)),
-          ]),
-          if (snippet != null) ...[
-            const SizedBox(height: 3),
-            HighlightedSnippet(snippet, color: muted, highlight: c.accent),
-          ],
-        ]),
-      ),
+          ),
+      ]),
     );
   }
 }
@@ -209,7 +210,7 @@ class HighlightedSnippet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = ts(context, 10, color: color, height: 1.45);
+    final base = ts(context, 11, color: color, height: 1.45);
     return Text.rich(
       TextSpan(children: [
         for (final (part, matched) in parts(text.replaceAll('\n', ' ')))

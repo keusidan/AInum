@@ -52,7 +52,7 @@ class UpdateCard extends StatelessWidget {
                 LinearProgressIndicator(
                   value: total == 0 ? null : (done / total).clamp(0.0, 1.0),
                   minHeight: 4,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(ArceColors.radius),
                   backgroundColor: c.surface3,
                 ),
                 const SizedBox(height: 4),

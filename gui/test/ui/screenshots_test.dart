@@ -1,0 +1,159 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:arce_ai/ai/provider_config.dart';
+import 'package:arce_ai/app.dart';
+import 'package:arce_ai/core/chat_controller.dart';
+import 'package:arce_ai/core/tool_runtime.dart';
+import 'package:arce_ai/services/app_controller.dart';
+import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'app_test.dart' show makeApp, setSize;
+
+/// Writes pictures of the main screens as PNG files, to look at them next to the design. It does nothing unless
+/// the environment variable AINUM_SHOTS names the folder the pictures go to:
+/// `AINUM_SHOTS=/some/folder flutter test test/ui/screenshots_test.dart`.
+final _dir = Platform.environment['AINUM_SHOTS'];
+
+const _provider = ProviderConfig(
+  id: 'heabsy',
+  label: 'Heabsy',
+  baseUrl: 'https://heabsy.example/v1',
+  models: [ModelConfig(id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash')],
+);
+
+const _conversation = [
+  UiMessage(id: 0, role: Role.user, text: '入れました、もっかい'),
+  UiMessage(
+    id: 1,
+    role: Role.assistant,
+    thinking: '27B 前後のモデルを探す。API を直接叩いて確かめる。',
+    thinkingMs: 15000,
+    text:
+        '補足: この環境では検索 API（SearXNG のアドレスも）が未設定で web_search が失敗したため、Hugging Face の API を直接叩いて実データで確認しました。ブログ等の体感レビューは織り込んでいないので、設定の「検索 API」を入れれば次回それも突き合わせます。27B のダウンロードまで進めますか？',
+    activities: [ToolActivity('http_request', 'huggingface.co · モデル一覧 API で 27B 前後を取得（実データ）')],
+  ),
+];
+
+Map<String, Object?> _saved(String text) => {
+      'messages': [
+        {'id': 0, 'role': 'user', 'text': text, 'thinking': '', 'question': null, 'finish': null, 'activities': const [], 'agent': null, 'attachments': const [], 'time': 1700000000000},
+        {'id': 1, 'role': 'assistant', 'text': '答え：$text', 'thinking': '', 'question': null, 'finish': 'eog', 'activities': const [], 'agent': null, 'attachments': const [], 'time': 1700000005000},
+      ],
+      'history': [
+        {'type': 'user', 'text': text, 'toolCallJson': null},
+        {'type': 'assistant', 'text': '答え：$text', 'toolCallJson': null},
+      ],
+      'nextId': 2,
+    };
+
+Future<void> _fonts() async {
+  final noto = FontLoader('NotoSansJP')..addFont(Future.value(ByteData.sublistView(File('assets/fonts/NotoSansJP[wght].ttf').readAsBytesSync())));
+  await noto.load();
+  // the product name is a serif face; the machine of the test has none of the web fonts, so a plain serif stands in
+  const serif = '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf';
+  if (File(serif).existsSync()) {
+    final loader = FontLoader('Noto Serif JP')..addFont(Future.value(ByteData.sublistView(File(serif).readAsBytesSync())));
+    await loader.load();
+  }
+}
+
+Future<AppController> _open(WidgetTester tester, GlobalKey key, Size size, {bool dark = true, double scale = 1.0, bool conversation = true, int saved = 0}) async {
+  setSize(tester, size);
+  final app = await makeApp(tester);
+  app.providers.clientFactory = () => MockClient((r) async => http.Response('{"data": []}', 200));
+  await app.providers.save(_provider);
+  await tester.runAsync(() => app.providers.setKey('heabsy', 'sk-x'));
+  await app.providers.setActive('heabsy');
+  await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light, fontScale: scale));
+  await tester.runAsync(() async {
+    const titles = ['部屋ID総当たりでJSON取得', 'isanaモデル構成のmermaid図', '萌え系アプリデザイン参考', '日本語RPモデルの比較', 'deepai ACPサーバーの有無', 'php2shell再現ラボ'];
+    for (var i = 0; i < saved; i++) {
+      await app.history.save(null, ConversationSnapshot.fromJson(_saved(titles[i % titles.length])), generating: false);
+    }
+    await app.refreshConversations();
+  });
+  await tester.pumpWidget(const SizedBox()); // nothing of the last picture stays (an open drawer)
+  await tester.pumpWidget(RepaintBoundary(key: key, child: ArceApp(app: app)));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+  if (conversation) {
+    app.chat.restore(const ConversationSnapshot(messages: _conversation, history: [], nextId: 2));
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+  return app;
+}
+
+Future<void> _shot(WidgetTester tester, GlobalKey key, String name) async {
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.runAsync(() async {
+    final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1);
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    Directory(_dir!).createSync(recursive: true);
+    File('${_dir!}/$name.png').writeAsBytesSync(bytes.buffer.asUint8List());
+  });
+}
+
+void main() {
+  setUp(ArceDisclosure.memory.clear);
+  final skip = _dir == null ? 'set AINUM_SHOTS to a folder to write the pictures' : null;
+
+  testWidgets('pictures: chat, history drawer, empty, settings sheet', (tester) async {
+    await _fonts();
+    final key = GlobalKey();
+
+    var app = await _open(tester, key, const Size(1280, 800), saved: 8);
+    await _shot(tester, key, 'shell_chat_wide_dark');
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_history_wide_dark');
+
+    app = await _open(tester, key, const Size(390, 844), saved: 6);
+    await _shot(tester, key, 'shell_chat_phone_dark');
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_history_phone_dark');
+    await tester.tap(find.text('閉じる'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_settings_sheet_phone_dark');
+
+    await _open(tester, key, const Size(1280, 800), conversation: false);
+    await _shot(tester, key, 'shell_empty_wide_dark');
+    await _open(tester, key, const Size(390, 844), conversation: false);
+    await _shot(tester, key, 'shell_empty_phone_dark');
+
+    await _open(tester, key, const Size(1280, 800), dark: false);
+    await _shot(tester, key, 'shell_chat_wide_light');
+    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_history_wide_light');
+    await _open(tester, key, const Size(390, 844), dark: false, saved: 4);
+    await _shot(tester, key, 'shell_chat_phone_light');
+    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_settings_sheet_phone_light');
+
+    app = await _open(tester, key, const Size(390, 844), scale: 1.5);
+    await _shot(tester, key, 'shell_chat_phone_dark_x15');
+    await tester.tap(find.byKey(const ValueKey('tool-thinking')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await _shot(tester, key, 'shell_chat_phone_dark_x15_thinking');
+
+    app = await _open(tester, key, const Size(1280, 800));
+    app.goTo(AppPage.settings);
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_settings_wide_dark');
+    app.goTo(AppPage.models);
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_models_wide_dark');
+  }, skip: skip != null);
+}

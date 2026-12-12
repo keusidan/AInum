@@ -4,50 +4,39 @@ import '../services/app_controller.dart';
 import 'app_scope.dart';
 import 'artifacts_page.dart';
 import 'chat_page.dart';
+import 'history_drawer.dart';
 import 'history_page.dart';
-import 'history_panel.dart';
 import 'models_page.dart';
 import 'provider_widgets.dart' show pickAnyModel, pickChatModel;
 import 'settings_page.dart';
-import 'settings_pages.dart' show settingsPages;
-import 'svg_icons.dart';
+import 'settings_sheet.dart';
+import 'shell_parts.dart';
 import 'theme.dart';
 import 'update_widgets.dart';
 import 'widgets.dart';
 
-/// Width from which the desktop layout (sidebar) is used instead of the phone layout (bottom bar).
-const _wideBreakpoint = 900.0;
-
+/// The one shell of the app: a single centred column (the header on top, a page below it) with the history in a
+/// drawer that comes in from the left. There is no sidebar and no bottom bar; the other pages (生成物, モデル管理,
+/// 設定) are reached from the header and the drawer.
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
   @override
   Widget build(BuildContext context) {
     final app = ArceScope.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      drawer: wide ? null : _MenuDrawer(app: app),
+      drawer: HistoryDrawer(app: app),
       body: Stack(children: [
         ListenableBuilder(
           listenable: app,
-          builder: (context, _) => wide ? _WideLayout(app: app) : _NarrowLayout(app: app),
+          builder: (context, _) => _Frame(app: app),
         ),
-        Positioned(left: 0, right: 0, bottom: wide ? 40 : 76, child: _Toast(app: app)),
+        Positioned(left: 0, right: 0, bottom: 118, child: _Toast(app: app)),
       ]),
     );
   }
 }
-
-String _pageTitle(AppController app) => switch (app.page) {
-      AppPage.chat => _threadTitle(app),
-      AppPage.models => 'モデル管理',
-      AppPage.artifacts => '生成物',
-      AppPage.settings => '詳細設定',
-      AppPage.history => 'チャット履歴',
-    };
-
-String _threadTitle(AppController app) => app.currentTitle;
 
 Widget _pageBody(AppController app) => switch (app.page) {
       AppPage.chat => const ChatPage(),
@@ -57,97 +46,116 @@ Widget _pageBody(AppController app) => switch (app.page) {
       AppPage.history => const HistoryPage(),
     };
 
-class _NarrowLayout extends StatelessWidget {
-  const _NarrowLayout({required this.app});
+/// The column: 820 wide with a line at each side from 900 dp of width, the whole width below it.
+class _Frame extends StatelessWidget {
+  const _Frame({required this.app});
   final AppController app;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Column(children: [
-      Container(
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border(bottom: BorderSide(color: c.line)),
-          boxShadow: const [BoxShadow(color: Color(0x06151A28), blurRadius: 9, offset: Offset(0, 2))],
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 9, 14, 0),
-            child: Column(children: [
-              // as tall as 48 px, and taller when the text is larger (a fixed height made the title overflow)
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                  Builder(
-                    builder: (context) => IconTap(
-                      svg: ArceSvg.menu,
-                      size: 22,
-                      color: c.ink,
-                      tooltip: 'メニュー',
-                      onTap: () => Scaffold.of(context).openDrawer(),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('AInum', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .56, height: 1.1)),
-                      const SizedBox(height: 1),
-                      Text('Local AI · Chat & Coding', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 9, color: c.muted, letterSpacing: .2)),
-                    ]),
-                  ),
-                  const SizedBox(width: 8),
-                  EnginePill(app: app, compact: true),
-                ]),
-              ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 39),
-                child: Row(children: [
-                  Expanded(child: ThreadTitle(app: app)),
-                  IconTap(svg: ArceSvg.history, tooltip: '会話履歴', onTap: () => app.goTo(AppPage.history)),
-                  IconTap(svg: ArceSvg.plus, tooltip: '新しい会話', onTap: app.newConversation),
-                ]),
-              ),
-            ]),
-          ),
-        ),
+    final dark = context.isDark;
+    final width = MediaQuery.sizeOf(context).width;
+    final centred = width >= columnBreakpoint;
+    final column = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [dark ? const Color(0xFF060606) : c.surface, c.bg]),
+        border: centred ? Border(left: BorderSide(color: c.line), right: BorderSide(color: c.line)) : null,
       ),
-      UpdateBanner(onOpen: () => app.openSettings(SettingsSection.update)),
-      InterruptedBanner(app: app),
-      Expanded(child: _pageBody(app)),
-      _BottomNav(app: app),
+      child: SafeArea(
+        child: Column(children: [
+          _Header(app: app),
+          UpdateBanner(onOpen: () => app.openSettings(SettingsSection.update)),
+          InterruptedBanner(app: app),
+          Expanded(child: _pageBody(app)),
+        ]),
+      ),
+    );
+    return Stack(children: [
+      Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: c.bg))),
+      if (dark && centred) ...const [
+        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(-.8, -1.25), radius: .9, colors: [Color(0xFF1A1A1A), Color(0x001A1A1A)], stops: [0, .6])))),
+        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(.9, 1.3), radius: .8, colors: [Color(0xFF101010), Color(0x00101010)], stops: [0, .6])))),
+      ],
+      Center(child: SizedBox(key: const ValueKey('shell-column'), width: centred ? columnMaxWidth : double.infinity, height: double.infinity, child: column)),
     ]);
   }
 }
 
-class ThreadTitle extends StatelessWidget {
-  const ThreadTitle({super.key, required this.app});
+/// The top of every page: the name, who answers, and the text buttons. A phone has 履歴 and 設定 (the page's own
+/// 消去 is on each row of the history); a wider window also has 消去, which deletes the conversation on the screen.
+/// On a page other than the chat, 履歴 and 設定 stay and チャット takes the way back.
+class _Header extends StatelessWidget {
+  const _Header({required this.app});
   final AppController app;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([app, app.chat]),
-        builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
-          Flexible(
-            child: Text(_pageTitle(app), overflow: TextOverflow.ellipsis, maxLines: 1, style: ts(context, 14, weight: FontWeight.w700)),
-          ),
-          if (app.page == AppPage.chat) ...[
-            const SizedBox(width: 7),
-            ArceIcon(ArceSvg.pencil, size: 15, color: context.c.muted),
-          ],
-        ]),
-      );
-}
-
-class EnginePill extends StatelessWidget {
-  const EnginePill({super.key, required this.app, this.compact = false});
-  final AppController app;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final phone = context.isPhone;
+    return ListenableBuilder(
+      listenable: Listenable.merge([app, app.chat]),
+      builder: (context, _) {
+        final onChat = app.page == AppPage.chat;
+        final buttons = <Widget>[
+          if (!onChat) ChromeButton(key: const ValueKey('header-chat'), label: 'チャット', onTap: () => app.goTo(AppPage.chat)),
+          Builder(
+            builder: (context) => ChromeButton(key: const ValueKey('header-history'), label: '履歴', onTap: () => Scaffold.of(context).openDrawer()),
+          ),
+          if (!phone && onChat)
+            ChromeButton(
+              key: const ValueKey('header-clear'),
+              label: '消去',
+              onTap: app.hasConversationToClear ? () => clearCurrentConversation(context, app) : null,
+            ),
+          ChromeButton(
+            key: const ValueKey('header-settings'),
+            label: '設定',
+            onTap: () => phone ? showSettingsSheet(context, app) : app.goTo(AppPage.settings),
+          ),
+        ];
+        // a phone with a large text, or with three buttons: the status goes to a line of its own
+        final stacked = phone && (context.textScale > 1.15 || !onChat);
+        final padding = EdgeInsets.fromLTRB(16, 14, phone ? 12 : 16, 12);
+        final Widget content;
+        if (stacked) {
+          content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              const AinumLogo(),
+              const SizedBox(width: 10),
+              Expanded(child: Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 6, children: buttons)),
+            ]),
+            EnginePill(app: app),
+          ]);
+        } else {
+          content = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            const AinumLogo(),
+            SizedBox(width: phone ? 10 : 12),
+            Expanded(child: EnginePill(app: app)),
+            SizedBox(width: phone ? 6 : 8),
+            for (var i = 0; i < buttons.length; i++) ...[if (i > 0) SizedBox(width: phone ? 6 : 8), buttons[i]],
+          ]);
+        }
+        return Container(
+          padding: padding,
+          decoration: BoxDecoration(color: c.sheet.withValues(alpha: .88), border: Border(bottom: BorderSide(color: c.divider))),
+          child: content,
+        );
+      },
+    );
+  }
+}
+
+/// Who answers: a dot (green when the model is ready, grey when it is not, red after an error) and
+/// `provider · model`. A tap chooses the model: of this conversation on the chat page, the app's elsewhere.
+class EnginePill extends StatelessWidget {
+  const EnginePill({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final phone = context.isPhone;
     return ListenableBuilder(
       listenable: Listenable.merge([app, app.chat, app.models, app.providers]),
       builder: (context, _) {
@@ -162,408 +170,34 @@ class EnginePill extends StatelessWidget {
           // an online model answering means the device model is not what the user is waiting for
           final online = app.providers.active != null;
           loaded = online || app.models.isLoaded;
-          label = online
-              ? app.providers.activeModelId
-              : (app.models.isLoaded ? (app.models.loadedName ?? 'ローカルモデル') : (compact ? 'ローカルモデル未導入' : 'ローカルAI'));
+          label = online ? app.modelLabelFor(null) : (app.models.isLoaded ? (app.models.loadedName ?? 'ローカルモデル') : 'ローカルモデル未接続');
         }
-        return Material(
-          color: c.surface2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-            // on the chat page this picks the conversation's own model; elsewhere it picks the app's default
-            onTap: () => app.providers.providers.isEmpty
-                ? app.goTo(AppPage.models)
-                : (onChat ? pickChatModel(context, app) : pickAnyModel(context, app)),
-            child: Container(
-              height: context.touch(34),
-              constraints: BoxConstraints(maxWidth: compact ? 156 : 220),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                StatusDot(color: loaded ? c.green : const Color(0xFFE4A546)),
-                const SizedBox(width: 8),
-                Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: ts(context, 10.5, weight: FontWeight.w600))),
-                const SizedBox(width: 4),
-                ArceIcon(ArceSvg.chevronDown, size: 13, color: c.muted),
-              ]),
+        final failed = onChat && app.chat.state.error != null;
+        final dot = failed ? c.red : (loaded ? c.green : c.faint);
+        return Semantics(
+          button: true,
+          label: 'モデル: $label',
+          excludeSemantics: true,
+          child: Tooltip(
+            message: app.engineLabel,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(ArceColors.radius),
+              // on the chat page this picks the conversation's own model; elsewhere it picks the app's default
+              onTap: () => app.providers.providers.isEmpty
+                  ? app.goTo(AppPage.models)
+                  : (onChat ? pickChatModel(context, app) : pickAnyModel(context, app)),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: phone ? 44 : 38),
+                child: Row(children: [
+                  Container(key: const ValueKey('status-dot'), width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                  SizedBox(width: phone ? 6 : 8),
+                  Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, color: c.muted))),
+                ]),
+              ),
             ),
           ),
         );
       },
-    );
-  }
-}
-
-class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    Widget item(AppPage page, String label, String svg) {
-      final active = app.page == page;
-      return Expanded(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-          onTap: () => app.goTo(page),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 50),
-            child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-              Container(
-                width: 42,
-                height: 25,
-                decoration: BoxDecoration(
-                  color: active ? (context.isDark ? c.accentSoft : const Color(0x2E737BF5)) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-                ),
-                alignment: Alignment.center,
-                child: ArceIcon(svg, size: 19, color: active ? (context.isDark ? c.accent : const Color(0xFFB9BDFF)) : c.navMuted),
-              ),
-              const SizedBox(height: 2),
-              Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: ts(context, 9, weight: FontWeight.w500, color: active ? Colors.white : c.navMuted)),
-            ]),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      // the black theme: nav and page are both black, so a 1 dp line tells them apart
-      decoration: BoxDecoration(
-        color: c.nav,
-        border: context.isDark ? Border(top: BorderSide(color: c.line)) : null,
-        boxShadow: context.isDark ? null : const [BoxShadow(color: Color(0x1F0F1119), blurRadius: 16, offset: Offset(0, -4))],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
-          child: Row(children: [
-            item(AppPage.chat, 'チャット', ArceSvg.chat),
-            item(AppPage.models, 'モデル', ArceSvg.cube),
-            item(AppPage.artifacts, '生成物', ArceSvg.gridNav),
-            item(AppPage.settings, '設定', ArceSvg.settings),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _WideLayout extends StatelessWidget {
-  const _WideLayout({required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Row(children: [
-      ValueListenableBuilder<bool>(
-        valueListenable: app.sidebarOpen,
-        builder: (context, open, _) => open ? _Sidebar(app: app) : const SizedBox.shrink(),
-      ),
-      Expanded(
-        child: Column(children: [
-          Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.line))),
-            child: Row(children: [
-              IconTap(
-                svg: ArceSvg.menu,
-                size: 22,
-                color: c.ink,
-                tooltip: 'サイドバーを開閉',
-                onTap: () => app.sidebarOpen.value = !app.sidebarOpen.value,
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: ThreadTitle(app: app)),
-              EnginePill(app: app),
-            ]),
-          ),
-          UpdateBanner(onOpen: () => app.openSettings(SettingsSection.update)),
-          InterruptedBanner(app: app),
-          Expanded(child: _pageBody(app)),
-        ]),
-      ),
-    ]);
-  }
-}
-
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: 280,
-      decoration: BoxDecoration(color: c.nav, border: dark ? Border(right: BorderSide(color: c.line)) : null),
-      child: DefaultTextStyle(
-        style: ts(context, 12, color: c.navText),
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-            child: Row(children: [
-              const AinumMark(size: 36),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('AInum', maxLines: 1, style: ts(context, 17, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white)),
-                  Text('Local AI Chat & Coding', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10, color: c.navMuted)),
-                ]),
-              ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: _SideButton(label: '新しい会話', svg: ArceSvg.plus, onTap: app.newConversation),
-          ),
-          Expanded(
-            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-              _NavGroup(
-                title: 'チャット履歴',
-                svg: ArceSvg.chat,
-                initiallyOpen: true,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: HistoryPanel(app: app, onDark: true, recentLimit: 8),
-                  ),
-                  if (app.conversations.length > 8)
-                    _NavItem(label: 'すべて表示', svg: ArceSvg.history, active: app.page == AppPage.history, onTap: () => app.goTo(AppPage.history)),
-                ],
-              ),
-              _NavGroup(
-                title: 'ローカルAIインストール',
-                svg: ArceSvg.cube,
-                initiallyOpen: true,
-                children: [
-                  _NavItem(label: 'モデル管理', svg: ArceSvg.cube, active: app.page == AppPage.models, onTap: () => app.goTo(AppPage.models)),
-                ],
-              ),
-              _NavGroup(
-                title: '生成物',
-                svg: ArceSvg.gridNav,
-                initiallyOpen: true,
-                children: [
-                  _NavItem(label: '生成物', svg: ArceSvg.file, active: app.page == AppPage.artifacts, onTap: () => app.goTo(AppPage.artifacts)),
-                ],
-              ),
-              _NavGroup(
-                title: '詳細設定',
-                svg: ArceSvg.settings,
-                initiallyOpen: true,
-                // the pages of the settings screen itself (the same list, names, icons and order), so the
-                // sidebar never shows a page the screen does not have or misses one it has
-                children: [
-                  ValueListenableBuilder<SettingsSection?>(
-                    valueListenable: app.shownSettingsGroup,
-                    builder: (context, shown, _) => Column(children: [
-                      for (final group in settingsPages)
-                        _NavItem(
-                          key: ValueKey('sidebar-settings-${group.id}'),
-                          label: group.title,
-                          svg: group.icon,
-                          active: app.page == AppPage.settings && shown == group.section,
-                          onTap: () => app.openSettings(group.section),
-                        ),
-                    ]),
-                  ),
-                ],
-              ),
-            ]),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: Colors.white.withValues(alpha: .06)))),
-            child: Column(children: [
-              Row(children: [
-                ArceIcon(ArceSvg.moon, size: 18, color: c.navMuted),
-                const SizedBox(width: 10),
-                Expanded(child: Text('ダークモード', style: ts(context, 12, color: c.navText))),
-                ArceSwitch(
-                  value: dark,
-                  onChanged: (v) => app.settings.update((s) => s.copyWith(theme: v ? ThemeMode.dark : ThemeMode.light)),
-                ),
-              ]),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ListenableBuilder(
-                  listenable: app.updates,
-                  builder: (context, _) => Text('AInum v${app.updates.currentVersion ?? '—'}', style: ts(context, 10, color: c.navMuted)),
-                ),
-              ),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-/// The phone's menu: a new conversation, the searchable history and the other pages. It opens
-/// from the hamburger button at the top left.
-class _MenuDrawer extends StatelessWidget {
-  const _MenuDrawer({required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    void close() => Scaffold.of(context).closeDrawer();
-    void go(AppPage page) {
-      close();
-      app.goTo(page);
-    }
-
-    return Drawer(
-      backgroundColor: c.nav,
-      child: SafeArea(
-        child: DefaultTextStyle(
-          style: ts(context, 12, color: c.navText),
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
-              child: Row(children: [
-                const AinumMark(size: 32),
-                const SizedBox(width: 10),
-                Flexible(child: Text('AInum', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white))),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: _SideButton(
-                label: '新しい会話',
-                svg: ArceSvg.plus,
-                onTap: () {
-                  close();
-                  app.newConversation();
-                },
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: HistoryPanel(app: app, onDark: true, scrollable: true, onOpen: close),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: Colors.white.withValues(alpha: .06)))),
-              child: Column(children: [
-                _NavItem(label: 'モデル管理', svg: ArceSvg.cube, active: app.page == AppPage.models, onTap: () => go(AppPage.models)),
-                _NavItem(label: '生成物', svg: ArceSvg.gridNav, active: app.page == AppPage.artifacts, onTap: () => go(AppPage.artifacts)),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _SideButton extends StatelessWidget {
-  const _SideButton({required this.label, required this.svg, required this.onTap});
-  final String label;
-  final String svg;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.white.withValues(alpha: .07),
-        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-          onTap: onTap,
-          child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(children: [
-              ArceIcon(svg, size: 17, color: Colors.white),
-              const SizedBox(width: 9),
-              Text(label, style: ts(context, 12, weight: FontWeight.w600, color: Colors.white)),
-            ]),
-          ),
-        ),
-      );
-}
-
-class _NavGroup extends StatefulWidget {
-  const _NavGroup({required this.title, required this.svg, required this.children, this.initiallyOpen = false});
-  final String title;
-  final String svg;
-  final List<Widget> children;
-  final bool initiallyOpen;
-
-  @override
-  State<_NavGroup> createState() => _NavGroupState();
-}
-
-class _NavGroupState extends State<_NavGroup> {
-  late bool _open = widget.initiallyOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .03),
-        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-        border: Border.all(color: Colors.white.withValues(alpha: .05)),
-      ),
-      child: Column(children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-          onTap: () => setState(() => _open = !_open),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(children: [
-              ArceIcon(widget.svg, size: 18, color: c.navText),
-              const SizedBox(width: 10),
-              Expanded(child: Text(widget.title, style: ts(context, 12, weight: FontWeight.w700, color: c.navText))),
-              ArceIcon(_open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.navMuted),
-            ]),
-          ),
-        ),
-        if (_open) Padding(padding: const EdgeInsets.only(bottom: 6), child: Column(children: widget.children)),
-      ]),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({super.key, required this.label, required this.svg, required this.onTap, this.active = false});
-  final String label;
-  final String svg;
-  final VoidCallback onTap;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? (context.isDark ? c.accentSoft : const Color(0x2E737BF5)) : Colors.transparent,
-          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-        ),
-        child: Row(children: [
-          ArceIcon(svg, size: 15, color: active ? (context.isDark ? c.accent : const Color(0xFFB9BDFF)) : c.navMuted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 11.5, color: active ? Colors.white : c.navText.withValues(alpha: .86))),
-          ),
-        ]),
-      ),
     );
   }
 }

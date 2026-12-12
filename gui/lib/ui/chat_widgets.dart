@@ -63,44 +63,44 @@ class MessageView extends StatelessWidget {
     final c = context.c;
     final user = message.role == Role.user;
     final time = message.time == null ? '' : formatTime(message.time!);
-    final width = MediaQuery.sizeOf(context).width;
-    final maxWidth = (width * .88).clamp(0.0, 720.0);
 
     if (user) {
+      // a full pill, as wide as 86 % of the column at the most, at the right
       return Align(
         alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 5),
-                child: Text(time, style: ts(context, 10, color: c.muted)),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                decoration: BoxDecoration(
-                  // black theme: a pill with a soft grey gradient; the light theme keeps its corner
-                  color: context.isDark ? null : c.userBubble,
-                  gradient: context.isDark ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.userBubble, c.userBubbleEnd]) : null,
-                  borderRadius: context.isDark
-                      ? BorderRadius.circular(ArceColors.bubbleRadius)
-                      : const BorderRadius.only(topLeft: Radius.circular(15), topRight: Radius.circular(4), bottomLeft: Radius.circular(15), bottomRight: Radius.circular(15)),
+        child: LayoutBuilder(
+          builder: (context, box) => ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * .86),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (time.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3, right: 6),
+                    child: Text(time, style: ts(context, 11, color: c.faint)),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                  decoration: BoxDecoration(
+                    // the black theme: a soft grey gradient; the light theme keeps its own flat colour
+                    color: context.isDark ? null : c.userBubble,
+                    gradient: context.isDark ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.userBubble, c.userBubbleEnd]) : null,
+                    borderRadius: BorderRadius.circular(ArceColors.bubbleRadius),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(message.text, style: ts(context, 15, height: 1.75, color: context.isDark ? Colors.white : c.ink)),
+                      if (message.attachments.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(spacing: 6, runSpacing: 6, children: [for (final name in message.attachments) FileChip(name: name)]),
+                        ),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(message.text, style: ts(context, 13, height: 1.72)),
-                    if (message.attachments.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Wrap(spacing: 6, runSpacing: 6, children: [for (final name in message.attachments) FileChip(name: name)]),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -1081,12 +1081,12 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
     if (t == null) return const SizedBox(height: 14);
     final ratio = t.ratio;
     final color = ratio == null
-        ? c.muted
+        ? c.faint
         : ratio >= 1
         ? c.red
         : ratio >= .8
         ? c.amber
-        : c.muted;
+        : c.faint;
     final canCompact = widget.app.chat.canCompact;
     // at least 14 dp, and as tall as its text at a large text scale (a fixed height cut the letters off)
     return ConstrainedBox(
@@ -1100,7 +1100,7 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
               key: const ValueKey('prompt-tokens'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: ts(context, 10, color: color),
+              style: ts(context, 11, color: color),
             ),
           ),
           if (canCompact) ...[
@@ -1110,7 +1110,7 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
               onTap: _compact,
               child: Text(
                 '会話を要約する',
-                style: ts(context, 10, color: c.accent, weight: FontWeight.w700),
+                style: ts(context, 11, color: c.accent, weight: FontWeight.w700),
               ),
             ),
           ],

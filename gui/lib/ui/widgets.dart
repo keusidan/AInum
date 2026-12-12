@@ -52,7 +52,7 @@ class BrandMark extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: context.c.nav, borderRadius: BorderRadius.circular(ArceColors.radius * 2), border: Border.all(color: context.c.line)),
+        decoration: BoxDecoration(color: context.c.nav, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: context.c.line)),
         alignment: Alignment.center,
         child: AinumMark(size: size * .7),
       );
@@ -91,7 +91,7 @@ class ArceCard extends StatelessWidget {
     this.margin = const EdgeInsets.only(bottom: 11),
     this.color,
     this.borderColor,
-    this.radius = 4,
+    this.radius = ArceColors.cardRadius,
   });
 
   final Widget child;
@@ -293,7 +293,7 @@ class InfoButton extends StatelessWidget {
       textStyle: ts(context, 11, height: 1.6),
       decoration: BoxDecoration(
         color: c.surface3,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         border: Border.all(color: c.line),
       ),
       child: Semantics(
@@ -670,7 +670,7 @@ class InfoBox extends StatelessWidget {
         padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
           color: context.c.surface2,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           border: Border.all(color: context.c.line),
         ),
         child: Text(text, style: ts(context, 10, color: context.c.muted, height: 1.65)),

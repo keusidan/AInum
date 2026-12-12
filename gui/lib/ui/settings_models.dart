@@ -21,8 +21,9 @@ import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The width from which the models are shown in two panes (the list, and what the chosen item has).
-const modelsTwoPaneWidth = 840.0;
+/// The width of the page's own column from which the models are shown in two panes (the list, and what the chosen
+/// item has). The page lives in the 820 dp column of the shell, which leaves it about 790 dp.
+const modelsTwoPaneWidth = 760.0;
 
 /// Anchors of the groups of the models page (`SettingsSectionScope`): the search and the old links name them.
 abstract final class ModelsAnchor {

@@ -297,7 +297,7 @@ class _ModelCard extends StatelessWidget {
             LinearProgressIndicator(
               value: state.total == 0 ? null : (state.done / state.total).clamp(0.0, 1.0),
               minHeight: 4,
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(ArceColors.radius),
               backgroundColor: c.surface3,
             ),
             const SizedBox(height: 4),

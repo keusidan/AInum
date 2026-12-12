@@ -14,10 +14,14 @@ ProviderConfig provider(ThinkingFormat format, {ThinkingMode mode = ThinkingMode
       models: [ModelConfig(id: 'gemini-3.5-flash', name: 'flash', thinking: ThinkingConfig(format: format, mode: mode, effort: effort))],
     );
 
-/// The slider beside the chat's 思考 button: how much the model thinks, without the menu.
+/// The slider under the chat's 思考 button: how much the model thinks, without the menu.
 void main() {
   Future<void> open(WidgetTester tester, dynamic app) async {
     await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+    // the slider is under the 思考 text button, which opens it
+    expect(find.byType(ThinkingLevelSlider), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tool-thinking')));
     await tester.pump();
   }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:arce_ai/app.dart';
+import 'package:arce_ai/ui/shell_parts.dart' show AinumLogo;
 import 'package:arce_ai/ui/widgets.dart';
 import 'package:flutter/material.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,7 @@ void main() {
     await tester.pump();
     expect(find.text('AInum'), findsWidgets);
     expect(find.textContaining('ARCE'), findsNothing);
-    expect(find.byType(AinumMark), findsWidgets);
+    expect(find.byType(AinumLogo), findsOneWidget, reason: 'the header writes AI and num; the mark is for the start screen');
     expect(File(AinumMark.asset).existsSync(), isTrue);
     expect(File('pubspec.yaml').readAsStringSync(), contains('assets/brand/'), reason: 'the mark is a declared asset');
   });

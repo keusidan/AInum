@@ -18,7 +18,7 @@ import 'app_test.dart' show makeApp, setSize;
 /// desktop window) and at the normal and the largest comfortable text scale, in both themes: a RenderFlex that
 /// is too small for its content (the yellow-and-black stripes), a layout assertion or any other exception
 /// fails the test. The pictures are not compared; this only says "it fits and it did not throw".
-const _sizes = [Size(360, 640), Size(390, 844), Size(840, 700), Size(1200, 800)];
+const _sizes = [Size(360, 640), Size(390, 844), Size(840, 700), Size(1200, 800), Size(1920, 1080)];
 const _scales = [1.0, 1.5];
 
 const _gem = ProviderConfig(
@@ -88,6 +88,41 @@ void main() {
           ));
           await _frames(tester);
           expect(tester.takeException(), isNull, reason: 'a tool waiting for approval');
+        });
+
+        testWidgets('no overflow or exception: header, history drawer, settings sheet, composer tools, $label', (tester) async {
+          final app = await _open(tester, size, scale, dark);
+          Future<void> look(String reason) async {
+            await _frames(tester);
+            expect(tester.takeException(), isNull, reason: reason);
+          }
+
+          await look('the header and the composer with its tools');
+          await tester.tap(find.byKey(const ValueKey('tool-thinking')));
+          await look('the 思考 slider open under the tools');
+          app.chat.restore(const ConversationSnapshot(messages: _conversation, history: [], nextId: 2));
+          await look('a conversation under the header');
+
+          await tester.tap(find.byKey(const ValueKey('header-history')));
+          await tester.pumpAndSettle();
+          await look('the history drawer');
+          expect(find.byType(Drawer), findsOneWidget);
+          await tester.tap(find.text('閉じる'));
+          await tester.pumpAndSettle();
+
+          if (size.width < 600) {
+            await tester.tap(find.byKey(const ValueKey('header-settings')));
+            await tester.pumpAndSettle();
+            await look('the phone settings sheet');
+            expect(find.byKey(const ValueKey('settings-sheet')), findsOneWidget);
+            await tester.tap(find.text('閉じる'));
+            await tester.pumpAndSettle();
+          }
+
+          for (final page in [AppPage.models, AppPage.artifacts, AppPage.history, AppPage.settings]) {
+            app.goTo(page);
+            await look('the header of ${page.name} (with チャット)');
+          }
         });
 
         testWidgets('no overflow or exception: settings, $label', (tester) async {
