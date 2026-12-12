@@ -14,175 +14,41 @@ import '../ai/responses_provider.dart';
 import '../ai/thinking_config.dart';
 import '../services/app_controller.dart';
 import '../services/provider_store.dart';
-import 'app_scope.dart';
 import 'arce_text_field.dart';
-import 'model_detail_page.dart';
 import 'model_tree_view.dart';
+import 'provider_visibility.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The providers, in one list with the device model: either can be the one in use.
-///
-/// Picking a row switches the engine for the next reply; the choice is stored, so it survives a
-/// restart. The key of a provider is kept in the platform's secure storage, not in the settings
-/// file, and is only sent to that provider.
-class ProvidersSection extends StatelessWidget {
-  const ProvidersSection({super.key});
+/// Opens the sheet that adds a provider ([existing] null) or edits one: the kind (OpenAI-compatible, Cloudflare AI
+/// Gateway, or pasted JSON), the address, the key, the connection check, the cache field and the request kind.
+Future<void> openProviderEditor(BuildContext context, AppController app, ProviderConfig? existing) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => _ProviderEditor(app: app, store: app.providers, existing: existing),
+  );
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final app = ArceScope.of(context);
-    return ListenableBuilder(
-      listenable: app.providers,
-      builder: (context, _) {
-        final store = app.providers;
-        final local = !store.isCloud;
-        final providers = store.providers;
-        return ArceCard(
-          child: Column(
-            children: [
-              _ProviderRow(
-                icon: ArceSvg.cube,
-                title: 'ローカルモデル',
-                detail: 'この端末の中だけで動きます（外部に送りません）',
-                selected: local,
-                badge: local ? '使用中' : null,
-                onPick: () => app.setActiveProvider(ProviderList.localId),
-                last: providers.isEmpty,
-              ),
-              for (var i = 0; i < providers.length; i++)
-                _ProviderRow(
-                  icon: ArceSvg.globe,
-                  title: providers[i].label.isEmpty
-                      ? providers[i].id
-                      : providers[i].label,
-                  detail:
-                      '${_modelLabel(store.modelOf(providers[i].id))} · ${providers[i].baseUrl}',
-                  selected: store.activeId == providers[i].id,
-                  badge: providers[i].models.isEmpty
-                      ? 'モデル未追加'
-                      : (!store.hasKey(providers[i].id)
-                            ? 'APIキー未設定'
-                            : (store.activeId == providers[i].id
-                                  ? '使用中'
-                                  : null)),
-                  onPick: () => app.setActiveProvider(providers[i].id),
-                  onModels: () => _openModels(context, app, providers[i]),
-                  onEdit: () => _openEditor(context, app, providers[i]),
-                  onDelete: () => _confirmDelete(context, app, providers[i]),
-                  last: i == providers.length - 1,
-                ),
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SoftButton(
-                      label: 'プロバイダを追加',
-                      svg: ArceSvg.plus,
-                      onTap: () => _openEditor(context, app, null),
-                    ),
-                    SoftButton(
-                      label: '詳細',
-                      svg: ArceSvg.sliders,
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ModelDetailPage(app: app))),
-                    ),
-                    SoftButton(
-                      key: const ValueKey('providers-read-all'),
-                      label: '全プロバイダのモデルを読み込む',
-                      svg: ArceSvg.retry,
-                      onTap: providers.isEmpty ? null : () async => app.showToast(await app.refreshAllModelLists()),
-                    ),
-                    SoftButton(
-                      key: const ValueKey('providers-pick-any'),
-                      label: 'モデルを選ぶ（全プロバイダ）',
-                      svg: ArceSvg.cube,
-                      onTap: () => pickAnyModel(context, app),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'OpenAI 互換の API ならどれでも使えます（OpenAI、Groq、OpenRouter、Ollama、LM Studio など）。'
-                  'Base URL は /chat/completions より前までです。'
-                  '複数の提供元を 1 つにまとめる Cloudflare AI Gateway は、「プロバイダを追加」で「${CloudflareGateway.label}」を選びます。',
-                  style: ts(context, 9, color: context.c.muted, height: 1.5),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  static Future<void> _confirmDelete(
-    BuildContext context,
-    AppController app,
-    ProviderConfig config,
-  ) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(config.label.isEmpty ? config.id : config.label),
-        content: const Text('このプロバイダと、保存したAPIキーを削除します。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('やめる'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('削除'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await app.providers.remove(config.id);
-    await app.setActiveProvider(app.providers.activeId);
-    app.showToast('削除しました');
-  }
-
-  static String _modelLabel(ModelConfig? model) =>
-      model == null ? 'モデル未追加' : model.id;
-
-  static Future<void> _openModels(
-    BuildContext context,
-    AppController app,
-    ProviderConfig config,
-  ) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (context) => _ModelsSheet(app: app, config: config),
-    );
-  }
-
-  static Future<void> _openEditor(
-    BuildContext context,
-    AppController app,
-    ProviderConfig? existing,
-  ) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (context) =>
-          _ProviderEditor(app: app, store: app.providers, existing: existing),
-    );
-  }
+/// Asks before deleting a provider and its saved key; true when it was deleted.
+Future<bool> confirmDeleteProvider(BuildContext context, AppController app, ProviderConfig config) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(config.label.isEmpty ? config.id : config.label),
+      content: const Text('このプロバイダと、保存したAPIキーを削除します。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('やめる')),
+        TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('削除')),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  await app.providers.remove(config.id);
+  await app.setActiveProvider(app.providers.activeId);
+  app.showToast('削除しました');
+  return true;
 }
 
 /// Chooses the model that answers from every provider's models at once (and the device model), in one tree with
@@ -197,7 +63,7 @@ Future<void> pickAnyModel(BuildContext context, AppController app) async {
     selectedKey: selected,
     note: '登録したすべてのプロバイダのモデルです（提供元ごと）。一覧が古いときは、詳細設定の「オンライン接続」で「全プロバイダのモデルを読み込む」を押してください',
     build: (query) => ModelTrees.forPicker(
-      store.providers,
+      pickableProviders(app),
       query: query,
       recent: store.recentRefs,
       rootLeaves: const [TreeLeaf('${ProviderList.localId}|', 'ローカルモデル（この端末）')],
@@ -229,7 +95,7 @@ Future<void> pickChatModel(BuildContext context, AppController app) async {
     selectedKey: selected,
     note: '選んだモデルはこの会話に保存され、再開したときも使われます。「アプリのモデルに従う」は、使用中のモデルに戻ります',
     build: (query) => ModelTrees.forPicker(
-      store.providers,
+      pickableProviders(app),
       query: query,
       recent: store.recentRefs,
       rootLeaves: const [
@@ -248,115 +114,6 @@ Future<void> pickChatModel(BuildContext context, AppController app) async {
   }
   await app.setChatModel(picked.isEmpty ? null : picked);
   app.showToast(picked.isEmpty ? 'アプリのモデルに従います' : 'この会話のモデルを変えました');
-}
-
-class _ProviderRow extends StatelessWidget {
-  const _ProviderRow({
-    required this.icon,
-    required this.title,
-    required this.detail,
-    required this.selected,
-    required this.onPick,
-    this.badge,
-    this.onModels,
-    this.onEdit,
-    this.onDelete,
-    this.last = false,
-  });
-
-  final String icon;
-  final String title;
-  final String detail;
-  final bool selected;
-  final VoidCallback onPick;
-  final String? badge;
-  final VoidCallback? onModels;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 1),
-      decoration: BoxDecoration(
-        border: last ? null : Border(bottom: BorderSide(color: c.line)),
-      ),
-      child: Row(
-        children: [
-          ArceIcon(icon, size: 16, color: selected ? c.accent : c.muted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onPick,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          overflow: TextOverflow.ellipsis,
-                          style: ts(
-                            context,
-                            12,
-                            weight: FontWeight.w700,
-                            color: selected ? c.accent : c.ink,
-                          ),
-                        ),
-                      ),
-                      if (badge != null) ...[
-                        const SizedBox(width: 6),
-                        StatusLabel(
-                          badge!,
-                          color: selected ? c.accent : c.amber,
-                          background: selected ? c.accentSoft : c.amberSoft,
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: ts(context, 9, color: c.muted),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (onModels != null) ...[
-            const SizedBox(width: 6),
-            SoftButton(label: 'モデル', height: 28, onTap: onModels),
-          ],
-          if (onEdit != null) ...[
-            const SizedBox(width: 6),
-            IconTap(
-              svg: ArceSvg.pencil,
-              onTap: onEdit!,
-              tooltip: '編集',
-              size: 16,
-            ),
-          ],
-          if (onDelete != null) ...[
-            const SizedBox(width: 6),
-            SoftButton(label: '削除', height: 28, onTap: onDelete),
-          ],
-          if (onEdit == null) ...[
-            const SizedBox(width: 8),
-            StatusLabel(
-              selected ? '選択中' : '選ぶ',
-              color: selected ? c.accent : c.muted,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 /// Add or edit one provider; the connection check uses what is typed, not what was saved.
@@ -838,236 +595,6 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       ),
     ),
   );
-}
-
-/// The models of one provider: a tree by maker with a search field, the one in use, and the buttons
-/// to read the provider's list again, to add a model by hand, and to open the detail screen.
-///
-/// The provider's list is read by itself (when the provider is saved, and when it is old); a model
-/// that is only in the list is set up the moment it is picked.
-class _ModelsSheet extends StatefulWidget {
-  const _ModelsSheet({required this.app, required this.config});
-
-  final AppController app;
-  final ProviderConfig config;
-
-  @override
-  State<_ModelsSheet> createState() => _ModelsSheetState();
-}
-
-class _ModelsSheetState extends State<_ModelsSheet> {
-  String? _result;
-  final _query = TextEditingController();
-
-  ProviderConfig get _config => widget.app.providers.byId(widget.config.id) ?? widget.config;
-
-  @override
-  void initState() {
-    super.initState();
-    // opened before the list was ever read: read it now (the setting can turn this off)
-    final settings = widget.app.settings.value;
-    if (_config.catalog.isEmpty && _config.autoFetchModels && settings.modelListAutoFetch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _read());
-    }
-  }
-
-  @override
-  void dispose() {
-    _query.dispose();
-    super.dispose();
-  }
-
-  Future<void> _read() async {
-    setState(() => _result = 'モデル一覧を読み込んでいます…');
-    final message = await widget.app.refreshModelList(_config.id);
-    if (mounted) setState(() => _result = message);
-  }
-
-  Future<void> _add() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('モデルを追加'),
-        content: ArceTextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'モデル名',
-            hintText: 'gpt-4o-mini',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('やめる'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('追加'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (name == null || name.isEmpty) return;
-    if (_config.modelById(name) != null) {
-      setState(() => _result = 'そのモデルはすでにあります');
-      return;
-    }
-    await widget.app.providers.save(
-      _config.copyWith(models: [..._config.models, _config.resolveModel(name) ?? ModelConfig(id: name, name: name)]),
-    );
-    if (mounted) setState(() => _result = '$name を追加しました');
-  }
-
-  Future<void> _edit(ModelConfig model) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (context) =>
-          ModelEditor(app: widget.app, provider: _config, model: model),
-    );
-    if (mounted) setState(() {});
-  }
-
-  /// Takes the model out of the settings (its own settings go with it). A model of the provider's
-  /// list stays in the list and can be picked again.
-  Future<void> _remove(ModelConfig model) async {
-    final left = [
-      for (final m in _config.models)
-        if (m.id != model.id) m,
-    ];
-    await widget.app.providers.save(_config.copyWith(models: left));
-    if (mounted) setState(() => _result = '${model.id} の設定を消しました');
-  }
-
-  Future<void> _pick(String id) async {
-    final ok = await widget.app.providers.selectModel(_config.id, id);
-    if (!ok) return;
-    widget.app.showToast('${_config.label} · $id で答えます');
-    if (mounted) setState(() {});
-  }
-
-  /// Asks the models the app is set to use now (the one that answers, the coding mode's models, the title
-  /// model: a handful, not the provider's whole list) the shortest question, and shows which this key can use.
-  Future<void> _checkConfigured() async {
-    setState(() => _result = '設定中のモデルを確かめています…');
-    final message = await widget.app.checkConfiguredModels();
-    if (mounted) setState(() => _result = message);
-  }
-
-  Future<void> _openDetail() async {
-    final navigator = Navigator.of(context);
-    navigator.pop();
-    await navigator.push(MaterialPageRoute<void>(builder: (_) => ModelDetailPage(app: widget.app)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final store = widget.app.providers;
-    final config = _config;
-    final selected = store.modelOf(config.id)?.id;
-    final query = _query.text.trim();
-    final reading = widget.app.isReadingModelList(config.id);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.9,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([store, widget.app, widget.app.availability]),
-          builder: (context, _) {
-            final config = _config;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Row(children: [
-                    Expanded(child: Text('${config.label} のモデル', style: ts(context, 14, weight: FontWeight.w700))),
-                    SoftButton(label: '詳細', svg: ArceSvg.sliders, height: 30, onTap: _openDetail),
-                  ]),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                  child: Text(
-                    '選んだモデルがチャットで使われます。一覧は提供元から自動で読み込みます。'
-                    '選んだモデルは「設定済み」になり、パラメータとプロンプトをモデルごとに保存できます。'
-                    '一覧には、このキー（プラン）で使えないモデルも並びます。「設定中のモデルを確かめる」で調べるか、モデルを選ぶと、使えないものに印が付きます。',
-                    style: ts(context, 9.5, color: c.muted, height: 1.5),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  child: ModelSearchField(controller: _query, onChanged: (_) => setState(() {})),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                    child: config.knownIds.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            child: Text(
-                              reading ? '読み込んでいます…' : 'モデルがまだありません。「更新」で提供元の一覧を読み込むか、「追加」で名前を入れてください。',
-                              style: ts(context, 10, color: c.amber, height: 1.5),
-                            ),
-                          )
-                        : ModelTreeView(
-                            model: ModelTrees.forProvider(config, query: query, recent: store.recentRefs, marks: widget.app.modelMarks, keepKey: selected),
-                            selectedKey: selected,
-                            searching: query.isNotEmpty,
-                            onPick: _pick,
-                            leafTrailing: (leaf) {
-                              final saved = config.modelById(leaf.key);
-                              if (saved == null) return null;
-                              return Row(mainAxisSize: MainAxisSize.min, children: [
-                                IconTap(svg: ArceSvg.pencil, onTap: () => _edit(saved), tooltip: '編集', size: 15),
-                                const SizedBox(width: 8),
-                                IconTap(svg: ArceSvg.close, onTap: () => _remove(saved), tooltip: '設定を消す', size: 15),
-                              ]);
-                            },
-                          ),
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16, 6, 16, sheetBottomPadding(context) > 16 ? 6 : 12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (_result != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(_result!, style: ts(context, 10, color: c.muted, height: 1.5)),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(children: [
-                        SoftButton(
-                          label: widget.app.isProbing(config.id) ? '確かめています…' : '設定中のモデルを確かめる',
-                          svg: ArceSvg.shield,
-                          onTap: widget.app.isProbing(config.id) ? null : _checkConfigured,
-                        ),
-                      ]),
-                    ),
-                    Row(children: [
-                      SoftButton(label: reading ? '読み込み中…' : '更新', svg: ArceSvg.retry, onTap: reading ? null : _read),
-                      const SizedBox(width: 8),
-                      SoftButton(label: '追加', svg: ArceSvg.plus, onTap: _add),
-                      const Spacer(),
-                      Text('${config.knownIds.length} 件', style: ts(context, 9.5, color: c.muted)),
-                    ]),
-                  ]),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
 }
 
 /// The sampling overrides, limits, thinking settings and extra prompt of one model.

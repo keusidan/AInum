@@ -1,0 +1,84 @@
+{
+  "description": "What the collaboration layer reads from an OpenAI-compatible chat request ('uses_tools' is true when 'tools' or 'functions' is a non-empty array or any other non-null non-array value) and how the usage of a response is taken: the usage object of the upstream if one is present (last one wins; SSE lines 'data: {json}'), else prompt = estimate_tokens(prompt_bytes) and completion = estimate_tokens(bytes of choices[].delta.content / message.content / reasoning_content / tool call arguments).",
+  "requests": [
+    {
+      "name": "full",
+      "body": "{\"model\":\"m\",\"stream\":true,\"max_tokens\":50,\"n\":2,\"tools\":[{\"type\":\"function\"}]}",
+      "expect": {
+        "model": "m",
+        "stream": true,
+        "uses_tools": true,
+        "max_tokens": 50,
+        "choices": 2
+      }
+    },
+    {
+      "name": "empty_tools_are_not_tools",
+      "body": "{\"model\":\"m\",\"tools\":[],\"functions\":null}",
+      "expect": {
+        "model": "m",
+        "stream": false,
+        "uses_tools": false,
+        "max_tokens": null,
+        "choices": 1
+      }
+    },
+    {
+      "name": "not_json",
+      "body": "nope",
+      "error": "invalid_body"
+    },
+    {
+      "name": "not_object",
+      "body": "[]",
+      "error": "invalid_body"
+    },
+    {
+      "name": "model_missing",
+      "body": "{\"messages\":[]}",
+      "error": "model_missing"
+    }
+  ],
+  "responses": [
+    {
+      "name": "stream_with_usage_chunk",
+      "stream": true,
+      "prompt_bytes": 1000,
+      "response": "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\n\ndata: [DONE]\n\n",
+      "usage": {
+        "prompt_tokens": 7,
+        "completion_tokens": 3
+      }
+    },
+    {
+      "name": "stream_without_usage_is_estimated",
+      "stream": true,
+      "prompt_bytes": 9,
+      "response": "data: {\"choices\":[{\"delta\":{\"content\":\"abcdef\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"abc\"}}]}\n\ndata: [DONE]\n\n",
+      "usage": {
+        "prompt_tokens": 3,
+        "completion_tokens": 3
+      }
+    },
+    {
+      "name": "plain_body_with_usage",
+      "stream": false,
+      "prompt_bytes": 0,
+      "response": "{\"choices\":[{\"message\":{\"content\":\"x\"}}],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":5,\"total_tokens\":9}}",
+      "usage": {
+        "prompt_tokens": 4,
+        "completion_tokens": 5
+      }
+    },
+    {
+      "name": "plain_body_without_usage_is_estimated",
+      "stream": false,
+      "prompt_bytes": 3,
+      "response": "{\"choices\":[{\"message\":{\"content\":\"123456\"}}]}",
+      "usage": {
+        "prompt_tokens": 1,
+        "completion_tokens": 2
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import 'history_panel.dart';
 import 'models_page.dart';
 import 'provider_widgets.dart' show pickAnyModel, pickChatModel;
 import 'settings_page.dart';
+import 'settings_pages.dart' show settingsPages;
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'update_widgets.dart';
@@ -167,15 +168,15 @@ class EnginePill extends StatelessWidget {
         }
         return Material(
           color: c.surface2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11), side: BorderSide(color: c.line)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
           child: InkWell(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
             // on the chat page this picks the conversation's own model; elsewhere it picks the app's default
             onTap: () => app.providers.providers.isEmpty
                 ? app.goTo(AppPage.models)
                 : (onChat ? pickChatModel(context, app) : pickAnyModel(context, app)),
             child: Container(
-              height: 34,
+              height: context.touch(34),
               constraints: BoxConstraints(maxWidth: compact ? 156 : 220),
               padding: const EdgeInsets.symmetric(horizontal: 9),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -204,7 +205,7 @@ class _BottomNav extends StatelessWidget {
       final active = app.page == page;
       return Expanded(
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           onTap: () => app.goTo(page),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 50),
@@ -213,11 +214,11 @@ class _BottomNav extends StatelessWidget {
                 width: 42,
                 height: 25,
                 decoration: BoxDecoration(
-                  color: active ? const Color(0x2E737BF5) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
+                  color: active ? (context.isDark ? c.accentSoft : const Color(0x2E737BF5)) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(ArceColors.cardRadius),
                 ),
                 alignment: Alignment.center,
-                child: ArceIcon(svg, size: 19, color: active ? const Color(0xFFB9BDFF) : c.navMuted),
+                child: ArceIcon(svg, size: 19, color: active ? (context.isDark ? c.accent : const Color(0xFFB9BDFF)) : c.navMuted),
               ),
               const SizedBox(height: 2),
               Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: ts(context, 9, weight: FontWeight.w500, color: active ? Colors.white : c.navMuted)),
@@ -228,7 +229,12 @@ class _BottomNav extends StatelessWidget {
     }
 
     return Container(
-      decoration: BoxDecoration(color: c.nav, boxShadow: const [BoxShadow(color: Color(0x1F0F1119), blurRadius: 16, offset: Offset(0, -4))]),
+      // the black theme: nav and page are both black, so a 1 dp line tells them apart
+      decoration: BoxDecoration(
+        color: c.nav,
+        border: context.isDark ? Border(top: BorderSide(color: c.line)) : null,
+        boxShadow: context.isDark ? null : const [BoxShadow(color: Color(0x1F0F1119), blurRadius: 16, offset: Offset(0, -4))],
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
@@ -295,7 +301,7 @@ class _Sidebar extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: 280,
-      color: c.nav,
+      decoration: BoxDecoration(color: c.nav, border: dark ? Border(right: BorderSide(color: c.line)) : null),
       child: DefaultTextStyle(
         style: ts(context, 12, color: c.navText),
         child: Column(children: [
@@ -351,15 +357,15 @@ class _Sidebar extends StatelessWidget {
                 title: '詳細設定',
                 svg: ArceSvg.settings,
                 initiallyOpen: true,
-                // the groups of the settings screen itself (the same list, names, icons and order), so the
-                // sidebar never shows a group the screen does not have or misses one it has
+                // the pages of the settings screen itself (the same list, names, icons and order), so the
+                // sidebar never shows a page the screen does not have or misses one it has
                 children: [
                   ValueListenableBuilder<SettingsSection?>(
                     valueListenable: app.shownSettingsGroup,
                     builder: (context, shown, _) => Column(children: [
-                      for (final group in settingsGroups)
+                      for (final group in settingsPages)
                         _NavItem(
-                          key: ValueKey('sidebar-settings-${group.section.name}'),
+                          key: ValueKey('sidebar-settings-${group.id}'),
                           label: group.title,
                           svg: group.icon,
                           active: app.page == AppPage.settings && shown == group.section,
@@ -470,9 +476,9 @@ class _SideButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: Colors.white.withValues(alpha: .07),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           onTap: onTap,
           child: Container(
             height: 38,
@@ -508,12 +514,12 @@ class _NavGroupState extends State<_NavGroup> {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: .03),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         border: Border.all(color: Colors.white.withValues(alpha: .05)),
       ),
       child: Column(children: [
         InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           onTap: () => setState(() => _open = !_open),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -547,11 +553,11 @@ class _NavItem extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 6),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? const Color(0x2E737BF5) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: active ? (context.isDark ? c.accentSoft : const Color(0x2E737BF5)) : Colors.transparent,
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         ),
         child: Row(children: [
-          ArceIcon(svg, size: 15, color: active ? const Color(0xFFB9BDFF) : c.navMuted),
+          ArceIcon(svg, size: 15, color: active ? (context.isDark ? c.accent : const Color(0xFFB9BDFF)) : c.navMuted),
           const SizedBox(width: 10),
           Expanded(
             child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 11.5, color: active ? Colors.white : c.navText.withValues(alpha: .86))),
@@ -605,7 +611,7 @@ class _Toast extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
                   decoration: BoxDecoration(
                     color: const Color(0xFF20222A),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(ArceColors.cardRadius),
                     boxShadow: const [BoxShadow(color: Color(0x42000000), blurRadius: 30, offset: Offset(0, 10))],
                   ),
                   child: Text(text ?? '', style: ts(context, 10, color: Colors.white)),

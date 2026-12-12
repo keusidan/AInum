@@ -54,7 +54,7 @@ class ArtifactsPage extends StatelessWidget {
                       Container(
                         width: 54,
                         height: 54,
-                        decoration: BoxDecoration(color: context.c.surface2, borderRadius: BorderRadius.circular(17)),
+                        decoration: BoxDecoration(color: context.c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
                         alignment: Alignment.center,
                         child: ArceIcon(ArceSvg.sun, size: 25, color: context.c.muted),
                       ),
@@ -121,7 +121,7 @@ class _ArtifactCard extends StatelessWidget {
             Container(
               width: 34,
               height: 34,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
               alignment: Alignment.center,
               child: ArceIcon(isHtml ? ArceSvg.window : ArceSvg.code, size: 18, color: c.accent),
             ),
@@ -140,7 +140,7 @@ class _ArtifactCard extends StatelessWidget {
           width: double.infinity,
           margin: const EdgeInsets.symmetric(horizontal: 10),
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(11), border: Border.all(color: c.line)),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: c.line)),
           child: Text(
             excerpt + (lines.length > 7 ? '\n…' : ''),
             style: ts(context, 11, color: c.muted, height: 1.5, family: 'monospace'),

@@ -3,7 +3,6 @@ import 'package:arce_ai/core/prompt.dart';
 import 'package:arce_ai/core/protocol.dart';
 import 'package:arce_ai/app.dart';
 import 'package:arce_ai/services/app_controller.dart';
-import 'package:arce_ai/ui/svg_icons.dart';
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -249,7 +248,6 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: SettingRow(
-                icon: ArceSvg.clock,
                 title: 'コマンドのタイムアウト',
                 subtitle: 'モデルが時間を指定しなかったときに使う秒数。これは少し長い説明の文章です',
                 trailing: Container(key: const ValueKey('control'), width: 90, height: 30, color: Colors.red),
@@ -293,7 +291,6 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: SettingRow(
-                icon: ArceSvg.clock,
                 title: 'とても幅の広い操作',
                 subtitle: '説明',
                 trailing: Container(key: const ValueKey('wide'), width: 500, height: 30, color: Colors.red),

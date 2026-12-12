@@ -58,7 +58,7 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.text('秘密（モデルが {{secret:ID}} で使う）'), findsOneWidget);
+    expect(find.text('秘密'), findsOneWidget);
     expect(find.text('{{secret:gemini}}'), findsOneWidget, reason: 'the id is made from the name of the provider');
     expect(find.text('{{secret:github-token}}'), findsWidgets, reason: 'the typed secret and the GitHub token of the app both make this one: one is numbered');
     expect(find.textContaining('generativelanguage.googleapis.com'), findsWidgets);

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'app_test.dart' show makeApp, setSize;
-import 'prompt_cache_ui_test.dart' show field, save;
+import 'prompt_cache_ui_test.dart' show editProvider, field, save;
 
 void main() {
   testWidgets('provider editor: Cloudflare AI Gateway is made from the account ID, the gateway and the token, with a first model', (tester) async {
@@ -43,7 +43,7 @@ void main() {
     expect(app.providers.keyOf(saved.id), 'cf-token');
 
     // opened again, it is a Cloudflare provider with its account and gateway; the gateway is not shown twice
-    await tester.tap(find.byTooltip('編集'));
+    await editProvider(tester, app.providers.providers.single.id);
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field('アカウント ID')).controller!.text, '0123456789abcdef0123456789abcdef');
     expect(tester.widget<TextField>(field('ゲートウェイ ID（任意）')).controller!.text, 'prod');

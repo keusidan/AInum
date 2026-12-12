@@ -1,0 +1,151 @@
+{
+  "description": "Request signing. base_string = lines joined by LF, no trailing LF: 'AINUM-SIG-V1', subject, METHOD (upper-case), target (path+query as sent), timestamp (decimal unix seconds), nonce, lowercase hex SHA-256 of the body bytes. signature = base64url-no-padding Ed25519 signature (RFC 8032, deterministic) of the UTF-8 base string. Order of checks of a verifier: nonce shape, timestamp window |now - timestamp| <= skew_secs, signature, then nonce replay (a nonce is remembered per subject only after the signature verified).",
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "cases": [
+    {
+      "name": "chat_post",
+      "subject": "grant:grt_0123456789abcdef01234567",
+      "method": "post",
+      "target": "/v1/chat/completions",
+      "timestamp": 1767225600,
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAA",
+      "body_utf8": "{\"model\":\"m1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+      "body_sha256": "4dc36ed315d8ee153aa6e6c09f89ccd2d7261095eee7b41f250e266d3c376b9b",
+      "base_string": "AINUM-SIG-V1\ngrant:grt_0123456789abcdef01234567\nPOST\n/v1/chat/completions\n1767225600\nAAAAAAAAAAAAAAAAAAAAAA\n4dc36ed315d8ee153aa6e6c09f89ccd2d7261095eee7b41f250e266d3c376b9b",
+      "signature": "vB4plPFtxyUDAcK0GSDIZgb9JKQoggZ52GG8mSEZYVaMMAmZq-4eUeTAMQ6EKQ_-e8YxGxwwEejvFvbjddyeAA"
+    },
+    {
+      "name": "models_get_empty_body",
+      "subject": "grant:grt_0123456789abcdef01234567",
+      "method": "GET",
+      "target": "/v1/models",
+      "timestamp": 1767225601,
+      "nonce": "bm9uY2Utbm9uY2Utbm9uY2U",
+      "body_utf8": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base_string": "AINUM-SIG-V1\ngrant:grt_0123456789abcdef01234567\nGET\n/v1/models\n1767225601\nbm9uY2Utbm9uY2Utbm9uY2U\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "xL8RegJEvqe_-aZerMcKsUd2i8zcXYWW4JpyxRpgCRiAocDdlbVS54tREd2e9MSW0goouoWK8UTz_aUasb7dCw"
+    },
+    {
+      "name": "owner_request_with_query",
+      "subject": "owner:own_0123456789abcdef01234567",
+      "method": "GET",
+      "target": "/v1/collab/owner/grants/grt_1/usage?limit=50",
+      "timestamp": 1767225602,
+      "nonce": "0123456789abcdef",
+      "body_utf8": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base_string": "AINUM-SIG-V1\nowner:own_0123456789abcdef01234567\nGET\n/v1/collab/owner/grants/grt_1/usage?limit=50\n1767225602\n0123456789abcdef\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "izezIJVDSCDIpE2_FtittIh5kVd-wZ24N8mnMMzrAh5kF9b-7YSgxSLC7SJT8MpHNZUDpdUM5fswWaDCYWFgAA"
+    },
+    {
+      "name": "japanese_body",
+      "subject": "grant:grt_1",
+      "method": "POST",
+      "target": "/v1/chat/completions",
+      "timestamp": 1767225603,
+      "nonce": "ABCDEFGHIJKLMNOPQRSTUV",
+      "body_utf8": "{\"messages\":[{\"content\":\"こんにちは\"}]}",
+      "body_sha256": "b001a2e1977a3c9a58f409ac54edc21c953425a685bab1687d4ec72c9d884a8d",
+      "base_string": "AINUM-SIG-V1\ngrant:grt_1\nPOST\n/v1/chat/completions\n1767225603\nABCDEFGHIJKLMNOPQRSTUV\nb001a2e1977a3c9a58f409ac54edc21c953425a685bab1687d4ec72c9d884a8d",
+      "signature": "HjQvWxchyHWFGgINkWtRitgcVgbVkhB7_5fDhQGJ4A5iKY3GSV4m4uwgXBh8eQzCfHKJnqOQNHTHmOtAMJTrBA"
+    }
+  ],
+  "negative": [
+    {
+      "name": "tampered_body",
+      "use": "chat_post",
+      "override": {
+        "body_utf8": "{\"model\":\"m1\",\"messages\":[{\"role\":\"user\",\"content\":\"HI\"}]}"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_invalid"
+    },
+    {
+      "name": "wrong_subject",
+      "use": "chat_post",
+      "override": {
+        "subject": "grant:grt_other"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_invalid"
+    },
+    {
+      "name": "wrong_method",
+      "use": "chat_post",
+      "override": {
+        "method": "GET"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_invalid"
+    },
+    {
+      "name": "wrong_target",
+      "use": "chat_post",
+      "override": {
+        "target": "/v1/models"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_invalid"
+    },
+    {
+      "name": "timestamp_300s_late_is_ok",
+      "use": "chat_post",
+      "override": {},
+      "now": 1767225900,
+      "skew_secs": 300,
+      "expect": "ok"
+    },
+    {
+      "name": "timestamp_301s_late",
+      "use": "chat_post",
+      "override": {},
+      "now": 1767225901,
+      "skew_secs": 300,
+      "expect": "signature_timestamp"
+    },
+    {
+      "name": "timestamp_in_future",
+      "use": "chat_post",
+      "override": {},
+      "now": 1767225299,
+      "skew_secs": 300,
+      "expect": "signature_timestamp"
+    },
+    {
+      "name": "nonce_too_short",
+      "use": "chat_post",
+      "override": {
+        "nonce": "abc"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_nonce_invalid"
+    },
+    {
+      "name": "signature_not_base64url",
+      "use": "chat_post",
+      "override": {
+        "signature": "!!!"
+      },
+      "now": 1767225600,
+      "skew_secs": 300,
+      "expect": "signature_malformed"
+    }
+  ],
+  "replay": {
+    "description": "Presenting the same valid request twice at now=1767225600 within the window: first ok, second 'signature_replayed'.",
+    "use": "chat_post",
+    "now": 1767225600,
+    "skew_secs": 300,
+    "expect": [
+      "ok",
+      "signature_replayed"
+    ]
+  }
+}

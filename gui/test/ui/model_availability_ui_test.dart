@@ -252,22 +252,20 @@ void main() {
       await tester.pump();
       app.openSettings(SettingsSection.providers);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('モデル').first);
-      await tester.pumpAndSettle();
-
-      expect(find.text('使えるか確かめる'), findsNothing, reason: 'the button that asked the whole list is gone');
-      expect(find.text('設定中のモデルを確かめる'), findsOneWidget);
-      await tester.tap(find.text('設定中のモデルを確かめる'));
+      // the Models page: one button, in the list of providers
+      expect(find.text('設定中のモデルを確かめる'), findsNothing, reason: 'the button that asked the whole list is gone');
+      await tester.tap(find.byKey(const ValueKey('providers-check-configured')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
       await tester.pumpAndSettle();
       expect(script.requests, hasLength(1), reason: 'the model in use only, not the four of the list');
       expect(script.requests.single['model'], 'gemini-2.5-pro');
       expect(find.textContaining('Gemini · gemini-2.5-pro：使えません'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 30)); // the toast's timer
 
-      // with a search, every folder is open: the mark is in sight
-      await tester.enterText(find.byType(TextField).first, 'gemini');
+      // the provider's own list: the mark is in sight
+      await tester.tap(find.byKey(const ValueKey('provider-tile-gem')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('使えません：'), findsOneWidget);
+      expect(find.byKey(const ValueKey('model-blocked')), findsOneWidget);
     });
 
     testWidgets('the models that are set up: the one that answers, the coding mode\'s, the title model; once each; the device model is not one', (tester) async {
@@ -338,9 +336,9 @@ void main() {
       await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: ModelDetailPage(app: app)));
       await tester.pumpAndSettle();
 
-      expect(find.text('使えるモデルの確認'), findsOneWidget);
-      expect(find.text('使えないと分かったモデルを、選択肢から隠す'), findsOneWidget);
-      expect(find.text('送信で使えないと分かったら、印を付ける'), findsOneWidget);
+      expect(find.text('使えるか'), findsOneWidget);
+      expect(find.text('使えないものを隠す'), findsOneWidget);
+      expect(find.text('送信で分かったら印'), findsOneWidget);
       expect(find.text('7 日'), findsOneWidget);
       expect(find.text('30 秒'), findsOneWidget);
       expect(app.settings.value.hideUnusableModels, isFalse);
@@ -351,7 +349,7 @@ void main() {
       await tester.pump();
       expect(app.settings.value.modelProbeTimeoutSeconds, 60);
 
-      expect(find.textContaining('（1 件）'), findsOneWidget);
+      expect(find.text('1 件'), findsOneWidget);
       await tester.tap(find.text('消す'));
       await tester.pumpAndSettle();
       expect(app.availability.length, 0);

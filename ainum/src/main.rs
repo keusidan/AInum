@@ -1,6 +1,45 @@
-//! `ainum`: one install for ARCE.AI. For now it runs the same commands as `arce`.
+//! `ainum`: one install for ARCE.AI.
+//!
+//! `ainum` runs exactly the commands of `arce` (it calls [`arce::cli::main_entry`]). A few launcher
+//! subcommands are handled first, before the arguments reach `arce`'s own parser:
+//!
+//! * `ainum gui` starts the installed GUI app,
+//! * `ainum update` replaces this program with the latest release (checksum verified),
+//! * `ainum doctor` prints what is installed and where, then runs `arce doctor`,
+//! * `ainum relay` runs the collaboration relay in this process (`ainum_relay::serve`),
+//! * `ainum --version` prints the version of this launcher.
+//!
+//! Everything else, including `ainum -p "..."`, goes to `arce` untouched. A copy of this binary named
+//! `arce` behaves as plain `arce`: the launcher subcommands are only active under the name `ainum`.
+
+mod doctor;
+mod gui;
+mod relay;
+mod route;
+mod update;
+
+use route::Route;
+
+/// The version of this launcher (the `version` in `ainum/Cargo.toml`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() {
-    std::process::exit(arce::cli::main_entry().await);
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let code = match route::route(&args) {
+        Route::Version => {
+            println!("ainum {VERSION}");
+            0
+        }
+        Route::Gui(rest) => gui::run(&rest),
+        Route::Update(rest) => update::run(&rest).await,
+        Route::Relay(rest) => relay::run(&rest).await,
+        Route::Doctor => {
+            doctor::print();
+            // arce's own `doctor` (settings, keys, connections) follows, with its own flags.
+            arce::cli::main_entry().await
+        }
+        Route::Delegate => arce::cli::main_entry().await,
+    };
+    std::process::exit(code);
 }

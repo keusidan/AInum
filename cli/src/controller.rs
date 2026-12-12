@@ -59,6 +59,15 @@ pub struct Controller {
     pub instructions: Vec<(PathBuf, String)>,
 }
 
+/// What the demo model says: it answers without any network and tells how to connect a real model.
+const DEMO_REPLY: &str = "これはデモのモデルの返事です（ネットワークは使っていません）。\n\n本物のモデルをつなぐには、\n\n1. `arce providers add --preset openrouter`（ほかの提供元は `arce providers presets`）\n2. `arce secrets set openrouter`（キーは画面に出さずに入れます）\n3. `arce config set model \"openrouter|<モデル名>\"`\n\n全画面の中なら、Ctrl+L か /provider からも設定できます。";
+
+/// The demo model's reply, sent through the same events as a real one (no request is made).
+fn demo_completion(on_event: &mut (dyn FnMut(StreamEvent) + Send)) -> llm::Completion {
+    on_event(StreamEvent::Text(DEMO_REPLY.to_string()));
+    llm::Completion { text: DEMO_REPLY.to_string(), finish_reason: Some("stop".into()), ..Default::default() }
+}
+
 /// The built-in demo provider (no network), used until a provider is set up.
 pub fn demo_provider() -> ProviderConfig {
     ProviderConfig {
@@ -199,6 +208,9 @@ impl Controller {
                     detail: prep.detail.clone(),
                     reason,
                     can_remember,
+                    kind: prep.kind,
+                    outside: prep.outside,
+                    secret: prep.secret,
                 }) {
                     Approval::Yes => Ok(()),
                     Approval::Always => {
@@ -353,7 +365,11 @@ impl Controller {
                     }
                 }
             };
-            let r = llm::stream_chat(&self.client, &req, &mut on_event, cancel, idle).await;
+            let r = if p.id == "demo" {
+                Ok(demo_completion(&mut on_event))
+            } else {
+                llm::stream_chat(&self.client, &req, &mut on_event, cancel, idle).await
+            };
             ticker.abort();
             ui.status(None);
             if let (Some(t), false) = (thinking_since, thinking_done) {
@@ -855,6 +871,9 @@ impl Controller {
             self.ui.tool_end(name, false, &why);
             return (format!("Error: {why}"), false, false);
         }
+        if prep.kind == ToolKind::Write && !prep.detail.is_empty() {
+            self.ui.tool_diff(name, &prep.detail);
+        }
         let pre = hooks::run(
             &self.settings.hooks,
             "pre_tool",
@@ -1133,6 +1152,9 @@ impl Controller {
                 detail,
                 reason: String::new(),
                 can_remember: false,
+                kind: ToolKind::Write,
+                outside: ask.iter().any(|i| planned[*i].3.outside),
+                secret: false,
             };
             if matches!(self.approve(req), Approval::Yes | Approval::Always) {
                 allowed.extend(ask);
@@ -1190,6 +1212,15 @@ impl Controller {
             ));
         }
         Ok(())
+    }
+
+    /// (estimated tokens of the next request, the model's context window or 0 when unknown)
+    pub fn context_usage(&self, agent: &Agent, input: &str) -> Option<(u64, u64)> {
+        let (_, m) = self.resolve(&self.settings.model).ok()?;
+        let system = compaction::estimate_tokens(&self.system_prompt(agent, &m));
+        let tools = compaction::estimate_tokens(&serde_json::to_string(&self.tool_specs(agent)).unwrap_or_default());
+        let convo = compaction::estimate_messages(&self.session.history);
+        Some((system + tools + convo + compaction::estimate_tokens(input), m.context_tokens as u64))
     }
 
     /// `約 12,340 トークン（会話 8,000・指示 1,500・道具 2,500）／文脈 131,072（9%）`

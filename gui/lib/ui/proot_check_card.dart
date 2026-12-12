@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_controller.dart';
-import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// "Linux 環境（試験）": a button that starts the packaged proot once and shows what came back.
+/// "proot の確認": a button that starts the packaged proot once and shows what came back.
 /// Only for Android; the Linux environment itself (a root file system, `run_command`) comes later.
 class ProotCheckRow extends StatefulWidget {
   const ProotCheckRow({super.key, required this.app});
@@ -35,9 +34,8 @@ class _ProotCheckRowState extends State<ProotCheckRow> {
     final c = context.c;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SettingRow(
-        icon: ArceSvg.codeEdit,
-        title: 'Linux 環境（試験）：proot の確認',
-        subtitle: 'アプリに入れた proot を 1 回起動して、この端末で動くかを確かめます（何も変更しません）',
+        title: 'proot の確認',
+        info: 'アプリに入れた proot を 1 回起動して、この端末で動くかを確かめます（何も変更しません）。',
         last: _report == null,
         trailing: SoftButton(label: _busy ? '確認中…' : '確かめる', height: 30, onTap: _busy ? null : _run),
       ),
@@ -46,7 +44,7 @@ class _ProotCheckRowState extends State<ProotCheckRow> {
           width: double.infinity,
           padding: const EdgeInsets.all(10),
           margin: const EdgeInsets.only(top: 4, bottom: 6),
-          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.line)),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(4), border: Border.all(color: c.line)),
           child: SelectableText(_report!, style: ts(context, 10, color: c.ink, height: 1.55)),
         ),
     ]);

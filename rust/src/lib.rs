@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod collab;
 pub mod compaction;
 pub mod delegation;
 pub mod diff;

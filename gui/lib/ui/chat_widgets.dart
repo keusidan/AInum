@@ -81,13 +81,12 @@ class MessageView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
                 decoration: BoxDecoration(
-                  color: c.userBubble,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(15),
-                    topRight: Radius.circular(4),
-                    bottomLeft: Radius.circular(15),
-                    bottomRight: Radius.circular(15),
-                  ),
+                  // black theme: a pill with a soft grey gradient; the light theme keeps its corner
+                  color: context.isDark ? null : c.userBubble,
+                  gradient: context.isDark ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.userBubble, c.userBubbleEnd]) : null,
+                  borderRadius: context.isDark
+                      ? BorderRadius.circular(ArceColors.bubbleRadius)
+                      : const BorderRadius.only(topLeft: Radius.circular(15), topRight: Radius.circular(4), bottomLeft: Radius.circular(15), bottomRight: Radius.circular(15)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,9 +95,7 @@ class MessageView extends StatelessWidget {
                     if (message.attachments.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
-                        child: Wrap(spacing: 6, runSpacing: 6, children: [
-                          for (final name in message.attachments) FileChip(name: name),
-                        ]),
+                        child: Wrap(spacing: 6, runSpacing: 6, children: [for (final name in message.attachments) FileChip(name: name)]),
                       ),
                   ],
                 ),
@@ -112,14 +109,12 @@ class MessageView extends StatelessWidget {
     // The reply is plain text over the whole width, like a document: no avatar, no name or role above
     // it and no bubble. Only what the user says sits in a bubble.
     final generating = isLast && state.isGenerating;
-    final hasContent =
-        message.text.isNotEmpty ||
-        message.thinking.isNotEmpty ||
-        message.activities.isNotEmpty;
+    final hasContent = message.text.isNotEmpty || message.thinking.isNotEmpty || message.activities.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (message.thinking.trim().isNotEmpty) ThinkingBlock(
+        if (message.thinking.trim().isNotEmpty)
+          ThinkingBlock(
             text: message.thinking,
             live: generating && message.thinkingSince > 0,
             expanded: ArceScope.maybeOf(context)?.settings.value.thinkingExpanded ?? true,
@@ -130,7 +125,10 @@ class MessageView extends StatelessWidget {
         if (message.text.trim().isNotEmpty || message.finish == FinishReason.error)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-            child: SizedBox(width: double.infinity, child: RichReply(text: message.text)),
+            child: SizedBox(
+              width: double.infinity,
+              child: RichReply(text: message.text),
+            ),
           ),
         if (!generating && hasContent) MessageActions(message: message, isLast: isLast, state: state),
       ],
@@ -199,15 +197,24 @@ class MarkdownBlocks extends StatelessWidget {
       CodeBlock() => CodeCard(block: block),
       ListBlock(:final items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final item in items) _listItem(context, item)]),
       Quote(:final blocks, :final raw) => Container(
-          width: double.infinity,
-          padding: const EdgeInsets.only(left: 11),
-          decoration: BoxDecoration(border: Border(left: BorderSide(color: c.line, width: 3))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // a long quote is usually a prompt to hand to another AI: it can be copied as it is
-            if (_isLongQuote(raw)) Align(alignment: Alignment.centerRight, child: _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, raw))),
-            MarkdownBlocks(blocks: blocks),
-          ]),
+        width: double.infinity,
+        padding: const EdgeInsets.only(left: 11),
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: c.line, width: 3)),
         ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // a long quote is usually a prompt to hand to another AI: it can be copied as it is
+            if (_isLongQuote(raw))
+              Align(
+                alignment: Alignment.centerRight,
+                child: _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, raw)),
+              ),
+            MarkdownBlocks(blocks: blocks),
+          ],
+        ),
+      ),
       TableBlock() => _table(context, block),
     };
   }
@@ -219,22 +226,22 @@ class MarkdownBlocks extends StatelessWidget {
     final c = context.c;
     final marker = item.checked != null
         ? Icon(item.checked! ? Icons.check_box : Icons.check_box_outline_blank, size: 16, color: item.checked! ? c.accent : c.muted)
-        : Text(
-            item.number != null ? '${item.number}.' : const ['•', '◦', '▪'][item.depth.clamp(0, 2)],
-            style: ts(context, 13, height: 1.72, color: c.muted),
-          );
+        : Text(item.number != null ? '${item.number}.' : const ['•', '◦', '▪'][item.depth.clamp(0, 2)], style: ts(context, 13, height: 1.72, color: c.muted));
     return Padding(
       padding: EdgeInsets.only(left: item.depth * 18.0, top: 2, bottom: 2),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 24,
-          child: Padding(
-            padding: EdgeInsets.only(top: item.checked != null ? 4 : 0, right: 6),
-            child: Align(alignment: Alignment.topRight, child: marker),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Padding(
+              padding: EdgeInsets.only(top: item.checked != null ? 4 : 0, right: 6),
+              child: Align(alignment: Alignment.topRight, child: marker),
+            ),
           ),
-        ),
-        Expanded(child: InlineText(spans: item.spans, size: 13, height: 1.65)),
-      ]),
+          Expanded(child: InlineText(spans: item.spans, size: 13, height: 1.65)),
+        ],
+      ),
     );
   }
 
@@ -242,24 +249,24 @@ class MarkdownBlocks extends StatelessWidget {
   Widget _table(BuildContext context, TableBlock table) {
     final c = context.c;
     Widget cell(List<Span> spans, int column, {bool header = false}) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
-            child: InlineText(
-              spans: spans,
-              size: 12,
-              height: 1.5,
-              weight: header ? FontWeight.w700 : FontWeight.w400,
-              align: switch (table.aligns[column]) {
-                ColumnAlign.left => TextAlign.left,
-                ColumnAlign.center => TextAlign.center,
-                ColumnAlign.right => TextAlign.right,
-              },
-            ),
-          ),
-        );
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: InlineText(
+          spans: spans,
+          size: 12,
+          height: 1.5,
+          weight: header ? FontWeight.w700 : FontWeight.w400,
+          align: switch (table.aligns[column]) {
+            ColumnAlign.left => TextAlign.left,
+            ColumnAlign.center => TextAlign.center,
+            ColumnAlign.right => TextAlign.right,
+          },
+        ),
+      ),
+    );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(ArceColors.cardRadius),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Table(
@@ -336,7 +343,11 @@ class _InlineTextState extends State<InlineText> {
       return TextSpan(text: s.text, style: style, recognizer: tap);
     }
 
-    return Text.rich(TextSpan(children: [for (final s in widget.spans) piece(s)]), style: base, textAlign: widget.align);
+    return Text.rich(
+      TextSpan(children: [for (final s in widget.spans) piece(s)]),
+      style: base,
+      textAlign: widget.align,
+    );
   }
 }
 
@@ -411,7 +422,11 @@ class _CodeCardState extends State<CodeCard> {
     _openByItself(source, pageHeight);
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.line)),
+      decoration: BoxDecoration(
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: c.line),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,29 +435,32 @@ class _CodeCardState extends State<CodeCard> {
             color: c.surface3.withValues(alpha: .6),
             child: InkWell(
               onTap: () => setState(() => _open = !open),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-                child: Row(children: [
-                  ArceIcon(open ? ArceSvg.chevronDown : ArceSvg.chevronRight, size: 13, color: c.muted),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      isView ? _describe(source) : '${block.language.isEmpty ? 'code' : block.language}${open ? '' : '  ·  $_lines行'}',
-                      style: ts(context, 10, color: c.muted, weight: FontWeight.w600),
-                    ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: context.touch(0)),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                  child: Row(
+                    children: [
+                      ArceIcon(open ? ArceSvg.chevronDown : ArceSvg.chevronRight, size: 13, color: c.muted),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          isView ? _describe(source) : '${block.language.isEmpty ? 'code' : block.language}${open ? '' : '  ·  $_lines行'}',
+                          style: ts(context, 10, color: c.muted, weight: FontWeight.w600),
+                        ),
+                      ),
+                      if (!block.closed)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text('生成中…', style: ts(context, 10, color: c.muted)),
+                        ),
+                      if (canShow) _MiniAction(label: _page == null ? '表示' : '閉じる', svg: ArceSvg.eye, onTap: _togglePage),
+                      if (isHtml && block.closed) _MiniAction(label: 'ブラウザ', svg: ArceSvg.eye, onTap: () => previewHtml(context, block.code)),
+                      if (isView && _page != null) _MiniAction(label: 'ブラウザ', svg: ArceSvg.eye, onTap: () => openUrl(_page.toString())),
+                      if (!isView) _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, block.code)),
+                    ],
                   ),
-                  if (!block.closed)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Text('生成中…', style: ts(context, 10, color: c.muted)),
-                    ),
-                  if (canShow) _MiniAction(label: _page == null ? '表示' : '閉じる', svg: ArceSvg.eye, onTap: _togglePage),
-                  if (isHtml && block.closed)
-                    _MiniAction(label: 'ブラウザ', svg: ArceSvg.eye, onTap: () => previewHtml(context, block.code)),
-                  if (isView && _page != null)
-                    _MiniAction(label: 'ブラウザ', svg: ArceSvg.eye, onTap: () => openUrl(_page.toString())),
-                  if (!isView) _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, block.code)),
-                ]),
+                ),
               ),
             ),
           ),
@@ -459,10 +477,13 @@ class _CodeCardState extends State<CodeCard> {
             if (block.closed && _lines > 14)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  _MiniAction(label: '折りたたむ', svg: ArceSvg.chevronUp, onTap: () => setState(() => _open = false)),
-                  _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, block.code)),
-                ]),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _MiniAction(label: '折りたたむ', svg: ArceSvg.chevronUp, onTap: () => setState(() => _open = false)),
+                    _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, block.code)),
+                  ],
+                ),
               ),
           ],
           // the page is drawn by [EmbeddedPage] (a WebView, or what stands in for it)
@@ -492,17 +513,24 @@ class _MiniAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+    borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+    onTap: onTap,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: context.touch(0)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
             ArceIcon(svg, size: 12, color: context.c.muted),
             const SizedBox(width: 4),
             Text(label, style: ts(context, 10, color: context.c.muted)),
-          ]),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class MessageActions extends StatelessWidget {
@@ -516,12 +544,12 @@ class MessageActions extends StatelessWidget {
     final app = ArceScope.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Wrap(children: [
-        if (message.text.isNotEmpty)
-          _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, message.text)),
-        if (isLast && !state.isGenerating && message.question == null)
-          _MiniAction(label: '再試行', svg: ArceSvg.retry, onTap: () => app.chat.regenerate()),
-      ]),
+      child: Wrap(
+        children: [
+          if (message.text.isNotEmpty) _MiniAction(label: 'コピー', svg: ArceSvg.copy, onTap: () => copyToClipboard(context, message.text)),
+          if (isLast && !state.isGenerating && message.question == null) _MiniAction(label: '再試行', svg: ArceSvg.retry, onTap: () => app.chat.regenerate()),
+        ],
+      ),
     );
   }
 }
@@ -533,14 +561,7 @@ class MessageActions extends StatelessWidget {
 /// folds and unfolds it. While the model thinks it is open; after that it follows the setting
 /// 思考の内容を開いたまま表示, unless the reader has opened or folded it.
 class ThinkingBlock extends StatefulWidget {
-  const ThinkingBlock({
-    super.key,
-    required this.text,
-    required this.live,
-    this.expanded = true,
-    this.thinkingMs = 0,
-    this.thinkingSince = 0,
-  });
+  const ThinkingBlock({super.key, required this.text, required this.live, this.expanded = true, this.thinkingMs = 0, this.thinkingSince = 0});
 
   final String text;
   final bool live;
@@ -622,29 +643,41 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
     final open = _open ?? (widget.live || widget.expanded);
     final text = widget.text.trim();
     final elapsed = _elapsedMs;
-    final title = widget.live
-        ? (elapsed >= 1000 ? '考えています… ${ThinkingBlock.duration(elapsed)}' : '考えています…')
-        : (elapsed > 0 ? '思考（${ThinkingBlock.duration(elapsed)}）' : '思考プロセス');
+    final title = widget.live ? (elapsed >= 1000 ? '考えています… ${ThinkingBlock.duration(elapsed)}' : '考えています…') : (elapsed > 0 ? '思考（${ThinkingBlock.duration(elapsed)}）' : '思考プロセス');
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.line)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: c.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
             onTap: () => setState(() => _open = !open),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: Row(children: [
-                ArceIcon(ArceSvg.thinking, size: 14, color: c.accent),
-                const SizedBox(width: 6),
-                Expanded(child: Text(title, style: ts(context, 11, weight: FontWeight.w600, color: c.muted))),
-                Text('${text.length}文字', style: ts(context, 9.5, color: c.faint)),
-                const SizedBox(width: 6),
-                ArceIcon(open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
-              ]),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: context.touch(0)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                child: Row(
+                  children: [
+                    ArceIcon(ArceSvg.thinking, size: 14, color: c.accent),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: ts(context, 11, weight: FontWeight.w600, color: c.muted),
+                      ),
+                    ),
+                    Text('${text.length}文字', style: ts(context, 9.5, color: c.faint)),
+                    const SizedBox(width: 6),
+                    ArceIcon(open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
+                  ],
+                ),
+              ),
             ),
           ),
           if (open)
@@ -652,7 +685,9 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
               child: Container(
                 padding: const EdgeInsets.only(left: 9),
-                decoration: BoxDecoration(border: Border(left: BorderSide(color: c.line, width: 2))),
+                decoration: BoxDecoration(
+                  border: Border(left: BorderSide(color: c.line, width: 2)),
+                ),
                 // while it thinks the box is as high as it needs, up to a limit, and scrolls; afterwards
                 // a long thought has a limit too, so it does not push the answer off the screen
                 constraints: BoxConstraints(maxHeight: widget.live ? 190 : 340),
@@ -695,43 +730,56 @@ class _ActivityViewState extends State<ActivityView> {
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
         color: a.failed ? c.amberSoft : c.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         border: Border.all(color: a.failed ? Colors.transparent : c.line),
       ),
-      child: Column(children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: a.links.isEmpty ? null : () => setState(() => _open = !_open),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(children: [
-              ArceIcon(icon, size: 14, color: a.failed ? c.amber : c.accent),
-              const SizedBox(width: 7),
-              Expanded(child: Text(a.summary, style: ts(context, 11, color: a.failed ? c.amber : c.ink, height: 1.5))),
-              if (a.links.isNotEmpty) ArceIcon(_open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
-            ]),
-          ),
-        ),
-        if (_open)
-          for (final link in a.links)
-            InkWell(
-              onTap: () => openUrl(link.url),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(31, 2, 10, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text.rich(TextSpan(children: [
-                    TextSpan(
-                      text: link.title,
-                      style: ts(context, 11, color: c.accent, weight: FontWeight.w600),
-                      recognizer: TapGestureRecognizer()..onTap = () => openUrl(link.url),
-                    ),
-                    TextSpan(text: '\n${link.url}', style: ts(context, 9.5, color: c.muted)),
-                  ])),
-                ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+            onTap: a.links.isEmpty ? null : () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  ArceIcon(icon, size: 14, color: a.failed ? c.amber : c.accent),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(a.summary, style: ts(context, 11, color: a.failed ? c.amber : c.ink, height: 1.5)),
+                  ),
+                  if (a.links.isNotEmpty) ArceIcon(_open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
+                ],
               ),
             ),
-      ]),
+          ),
+          if (_open)
+            for (final link in a.links)
+              InkWell(
+                onTap: () => openUrl(link.url),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(31, 2, 10, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: link.title,
+                            style: ts(context, 11, color: c.accent, weight: FontWeight.w600),
+                            recognizer: TapGestureRecognizer()..onTap = () => openUrl(link.url),
+                          ),
+                          TextSpan(
+                            text: '\n${link.url}',
+                            style: ts(context, 9.5, color: c.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
     );
   }
 }
@@ -747,16 +795,28 @@ class FileChip extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxWidth: 220),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(8)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        ArceIcon(ArceSvg.file, size: 12, color: c.muted),
-        const SizedBox(width: 5),
-        Flexible(child: Text(name, overflow: TextOverflow.ellipsis, style: ts(context, 10, color: c.muted))),
-        if (onRemove != null) ...[
+      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ArceIcon(ArceSvg.file, size: 12, color: c.muted),
           const SizedBox(width: 5),
-          InkWell(onTap: onRemove, child: ArceIcon(ArceSvg.close, size: 12, color: c.muted)),
+          Flexible(
+            child: Text(
+              name,
+              overflow: TextOverflow.ellipsis,
+              style: ts(context, 10, color: c.muted),
+            ),
+          ),
+          if (onRemove != null) ...[
+            const SizedBox(width: 5),
+            InkWell(
+              onTap: onRemove,
+              child: ArceIcon(ArceSvg.close, size: 12, color: c.muted),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }
@@ -790,43 +850,49 @@ class _ThinkingCardState extends State<ThinkingCard> {
     return Container(
       margin: const EdgeInsets.fromLTRB(0, 3, 0, 4),
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          ThinkingIcon(style: widget.style),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: ts(context, 13, weight: FontWeight.w700)),
-            ]),
-          ),
-          IconTap(
-            svg: _closed ? ArceSvg.chevronDown : ArceSvg.chevronUp,
-            size: 17,
-            onTap: () => setState(() => _closed = !_closed),
-            tooltip: _closed ? '詳細を開く' : '詳細を折りたたむ',
-          ),
-        ]),
-        if (!_closed)
-          Padding(
-            padding: const EdgeInsets.only(left: 42, top: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (var i = 0; i < steps.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 7),
-                  child: Row(children: [
-                    ArceIcon(
-                      i < active ? ArceSvg.check : ArceSvg.clock,
-                      size: 12,
-                      color: i < active ? c.green : (i == active ? c.accent : c.faint),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(steps[i], style: ts(context, 11, color: i == active ? c.ink : c.muted)),
-                  ]),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: c.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ThinkingIcon(style: widget.style),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Text(title, style: ts(context, 13, weight: FontWeight.w700))],
                 ),
-            ]),
+              ),
+              IconTap(svg: _closed ? ArceSvg.chevronDown : ArceSvg.chevronUp, size: 17, onTap: () => setState(() => _closed = !_closed), tooltip: _closed ? '詳細を開く' : '詳細を折りたたむ'),
+            ],
           ),
-      ]),
+          if (!_closed)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < steps.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: Row(
+                        children: [
+                          ArceIcon(i < active ? ArceSvg.check : ArceSvg.clock, size: 12, color: i < active ? c.green : (i == active ? c.accent : c.faint)),
+                          const SizedBox(width: 8),
+                          Text(steps[i], style: ts(context, 11, color: i == active ? c.ink : c.muted)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -863,53 +929,73 @@ class _QuestionCardState extends State<QuestionCard> {
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         border: Border.all(color: c.accent.withValues(alpha: .5)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(tile.title, style: ts(context, 13, weight: FontWeight.w700, height: 1.5)),
-        const SizedBox(height: 10),
-        Wrap(spacing: 7, runSpacing: 7, children: [
-          for (final option in tile.options)
-            _OptionChip(
-              label: option,
-              selected: _picked.contains(option),
-              multi: tile.multiSelect,
-              onTap: () {
-                if (instant) {
-                  widget.onAnswer([option], null);
-                } else if (tile.multiSelect) {
-                  setState(() => _picked.contains(option) ? _picked.remove(option) : _picked.add(option));
-                } else {
-                  setState(() => _picked..clear()..add(option));
-                }
-              },
-            ),
-        ]),
-        if (tile.allowFreeInput) ...[
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tile.title, style: ts(context, 13, weight: FontWeight.w700, height: 1.5)),
           const SizedBox(height: 10),
-          ArceTextField(
-            controller: _free,
-            style: ts(context, 12),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '自由入力',
-              hintStyle: ts(context, 12, color: c.faint),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.line)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.line)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.accent)),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final option in tile.options)
+                _OptionChip(
+                  label: option,
+                  selected: _picked.contains(option),
+                  multi: tile.multiSelect,
+                  onTap: () {
+                    if (instant) {
+                      widget.onAnswer([option], null);
+                    } else if (tile.multiSelect) {
+                      setState(() => _picked.contains(option) ? _picked.remove(option) : _picked.add(option));
+                    } else {
+                      setState(
+                        () => _picked
+                          ..clear()
+                          ..add(option),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
+          if (tile.allowFreeInput) ...[
+            const SizedBox(height: 10),
+            ArceTextField(
+              controller: _free,
+              style: ts(context, 12),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '自由入力',
+                hintStyle: ts(context, 12, color: c.faint),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+                  borderSide: BorderSide(color: c.line),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+                  borderSide: BorderSide(color: c.line),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+                  borderSide: BorderSide(color: c.accent),
+                ),
+              ),
+              onSubmitted: (_) => _submit(),
             ),
-            onSubmitted: (_) => _submit(),
-          ),
+          ],
+          if (!instant) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: PrimaryButton(label: '決定', onTap: (_picked.isEmpty && _free.text.trim().isEmpty) ? null : _submit),
+            ),
+          ],
         ],
-        if (!instant) ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: PrimaryButton(label: '決定', onTap: (_picked.isEmpty && _free.text.trim().isEmpty) ? null : _submit),
-          ),
-        ],
-      ]),
+      ),
     );
   }
 
@@ -997,32 +1083,39 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
     final color = ratio == null
         ? c.muted
         : ratio >= 1
-            ? c.red
-            : ratio >= .8
-                ? c.amber
-                : c.muted;
+        ? c.red
+        : ratio >= .8
+        ? c.amber
+        : c.muted;
     final canCompact = widget.app.chat.canCompact;
-    return SizedBox(
-      height: 14,
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Flexible(
-          child: Text(
-            PromptTokenLine.describe(t),
-            key: const ValueKey('prompt-tokens'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ts(context, 9, color: color),
+    // at least 14 dp, and as tall as its text at a large text scale (a fixed height cut the letters off)
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              PromptTokenLine.describe(t),
+              key: const ValueKey('prompt-tokens'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ts(context, 10, color: color),
+            ),
           ),
-        ),
-        if (canCompact) ...[
-          const SizedBox(width: 8),
-          InkWell(
-            key: const ValueKey('compact-now'),
-            onTap: _compact,
-            child: Text('会話を要約する', style: ts(context, 9, color: c.accent, weight: FontWeight.w700)),
-          ),
+          if (canCompact) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              key: const ValueKey('compact-now'),
+              onTap: _compact,
+              child: Text(
+                '会話を要約する',
+                style: ts(context, 10, color: c.accent, weight: FontWeight.w700),
+              ),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
@@ -1071,8 +1164,17 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
       width: double.infinity,
       constraints: BoxConstraints(maxHeight: maxHeight),
       padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(9), border: Border.all(color: c.line)),
-      child: SingleChildScrollView(child: SelectableText(text, style: ts(context, 11.5, height: 1.5, family: 'monospace', color: c.ink))),
+      decoration: BoxDecoration(
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: c.line),
+      ),
+      child: SingleChildScrollView(
+        child: SelectableText(
+          text,
+          style: ts(context, 11.5, height: 1.5, family: 'monospace', color: c.ink),
+        ),
+      ),
     );
   }
 
@@ -1089,35 +1191,45 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
       final seconds = call.arguments['timeout_seconds'];
       body
         ..add(_box(context, '\$ ${call.arguments['command'] ?? ''}'))
-        ..add(Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: Text('場所: $cwd${seconds is num ? '・最大 ${seconds.toInt()} 秒' : ''}', style: ts(context, 10.5, color: c.muted)),
-        ));
+        ..add(
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text('場所: $cwd${seconds is num ? '・最大 ${seconds.toInt()} 秒' : ''}', style: ts(context, 10.5, color: c.muted)),
+          ),
+        );
     } else {
       for (final entry in call.arguments.entries) {
         final value = entry.value;
         final full = _full(value);
         final long = full.length > 240;
         final open = _open.contains(entry.key);
-        body.add(Padding(
-          padding: const EdgeInsets.only(bottom: 7),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(entry.key, style: ts(context, 10, weight: FontWeight.w700, color: c.muted)),
-            const SizedBox(height: 2),
-            if (open)
-              _box(context, full, maxHeight: 260)
-            else
-              Text(ToolApproval.summarize(value), style: ts(context, 12, height: 1.45, family: long ? 'monospace' : null)),
-            if (long)
-              InkWell(
-                onTap: () => setState(() => open ? _open.remove(entry.key) : _open.add(entry.key)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Text(open ? '閉じる' : '全文を見る（${full.length} 文字）', style: ts(context, 10.5, color: c.accent, weight: FontWeight.w600)),
+        body.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 7),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.key,
+                  style: ts(context, 10, weight: FontWeight.w700, color: c.muted),
                 ),
-              ),
-          ]),
-        ));
+                const SizedBox(height: 2),
+                if (open) _box(context, full, maxHeight: 260) else Text(ToolApproval.summarize(value), style: ts(context, 12, height: 1.45, family: long ? 'monospace' : null)),
+                if (long)
+                  InkWell(
+                    onTap: () => setState(() => open ? _open.remove(entry.key) : _open.add(entry.key)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        open ? '閉じる' : '全文を見る（${full.length} 文字）',
+                        style: ts(context, 10.5, color: c.accent, weight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
       }
       if (call.arguments.isEmpty) body.add(Text('（引数なし）', style: ts(context, 11, color: c.muted)));
     }
@@ -1127,40 +1239,51 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         border: Border.all(color: c.accent.withValues(alpha: .5)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          ArceIcon(ArceSvg.alert, size: 16, color: c.amber),
-          const SizedBox(width: 7),
-          Expanded(child: Text(shell ? 'このコマンドを実行しますか？' : 'この道具を実行しますか？', style: ts(context, 13, weight: FontWeight.w700))),
-        ]),
-        if (!shell)
-          Padding(
-            padding: const EdgeInsets.only(top: 5, bottom: 8),
-            child: Text(ToolApproval.label(call.name), style: ts(context, 12.5, weight: FontWeight.w700, color: c.accent)),
-          )
-        else
-          const SizedBox(height: 8),
-        if (note.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(note.substring(1, note.length - 1), style: ts(context, 10.5, color: c.amber, height: 1.5)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ArceIcon(ArceSvg.alert, size: 16, color: c.amber),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(shell ? 'このコマンドを実行しますか？' : 'この道具を実行しますか？', style: ts(context, 13, weight: FontWeight.w700)),
+              ),
+            ],
           ),
-        ...body,
-        const SizedBox(height: 4),
-        Wrap(spacing: 7, runSpacing: 7, children: [
-          for (final option in widget.tile.options)
-            if (option == ToolApproval.approve)
-              PrimaryButton(
-                label: _answered == ToolApproval.approve || _answered == ToolApproval.approveAlways ? '実行しています…' : option,
-                onTap: _sent ? null : () => _answer(option),
-              )
-            else
-              SoftButton(label: option, onTap: _sent ? null : () => _answer(option)),
-        ]),
-      ]),
+          if (!shell)
+            Padding(
+              padding: const EdgeInsets.only(top: 5, bottom: 8),
+              child: Text(
+                ToolApproval.label(call.name),
+                style: ts(context, 12.5, weight: FontWeight.w700, color: c.accent),
+              ),
+            )
+          else
+            const SizedBox(height: 8),
+          if (note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(note.substring(1, note.length - 1), style: ts(context, 10.5, color: c.amber, height: 1.5)),
+            ),
+          ...body,
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final option in widget.tile.options)
+                if (option == ToolApproval.approve)
+                  PrimaryButton(label: _answered == ToolApproval.approve || _answered == ToolApproval.approveAlways ? '実行しています…' : option, onTap: _sent ? null : () => _answer(option))
+                else
+                  SoftButton(label: option, onTap: _sent ? null : () => _answer(option)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1178,11 +1301,11 @@ class _OptionChip extends StatelessWidget {
     return Material(
       color: selected ? c.accentSoft : c.surface2,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         side: BorderSide(color: selected ? c.accent : c.line),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
@@ -1253,38 +1376,49 @@ class _RunStatusState extends State<RunStatus> {
         child: Text('${p.counts} · 所要 $elapsed', style: ts(context, 10.5, color: c.faint)),
       );
     }
-    final stats = [
-      if (p.round > 1) '${p.round} 回目の返信',
-      p.counts,
-      elapsed,
-    ].join(' · ');
+    final stats = [if (p.round > 1) '${p.round} 回目の返信', p.counts, elapsed].join(' · ');
     return Container(
       key: const ValueKey('run-status'),
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.line)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.stage.isEmpty ? '準備しています' : p.stage, style: ts(context, 12, weight: FontWeight.w600)),
-            if (p.detail.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(p.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: ts(context, 11, color: c.muted, height: 1.4)),
-              ),
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(stats, style: ts(context, 10.5, color: c.faint)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: c.line),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(p.stage.isEmpty ? '準備しています' : p.stage, style: ts(context, 12, weight: FontWeight.w600)),
+                if (p.detail.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      p.detail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(context, 11, color: c.muted, height: 1.4),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(stats, style: ts(context, 10.5, color: c.faint)),
+                ),
+              ],
             ),
-          ]),
-        ),
-      ]),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1307,13 +1441,17 @@ class NoticeBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 6),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(13)),
-      child: Row(children: [
-        ArceIcon(ArceSvg.alert, size: 18, color: fg),
-        const SizedBox(width: 10),
-        Expanded(child: Text(text, style: ts(context, 10.5, color: fg, height: 1.6))),
-        ?action,
-      ]),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
+      child: Row(
+        children: [
+          ArceIcon(ArceSvg.alert, size: 18, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: ts(context, 10.5, color: fg, height: 1.6)),
+          ),
+          ?action,
+        ],
+      ),
     );
   }
 }

@@ -333,7 +333,11 @@
       "desktopContainerEngine",
       "desktopContainerImage",
       "desktopContainerName",
-      "desktopContainerNetwork"
+      "desktopContainerNetwork",
+      "disabledProviders",
+      "hiddenModels",
+      "sharingOwnerEnabled",
+      "sharingRelayUrl"
     ]
   },
   "shared_defaults": {

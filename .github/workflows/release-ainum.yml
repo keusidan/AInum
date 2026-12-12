@@ -1,0 +1,239 @@
+# Builds the `ainum` command line / launcher (and its copy `arce`) for five platforms and publishes them
+# as the release ainum-v<version> with a SHA-256 file next to every archive.
+#
+# WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
+# dev, a pull request). It never runs on a branch push, only:
+#   - push of the tag ainum-v0.1.0 (it must point at a commit that main already contains, and its
+#     version must be the `version` in ainum/Cargo.toml)
+#   - Actions tab -> "Release AInum" -> Run workflow. It publishes only when run on main or on a tag;
+#     "dry run" checked -> builds only, on any branch; the archives stay a workflow artifact (7 days)
+# A real run on any other branch is refused in `prepare`, before anything is built.
+#
+# Files of the release ainum-v<version> (the version comes from ainum/Cargo.toml):
+#   ainum-v<version>-linux-x86_64.tar.gz      ainum-v<version>-linux-aarch64.tar.gz
+#   ainum-v<version>-macos-x86_64.tar.gz      ainum-v<version>-macos-aarch64.tar.gz
+#   ainum-v<version>-windows-x86_64.zip       each with <file>.sha256 ("sha256sum" format)
+# Every archive holds one folder with `ainum`, `arce` (the same binary under the other name), LICENSE
+# and README.md. install.sh, install.ps1 and `ainum update` read these names; keep them in step.
+#
+# Independent of the GUI: it shares no job, action or concurrency group with the release-<platform>.yml
+# workflows, and it is not "latest" (the Android release is: the earlier native app reads /releases/latest).
+name: Release AInum
+
+on:
+  push:
+    tags: ["ainum-v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build only: nothing is published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read # the jobs ask for more themselves (only `publish` writes)
+
+# Releases queue behind each other; a dry run builds on its own.
+concurrency:
+  group: release-ainum-${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && github.run_id || 'publish' }}
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Refuse to go on from a branch that is not main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then echo "dry run: nothing will be published"; exit 0; fi
+          if [ "$GITHUB_REF_TYPE" = "branch" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::AInum is released only from main or from a tag, not from '$GITHUB_REF_NAME'. Use a dry run to try a build on a branch."
+              exit 1
+            fi
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # a tag must point at a commit that main already contains ("identical" or "behind")
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)" \
+              || { echo "::error::Could not compare tag $GITHUB_REF_NAME with main"; exit 1; }
+            case "$status" in
+              identical|behind) ;;
+              *) echo "::error::Tag $GITHUB_REF_NAME points at a commit that is not on main (compare status: $status)."; exit 1 ;;
+            esac
+          else
+            echo "::error::Unexpected ref type '$GITHUB_REF_TYPE'"; exit 1
+          fi
+
+      - name: Read the version from ainum/Cargo.toml
+        id: v
+        run: |
+          version="$(awk '/^\[package\]/ {p=1; next} /^\[/ {p=0} p && /^version[[:space:]]*=/ {split($0, a, "\""); print a[2]; exit}' ainum/Cargo.toml)"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$version' in ainum/Cargo.toml is not a version like 1.2.3"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "ainum-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version $version in ainum/Cargo.toml (expected ainum-v$version)"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=ainum-v$version"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.os_word }} ${{ matrix.arch_word }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux is built on the older image so the program also starts on older distributions (glibc 2.35).
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, os_word: linux, arch_word: x86_64, exe: "", test: true }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, os_word: linux, arch_word: aarch64, exe: "", test: true }
+          - { runner: macos-15, target: aarch64-apple-darwin, os_word: macos, arch_word: aarch64, exe: "", test: true }
+          # built on the Apple silicon runner (cross-compiled), so it is not run there
+          - { runner: macos-15, target: x86_64-apple-darwin, os_word: macos, arch_word: x86_64, exe: "", test: false }
+          - { runner: windows-2022, target: x86_64-pc-windows-msvc, os_word: windows, arch_word: x86_64, exe: ".exe", test: true }
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      BIN: ainum${{ matrix.exe }}
+      PACKAGE: ainum-v${{ needs.prepare.outputs.version }}-${{ matrix.os_word }}-${{ matrix.arch_word }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Test
+        if: matrix.test
+        shell: bash
+        run: cargo test --locked -p ainum --target "$TARGET"
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p ainum --target "$TARGET"
+
+      - name: Check the program names itself
+        if: matrix.test
+        shell: bash
+        run: |
+          out="$("target/$TARGET/release/$BIN" --version)"
+          echo "$out"
+          [ "$out" = "ainum $VERSION" ] || { echo "::error::'$out' is not 'ainum $VERSION'"; exit 1; }
+
+      - name: Package (tar.gz)
+        if: matrix.os_word != 'windows'
+        shell: bash
+        env:
+          COPYFILE_DISABLE: "1" # no ._ files from macOS
+        run: |
+          mkdir -p "stage/$PACKAGE" dist
+          cp "target/$TARGET/release/ainum" "stage/$PACKAGE/ainum"
+          cp "target/$TARGET/release/ainum" "stage/$PACKAGE/arce" # the same binary: ainum runs arce's commands
+          cp LICENSE README.md "stage/$PACKAGE/"
+          tar -C stage -czf "dist/$PACKAGE.tar.gz" "$PACKAGE"
+          cd dist
+          if command -v sha256sum > /dev/null; then sha256sum "$PACKAGE.tar.gz" > "$PACKAGE.tar.gz.sha256"
+          else shasum -a 256 "$PACKAGE.tar.gz" > "$PACKAGE.tar.gz.sha256"; fi
+          cat "$PACKAGE.tar.gz.sha256"
+
+      - name: Package (zip)
+        if: matrix.os_word == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "stage/$env:PACKAGE", dist | Out-Null
+          Copy-Item "target/$env:TARGET/release/ainum.exe" "stage/$env:PACKAGE/ainum.exe"
+          Copy-Item "target/$env:TARGET/release/ainum.exe" "stage/$env:PACKAGE/arce.exe" # the same binary
+          Copy-Item LICENSE, README.md "stage/$env:PACKAGE/"
+          Compress-Archive -Path "stage/$env:PACKAGE" -DestinationPath "dist/$env:PACKAGE.zip"
+          $hash = (Get-FileHash "dist/$env:PACKAGE.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:PACKAGE.zip" | Out-File -Encoding ascii "dist/$env:PACKAGE.zip.sha256"
+          Get-Content "dist/$env:PACKAGE.zip.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ainum-${{ matrix.os_word }}-${{ matrix.arch_word }}
+          path: dist/
+          retention-days: 7
+
+  publish:
+    needs: [prepare, build]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release and its tag
+    steps:
+      - name: Never publish from a branch that is not main
+        run: |
+          if [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Refusing to publish from branch '$GITHUB_REF_NAME': releases come from main or a tag only"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ainum-*
+          merge-multiple: true
+          path: dist
+
+      - name: Check the files
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cd dist
+          ls -l
+          for f in "ainum-v$VERSION-linux-x86_64.tar.gz" "ainum-v$VERSION-linux-aarch64.tar.gz" \
+                   "ainum-v$VERSION-macos-x86_64.tar.gz" "ainum-v$VERSION-macos-aarch64.tar.gz" \
+                   "ainum-v$VERSION-windows-x86_64.zip"; do
+            [ -f "$f" ] && [ -f "$f.sha256" ] || { echo "::error::$f or its .sha256 is missing"; exit 1; }
+            sha256sum --check "$f.sha256"
+          done
+          [ "$(find . -type f | wc -l)" -eq 10 ] || { echo "::error::expected exactly 10 files"; exit 1; }
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          \`ainum\` $VERSION: the \`arce\` command line plus the launcher commands \`ainum gui\`, \`ainum update\`, \`ainum doctor\` and \`ainum relay\`.
+          Every archive holds \`ainum\`, \`arce\` (the same program), LICENSE and README.md. Check a download with its \`.sha256\` file.
+
+          Install: download \`install.sh\` (macOS / Linux) or \`install.ps1\` (Windows) from the repository, read it, and run it. It checks the SHA-256 before it installs anything.
+          NOTES
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG exists; adding the files to it"
+          else
+            # Not "latest": the Android release is (the earlier native app reads /releases/latest).
+            create=(gh release create "$TAG" --title "AInum v$VERSION" --notes-file notes.md --latest=false)
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              "${create[@]}" # a person pushed the tag already
+            elif "${create[@]}" --target "$GITHUB_SHA"; then
+              :
+            else
+              echo "::warning::A tag at $GITHUB_SHA was refused; tagging $GITHUB_REF_NAME instead"
+              "${create[@]}" --target "$GITHUB_REF_NAME"
+            fi
+          fi
+          gh release upload "$TAG" dist/* --clobber

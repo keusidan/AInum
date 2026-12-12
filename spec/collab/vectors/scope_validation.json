@@ -1,0 +1,565 @@
+{
+  "description": "Scope validation against limits. Checks run in this order and the first failure is the result: models (empty, too many, then per model in order: invalid id, duplicate, not enabled), budget (zero, over limit), period (0), requests_per_minute (zero, over), max_concurrency (zero, over), routes (empty, unknown), tools, ttl (too short, over limit). A scope that exceeds a limit is REJECTED, never clamped. A model id is valid when it is 1..128 characters with no whitespace and no control characters. 'routes' defaults to ['chat'], 'allow_tools' and 'require_signature' default to false when absent.",
+  "limits": {
+    "allowed_models": [
+      "m1",
+      "m2"
+    ],
+    "max_models": 3,
+    "max_budget_tokens": 100000,
+    "max_requests_per_minute": 30,
+    "max_concurrency": 4,
+    "min_ttl_secs": 60,
+    "max_ttl_secs": 604800,
+    "allow_tools": false
+  },
+  "cases": [
+    {
+      "name": "default_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "ok"
+    },
+    {
+      "name": "two_models_ok",
+      "scope": {
+        "models": [
+          "m1",
+          "m2"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "ok"
+    },
+    {
+      "name": "lifetime_budget_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 100000,
+          "period_secs": null
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "ok"
+    },
+    {
+      "name": "signature_required_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": true
+      },
+      "ttl_secs": 86400,
+      "expect": "ok"
+    },
+    {
+      "name": "ttl_min_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 60,
+      "expect": "ok"
+    },
+    {
+      "name": "ttl_max_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 604800,
+      "expect": "ok"
+    },
+    {
+      "name": "models_empty",
+      "scope": {
+        "models": [],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "models_empty"
+    },
+    {
+      "name": "models_too_many",
+      "scope": {
+        "models": [
+          "m1",
+          "m2",
+          "m1",
+          "m2"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "models_too_many"
+    },
+    {
+      "name": "model_blank",
+      "scope": {
+        "models": [
+          ""
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "model_invalid"
+    },
+    {
+      "name": "model_with_space",
+      "scope": {
+        "models": [
+          "m 1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "model_invalid"
+    },
+    {
+      "name": "model_duplicate",
+      "scope": {
+        "models": [
+          "m1",
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "model_duplicate"
+    },
+    {
+      "name": "model_not_enabled",
+      "scope": {
+        "models": [
+          "m1",
+          "other"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "model_not_enabled"
+    },
+    {
+      "name": "budget_zero",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 0,
+          "period_secs": 3600
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "budget_zero"
+    },
+    {
+      "name": "budget_over_limit_is_rejected_not_clamped",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 100001,
+          "period_secs": 3600
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "budget_over_limit"
+    },
+    {
+      "name": "budget_at_limit_ok",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 100000,
+          "period_secs": 3600
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "ok"
+    },
+    {
+      "name": "period_zero",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 10,
+          "period_secs": 0
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "period_invalid"
+    },
+    {
+      "name": "rpm_zero",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 0,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "rpm_zero"
+    },
+    {
+      "name": "rpm_over_limit",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 31,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "rpm_over_limit"
+    },
+    {
+      "name": "concurrency_zero",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 0,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "concurrency_zero"
+    },
+    {
+      "name": "concurrency_over_limit",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 5,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "concurrency_over_limit"
+    },
+    {
+      "name": "routes_empty",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "routes_empty"
+    },
+    {
+      "name": "route_unknown",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat",
+          "files"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "route_unknown"
+    },
+    {
+      "name": "tools_not_permitted",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": true,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "tools_not_permitted"
+    },
+    {
+      "name": "ttl_too_short",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 59,
+      "expect": "ttl_too_short"
+    },
+    {
+      "name": "ttl_over_limit",
+      "scope": {
+        "models": [
+          "m1"
+        ],
+        "budget": {
+          "tokens": 50000,
+          "period_secs": 86400
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 604801,
+      "expect": "ttl_over_limit"
+    },
+    {
+      "name": "first_error_wins_models_before_budget",
+      "scope": {
+        "models": [],
+        "budget": {
+          "tokens": 0,
+          "period_secs": 0
+        },
+        "requests_per_minute": 10,
+        "max_concurrency": 2,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "ttl_secs": 86400,
+      "expect": "models_empty"
+    }
+  ]
+}

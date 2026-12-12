@@ -13,8 +13,11 @@ import 'package:arce_ai/services/settings.dart';
 import 'package:arce_ai/services/update_service.dart';
 import 'package:arce_ai/app.dart';
 import 'package:arce_ai/ui/chat_widgets.dart' show PromptTokenLine;
+import 'package:arce_ai/ui/arce_text_field.dart';
 import 'package:arce_ai/ui/provider_widgets.dart';
-import 'package:arce_ai/ui/settings_page.dart' show settingsGroups;
+import 'package:arce_ai/ui/settings_index.dart' show settingsPageTitles;
+import 'package:arce_ai/ui/settings_pages.dart' show settingsPages;
+import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/thinking_sheet.dart';
 import 'package:arce_ai/ui/widgets.dart';
@@ -62,6 +65,9 @@ void setSize(WidgetTester tester, Size size) {
 }
 
 void main() {
+  // which 詳細 is open is remembered for the run; every test starts closed
+  setUp(ArceDisclosure.memory.clear);
+
   testWidgets('phone layout: welcome screen, bottom bar, and a demo reply', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
@@ -85,26 +91,28 @@ void main() {
     expect(find.text('こんにちは'), findsWidgets);
   });
 
-  testWidgets('desktop sidebar: its settings are the groups of 詳細設定 (same names, same order), and each opens its group', (tester) async {
+  testWidgets('desktop sidebar: its settings are the pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
     setSize(tester, const Size(1280, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
     final items = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('sidebar-settings-'));
-    expect(items, findsNWidgets(SettingsSection.values.length), reason: 'every group, none missing, none extra');
+    expect(items, findsNWidgets(settingsPages.length), reason: 'every page, none missing, none extra');
+    expect(settingsPages, hasLength(6));
     final shown = [for (final e in items.evaluate()) (e.widget.key! as ValueKey<String>).value.substring('sidebar-settings-'.length)];
-    expect(shown, [for (final g in settingsGroups) g.section.name], reason: 'the order of the settings screen');
-    for (final g in settingsGroups) {
-      expect(find.descendant(of: find.byKey(ValueKey('sidebar-settings-${g.section.name}')), matching: find.text(g.title)), findsOneWidget);
+    expect(shown, [for (final g in settingsPages) g.id], reason: 'the order of the settings screen');
+    for (final g in settingsPages) {
+      expect(find.descendant(of: find.byKey(ValueKey('sidebar-settings-${g.id}')), matching: find.text(g.title)), findsOneWidget);
+      expect(g.title, settingsPageTitles[g.id], reason: 'the index and the page list say the same names');
     }
 
-    for (final section in [SettingsSection.providers, SettingsSection.mcp, SettingsSection.reports]) {
-      await tester.tap(find.byKey(ValueKey('sidebar-settings-${section.name}')));
+    for (final page in [settingsPages[0], settingsPages[1], settingsPages[3], settingsPages[5]]) {
+      await tester.tap(find.byKey(ValueKey('sidebar-settings-${page.id}')));
       await tester.pump();
       await tester.pump();
       expect(app.page, AppPage.settings);
-      expect(app.shownSettingsGroup.value, section, reason: 'the page shows the group, and the sidebar marks it');
+      expect(app.shownSettingsGroup.value, page.section, reason: 'the screen shows the page, and the sidebar marks it');
     }
   });
 
@@ -134,7 +142,7 @@ void main() {
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
-  testWidgets('settings page: the groups are buttons, two to a row, and nothing else is on the first screen', (tester) async {
+  testWidgets('settings page: the six pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -142,27 +150,28 @@ void main() {
 
     app.goTo(AppPage.settings);
     await tester.pumpAndSettle();
-    expect(find.text('思考の表示'), findsNothing, reason: 'no group is open on the first screen');
+    expect(find.text('思考の表示'), findsNothing, reason: 'no page is open on the first screen');
     expect(find.byKey(const ValueKey('settings-back')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
 
-    final buttons = [for (final section in SettingsSection.values) find.byKey(ValueKey('settings-group-${section.name}'))];
-    expect(SettingsSection.values, hasLength(12));
-    for (final button in buttons) {
-      expect(button, findsOneWidget);
+    final rows = [for (final page in settingsPages) find.byKey(ValueKey('settings-page-${page.id}'))];
+    expect(rows, hasLength(6));
+    for (final row in rows) {
+      expect(row, findsOneWidget);
     }
-    // two columns: the buttons share only two left edges, and as many rows as needed
-    final lefts = {for (final button in buttons) tester.getTopLeft(button).dx.round()};
-    final tops = {for (final button in buttons) tester.getTopLeft(button).dy.round()};
-    expect(lefts, hasLength(2));
-    expect(tops, hasLength(6));
-    final width = tester.getSize(buttons.first).width;
-    expect(lefts.reduce((a, b) => a > b ? a : b) - lefts.reduce((a, b) => a < b ? a : b), greaterThan(width), reason: 'side by side, not overlapping');
-    // each button has its icon and its name
-    expect(find.descendant(of: buttons.first, matching: find.byType(ArceIcon)), findsOneWidget);
-    expect(find.descendant(of: buttons.first, matching: find.text('オンライン接続（プロバイダ）')), findsOneWidget);
+    // one column, in order, each at least a phone touch target tall
+    final lefts = {for (final row in rows) tester.getTopLeft(row).dx.round()};
+    expect(lefts, hasLength(1));
+    for (var i = 0; i < rows.length; i++) {
+      expect(tester.getSize(rows[i]).height, greaterThanOrEqualTo(48));
+      if (i > 0) expect(tester.getTopLeft(rows[i]).dy, greaterThan(tester.getTopLeft(rows[i - 1]).dy));
+      expect(find.descendant(of: rows[i], matching: find.byType(ArceIcon)), findsWidgets);
+      expect(find.descendant(of: rows[i], matching: find.text(settingsPages[i].title)), findsOneWidget);
+      expect(find.descendant(of: rows[i], matching: find.text(settingsPages[i].hint)), findsOneWidget);
+    }
   });
 
-  testWidgets('settings page: the two buttons of a row are equally tall and their lower edges line up, however long the text (narrow phone, larger text)', (tester) async {
+  testWidgets('settings page: the list of pages fits the column at every size and text scale, and every row is a touch target', (tester) async {
     for (final (size, scale) in [(const Size(360, 800), 1.0), (const Size(360, 800), 1.3), (const Size(411, 860), 1.3), (const Size(1280, 800), 1.0)]) {
       setSize(tester, size);
       final app = await makeApp(tester);
@@ -171,20 +180,17 @@ void main() {
       await tester.pump();
       app.goTo(AppPage.settings);
       await tester.pumpAndSettle();
-      final buttons = [for (final section in SettingsSection.values) find.byKey(ValueKey('settings-group-${section.name}'))];
-      for (var i = 0; i < buttons.length; i += 2) {
-        final left = tester.getRect(buttons[i]);
-        final right = tester.getRect(buttons[i + 1]);
-        expect(left.top, right.top, reason: 'row ${i ~/ 2} at $size x$scale');
-        expect(left.bottom, right.bottom, reason: 'row ${i ~/ 2} at $size x$scale: the lower edges line up');
-        expect(left.height, greaterThanOrEqualTo(128));
+      for (final page in settingsPages) {
+        final row = find.byKey(ValueKey('settings-page-${page.id}'));
+        expect(row, findsOneWidget, reason: '${page.id} at $size x$scale');
+        final rect = tester.getRect(row);
+        expect(rect.height, greaterThanOrEqualTo(48), reason: '${page.id} at $size x$scale');
+        expect(rect.right, lessThanOrEqualTo(size.width), reason: '${page.id}: nothing sticks out at $size x$scale');
       }
-      // the right-hand buttons end where the page's column ends: nothing sticks out
-      expect(tester.getRect(buttons.last).right, lessThanOrEqualTo(size.width));
     }
   });
 
-  testWidgets('settings page: a button moves to the group\'s own screen, which shows only its settings; back returns to the buttons', (tester) async {
+  testWidgets('settings page: a row moves to the page\'s own screen, which shows only its settings; back returns to the list', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -192,35 +198,34 @@ void main() {
 
     app.goTo(AppPage.settings);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-group-basic')));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-page-look')));
+    // the thinking icons of the page animate for ever: a frame is enough
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('思考の表示'), findsOneWidget);
-    expect(find.text('HyperLoad'), findsNothing, reason: 'the local model group is not mixed in');
-    expect(find.text('Context Length'), findsNothing);
-    expect(find.text('口調'), findsOneWidget, reason: 'the answer settings are common to both kinds of model, so they are here');
-    expect(find.text('最大トークン数（共通）'), findsOneWidget);
-    expect(find.text('SearXNG のアドレス'), findsNothing, reason: 'search has a group of its own');
+    expect(find.text('テーマ'), findsOneWidget);
+    expect(find.text('HyperLoad'), findsNothing, reason: 'the models are on their own page');
+    expect(find.text('口調'), findsNothing, reason: 'the answer settings are on the chat page');
     expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-group-local')), findsNothing, reason: 'the buttons are not on a group\'s screen');
+    expect(find.byKey(const ValueKey('settings-page-models')), findsNothing, reason: 'the list is not on a page\'s screen');
 
     await tester.tap(find.byKey(const ValueKey('settings-back')));
     await tester.pumpAndSettle();
     expect(find.text('思考の表示'), findsNothing);
-    expect(find.byKey(const ValueKey('settings-group-local')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsOneWidget);
 
-    // another group, and a switch inside it changes the settings
-    await tester.tap(find.byKey(const ValueKey('settings-group-local')));
+    // another page, and a switch inside it changes the settings
+    await tester.tap(find.byKey(const ValueKey('settings-page-chat')));
     await tester.pumpAndSettle();
-    expect(find.text('HyperLoad'), findsOneWidget);
-    expect(find.text('Context Length'), findsOneWidget);
+    expect(find.text('口調'), findsOneWidget);
+    expect(find.text('分担モード'), findsWidgets);
     expect(find.text('思考の表示'), findsNothing);
-    expect(app.settings.value.hyperLoad, isFalse);
-    await app.settings.update((s) => s.copyWith(hyperLoad: true));
+    expect(app.settings.value.autoTitle, isTrue);
+    await app.settings.update((s) => s.copyWith(autoTitle: false));
     await tester.pump();
-    expect(app.settings.value.hyperLoad, isTrue);
+    expect(app.settings.value.autoTitle, isFalse);
   });
 
-  testWidgets('settings page: the search field lists the matching rows of every group; a result opens its group; clearing brings the buttons back; nothing scrolls', (tester) async {
+  testWidgets('settings page: the search field lists the matching rows of every page; a result opens its page; clearing brings the list back; nothing scrolls', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -229,11 +234,11 @@ void main() {
     app.goTo(AppPage.settings);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-group-local')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('settings-search')), 'トークン');
     await tester.pump();
-    expect(find.byKey(const ValueKey('settings-group-local')), findsNothing, reason: 'the results take the place of the buttons');
+    expect(find.byKey(const ValueKey('settings-page-models')), findsNothing, reason: 'the results take the place of the list');
     expect(find.byKey(const ValueKey('settings-hit-0')), findsOneWidget);
 
     // a word that matches nothing
@@ -241,32 +246,33 @@ void main() {
     await tester.pump();
     expect(find.textContaining('見つかりませんでした'), findsOneWidget);
 
-    // full-width letters and hiragana for katakana still find it; a result opens the screen of its group
+    // full-width letters still find it; a result opens the screen of its page, with its breadcrumb shown in the result
     await tester.enterText(find.byKey(const ValueKey('settings-search')), 'ｔｉｍｅｏｕｔ');
     await tester.pump();
     expect(find.byKey(const ValueKey('settings-hit-0')), findsOneWidget);
+    expect(find.textContaining(' › '), findsWidgets, reason: 'each result says where it is: page › group');
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
     await tester.tap(find.byKey(const ValueKey('settings-hit-0')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-back')), findsOneWidget, reason: 'a group\'s screen is open');
-    expect(find.byKey(const ValueKey('settings-search')), findsNothing);
-    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, scroll, reason: 'opening a result scrolls nothing');
+    expect(find.byKey(const ValueKey('settings-back')), findsOneWidget, reason: 'a page\'s screen is open');
+    expect(tester.widget<ArceTextField>(find.byKey(const ValueKey('settings-search'))).controller.text, isEmpty, reason: 'the field is emptied when a result is opened');
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, scroll, reason: 'opening a result does not leave the page scrolled somewhere else');
 
-    // back: the field is empty again and the buttons are there
+    // back: the list is there
     await tester.tap(find.byKey(const ValueKey('settings-back')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-group-local')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsOneWidget);
 
     // the clear button
     await tester.enterText(find.byKey(const ValueKey('settings-search')), '通知');
     await tester.pump();
-    expect(find.byKey(const ValueKey('settings-group-local')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsNothing);
     await tester.tap(find.byTooltip('検索をやめる'));
     await tester.pump();
-    expect(find.byKey(const ValueKey('settings-group-local')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsOneWidget);
   });
 
-  testWidgets('settings page: the system\'s back returns from a group to the buttons, and the page keeps its place in the app', (tester) async {
+  testWidgets('settings page: the system\'s back returns from a page to the list, and the screen keeps its place in the app', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -274,33 +280,28 @@ void main() {
 
     app.goTo(AppPage.settings);
     await tester.pumpAndSettle();
-    // a button below the fold is brought into view by hand, then pressed
-    await tester.ensureVisible(find.byKey(const ValueKey('settings-group-reports')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-group-reports')));
+    await tester.tap(find.byKey(const ValueKey('settings-page-data')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-back')), findsNothing, reason: 'back went to the buttons');
-    expect(find.byKey(const ValueKey('settings-group-reports')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-back')), findsNothing, reason: 'back went to the list');
+    expect(find.byKey(const ValueKey('settings-page-data')), findsOneWidget);
     expect(app.page, AppPage.settings, reason: 'it did not leave the settings');
 
-    // going to another page and back shows the buttons again, not the group that was last open
-    await tester.ensureVisible(find.byKey(const ValueKey('settings-group-reports')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-group-reports')));
+    // going to another page and back shows the list again, not the page that was last open
+    await tester.tap(find.byKey(const ValueKey('settings-page-data')));
     await tester.pumpAndSettle();
     app.goTo(AppPage.chat);
     await tester.pumpAndSettle();
     app.goTo(AppPage.settings);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-group-reports')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-page-data')), findsOneWidget);
   });
 
-  testWidgets('settings page: opening a group does not scroll anything, and the group starts at its top', (tester) async {
-    // a short window, so that the buttons below the fold are far down
+  testWidgets('settings page: opening a page does not scroll anything, and the page starts at its top', (tester) async {
+    // a short window, so that the list is taller than the screen
     setSize(tester, const Size(411, 520));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -312,22 +313,21 @@ void main() {
     ScrollPosition position() => tester.state<ScrollableState>(scrollable).position;
     expect(position().pixels, 0);
 
-    // scroll the buttons down by hand, then press one that is on the screen
-    await tester.drag(scrollable, const Offset(0, -200));
+    // scroll the list down by hand, then press a row that is on the screen
+    await tester.drag(scrollable, const Offset(0, -120));
     await tester.pumpAndSettle();
-    expect(position().pixels, greaterThan(0));
-    final reports = find.byKey(const ValueKey('settings-group-reports'));
-    await tester.ensureVisible(reports);
+    final data = find.byKey(const ValueKey('settings-page-data'));
+    await tester.ensureVisible(data);
     await tester.pumpAndSettle();
-    await tester.tap(reports);
+    await tester.tap(data);
     await tester.pumpAndSettle();
-    // the group's screen is a new one: it starts at the top, and nothing moved to follow the press
+    // the page's screen is a new one: it starts at the top, and nothing moved to follow the press
     expect(position().pixels, 0);
     expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
-    expect(tester.getTopLeft(find.byKey(const ValueKey('settings-back'))).dy, lessThan(120), reason: 'the header is at the top of the screen');
+    expect(tester.getTopLeft(find.byKey(const ValueKey('settings-back'))).dy, lessThan(140), reason: 'the header is at the top of the screen');
   });
 
-  testWidgets('settings page: openSettings (the sidebar, the banner, the 分担 button) opens that group\'s screen directly, also from another page', (tester) async {
+  testWidgets('settings page: openSettings (the sidebar, the banner, the 分担 button) opens that page directly, also from another page', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -337,51 +337,58 @@ void main() {
     app.openSettings(SettingsSection.online);
     await tester.pumpAndSettle();
     expect(app.page, AppPage.settings);
-    expect(find.text('追加プロンプト'), findsOneWidget);
+    expect(find.text('追加プロンプト'), findsNothing, reason: 'the extra prompt is behind the 詳細 of the online models');
+    expect(find.text('共通の最大トークン'), findsNothing);
+    expect(find.text('応答の待ち時間'), findsOneWidget, reason: 'the online models\' basic rows are shown');
     expect(find.text('top_k'), findsNothing, reason: 'top_k is a device model setting');
-    expect(find.text('Context Length'), findsNothing);
     expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-group-local')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-page-models')), findsNothing);
 
     // asked for again while the page is open: it moves to that group
     app.openSettings(SettingsSection.local);
     await tester.pumpAndSettle();
-    expect(find.text('HyperLoad'), findsOneWidget);
-    expect(find.text('Context Length'), findsOneWidget);
-    expect(find.text('モデルの上限を自動で調べる'), findsNothing, reason: 'the online group is gone');
+    expect(find.text('コンテキスト長'), findsOneWidget);
+    expect(find.text('応答の待ち時間'), findsNothing, reason: 'the online models\' pane is gone');
     expect(app.settingsSection.value, isNull, reason: 'the request was taken');
   });
 
   testWidgets('settings page: the KV cache file settings appear once the switch is on', (tester) async {
-    setSize(tester, const Size(411, 1200));
+    setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
     app.openSettings(SettingsSection.local);
     await tester.pumpAndSettle();
-    expect(find.text('KV キャッシュをファイルに保存'), findsOneWidget);
-    expect(find.text('保存の上限（合計）'), findsNothing, reason: 'hidden while it is off');
+    expect(find.text('キャッシュ保存'), findsNothing, reason: 'it is behind the 詳細');
+    await tester.tap(find.byKey(const ValueKey('disclosure-models.local')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('キャッシュ保存'));
+    expect(find.text('キャッシュ保存'), findsOneWidget);
+    expect(find.text('保存の上限'), findsNothing, reason: 'hidden while it is off');
 
     await app.settings.update((s) => s.copyWith(kvSnapshotEnabled: true));
     await tester.pumpAndSettle();
-    expect(find.text('保存の上限（合計）'), findsOneWidget);
+    expect(find.text('保存の上限'), findsOneWidget);
     expect(find.text('保存する最小の長さ'), findsOneWidget);
     expect(find.text('この端末（OS）では保存できません'), findsOneWidget, reason: 'there is no device engine in a test');
   });
 
-  testWidgets('settings page: the online group has the model lookup switches, and a 256K length can be typed', (tester) async {
-    setSize(tester, const Size(411, 1200));
+  testWidgets('settings page: the online models have the lookup switches, and a 256K length can be typed', (tester) async {
+    setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
     app.openSettings(SettingsSection.online);
     await tester.pumpAndSettle();
-    expect(find.text('モデルの上限を自動で調べる'), findsOneWidget);
-    expect(find.text('Hugging Face からも調べる'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('disclosure-models.common')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('上限を自動で調べる'));
+    expect(find.text('上限を自動で調べる'), findsOneWidget);
+    expect(find.text('Hugging Face も使う'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextField, '2048'), '262144');
+    await tester.enterText(find.byKey(const ValueKey('field-onlineMaxTokens')), '262144');
     await tester.pump();
     expect(app.settings.value.onlineMaxTokens, 262144, reason: 'the old 32768 ceiling is gone');
   });
@@ -525,12 +532,12 @@ void main() {
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    app.openSettings(SettingsSection.coding);
+    app.openSettings(SettingsSection.providers);
     await tester.pumpAndSettle();
-    expect(find.text('plan は、使用中のモデルに合わせる'), findsOneWidget);
+    expect(find.text('plan は会話と同じ'), findsOneWidget);
     expect(find.text('plan のモデル'), findsNothing, reason: 'the planner follows the model in use, so there is nothing to choose');
     expect(find.text('coding のモデル'), findsOneWidget);
-    expect(find.text('coding のモデルを追加'), findsOneWidget);
+    expect(find.text('coding を追加'), findsOneWidget);
     expect(find.textContaining('coding のモデルを 1 つ以上選ぶと'), findsNothing, reason: 'no warning while the mode is off');
 
     await app.settings.update((s) => s.copyWith(codingPlanEnabled: true));
@@ -593,23 +600,33 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // the toast's timer
   });
 
-  testWidgets('settings page: the limits group lists what used to be fixed', (tester) async {
-    setSize(tester, const Size(411, 860));
+  testWidgets('settings page: the limits are in groups behind 詳細, and a pill steps to the next value', (tester) async {
+    setSize(tester, const Size(411, 1000));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
     app.openSettings(SettingsSection.limits);
     await tester.pumpAndSettle();
-    expect(find.text('添付できるファイルの数'), findsOneWidget);
-    expect(find.text('検索結果の件数'), findsNothing, reason: 'it moved to the search group');
-    expect(find.text('オンラインモデルの応答のタイムアウト'), findsOneWidget);
+    expect(find.text('添付の数'), findsNothing, reason: 'every group is closed until it is opened');
+    await tester.ensureVisible(find.byKey(const ValueKey('disclosure-adv.limits.attach')));
+    await tester.tap(find.byKey(const ValueKey('disclosure-adv.limits.attach')));
+    await tester.pumpAndSettle();
+    expect(find.text('添付の数'), findsOneWidget);
+    expect(find.text('検索結果の件数'), findsNothing, reason: 'it is on the chat page, with the search');
+    expect(find.text('応答の待ち時間'), findsNothing, reason: 'the online models\' wait is on the models page');
 
     // a pill steps to the next value
     expect(app.settings.value.attachMaxFiles, 5);
     await tester.tap(find.text('5').first);
     await tester.pump();
     expect(app.settings.value.attachMaxFiles, 10);
+    // and it is marked as changed, with a way back
+    final row = find.ancestor(of: find.text('添付の数'), matching: find.byType(SettingsRowFrame));
+    expect(find.descendant(of: row, matching: find.byKey(const ValueKey('modified-dot'))), findsOneWidget);
+    await tester.tap(find.descendant(of: row, matching: find.byKey(const ValueKey('row-reset'))));
+    await tester.pump();
+    expect(app.settings.value.attachMaxFiles, 5);
   });
 
   testWidgets('settings page: the coding model is picked from a list that writes every name out in full', (tester) async {
@@ -628,7 +645,7 @@ void main() {
 
     // the planner field shows only when the planner is fixed (by default it follows the model in use)
     await app.settings.update((s) => s.copyWith(codingPlannerFollows: false));
-    app.openSettings(SettingsSection.coding);
+    app.openSettings(SettingsSection.providers);
     await tester.pumpAndSettle();
     await tester.tap(find.text('未選択').first);
     await tester.pumpAndSettle();
@@ -637,8 +654,10 @@ void main() {
     const model = 'vendor/an-extremely-long-model-name-that-no-narrow-field-can-show-v2';
     await tester.enterText(find.byType(TextField).last, 'long extremely');
     await tester.pumpAndSettle();
-    expect(find.text(model), findsOneWidget, reason: 'the list shows the whole name, not an ellipsis');
-    await tester.tap(find.text(model));
+    // (the provider's tile behind the sheet also names its model, on one line)
+    final inSheet = find.descendant(of: find.byType(BottomSheet), matching: find.text(model));
+    expect(inSheet, findsOneWidget, reason: 'the list shows the whole name, not an ellipsis');
+    await tester.tap(inSheet);
     await tester.pumpAndSettle();
     expect(app.settings.value.plannerModel, 'long|$model');
     const full = 'Some Very Long Provider Name · $model';
@@ -824,7 +843,7 @@ void main() {
     });
     expect(issues, hasLength(1));
     final issue = issues.single;
-    expect(issue['path'], '/repos/keusidan/arce.ai-gui/issues');
+    expect(issue['path'], '/repos/keusidan/AInum/issues');
     expect(issue['auth'], 'Bearer github_pat_reporting');
     expect(issue['title'], allOf(startsWith('[auto/chat]'), contains('HTTP 400')));
     final text = '${issue['title']}\n${issue['body']}';
@@ -920,23 +939,25 @@ void main() {
 
     app.openSettings(SettingsSection.search);
     await tester.pumpAndSettle();
-    expect(find.text('SearXNG のアドレス'), findsOneWidget);
+    expect(find.text('SearXNG アドレス'), findsOneWidget);
     expect(find.text('検索結果の件数'), findsOneWidget);
     expect(find.text('検索 API'), findsOneWidget);
     expect(find.text('検索 API を追加'), findsOneWidget);
     expect(find.text('思考の表示'), findsNothing);
   });
 
-  testWidgets('settings page: the sidebar lists the search settings', (tester) async {
+  testWidgets('settings page: the sidebar lists the six pages, and none of the twelve groups they replace', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    expect(find.text('検索設定'), findsWidgets);
-    expect(find.text('モデル全般設定'), findsWidgets);
-    expect(find.text('回答の設定'), findsNothing);
-    expect(find.text('開発者設定'), findsNothing);
+    for (final page in settingsPages) {
+      expect(find.text(page.title), findsWidgets);
+    }
+    for (final retired in ['検索設定', 'モデル全般設定', 'オンラインモデルの設定', 'ローカルモデルの設定', '上限とタイムアウト', 'エラーの報告', '回答の設定', '開発者設定']) {
+      expect(find.text(retired), findsNothing, reason: retired);
+    }
   });
 
   testWidgets('a bottom sheet keeps its buttons above the navigation bar and the keyboard', (tester) async {
@@ -964,9 +985,12 @@ void main() {
 
     app.openSettings(SettingsSection.local);
     await tester.pumpAndSettle();
+    expect(find.text('top_k'), findsNothing, reason: 'the rarely changed rows are behind the 詳細');
+    await tester.tap(find.byKey(const ValueKey('disclosure-models.local')));
+    await tester.pumpAndSettle();
     expect(find.text('top_k'), findsOneWidget);
     expect(find.text('min_p'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, '0.6 / 0.7（思考の有無で変わります）'), '0.3');
+    await tester.enterText(find.byKey(const ValueKey('field-localTemperature')), '0.3');
     await tester.pump();
     expect(app.settings.value.localTemperature, 0.3);
     expect(app.settings.value.onlineTemperature, -1, reason: 'the online setting is untouched');

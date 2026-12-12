@@ -17,16 +17,26 @@ void main() {
     app.openSettings(SettingsSection.shell);
     await tester.pumpAndSettle();
 
-    expect(find.text('サンドボックス化する'), findsOneWidget);
-    expect(find.text('Linux 環境（Ubuntu 24.04）'), findsNothing, reason: 'the Android environment is not offered on a PC');
-    expect(find.text('コンテナ'), findsOneWidget, reason: 'sandboxed: the container');
-    expect(find.text('実行前の確認'), findsNothing);
+    final commands = find.byKey(const ValueKey('disclosure-chat.commands'));
+    Future<void> openMore() async {
+      await tester.ensureVisible(commands);
+      await tester.tap(commands);
+      await tester.pumpAndSettle();
+    }
 
+    expect(find.text('サンドボックス'), findsOneWidget);
+    expect(find.text('コンテナの中で動かす'), findsOneWidget, reason: 'sandboxed: said in one line');
+    expect(find.text('Linux 環境（Ubuntu 24.04）'), findsNothing, reason: 'the Android environment is not offered on a PC');
+    expect(find.text('実行前の確認'), findsNothing);
+    await openMore();
+    expect(find.text('コンテナ'), findsOneWidget, reason: 'sandboxed: the container');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('desktop-sandbox')));
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('desktop-sandbox')), matching: find.byType(ArceSwitch)));
     await tester.pumpAndSettle();
     expect(app.settings.value.desktopSandbox, isFalse);
     expect(find.text('実行前の確認'), findsOneWidget);
-    expect(find.textContaining('自動（既定）'), findsOneWidget);
+    expect(find.text('危険な操作だけ止める'), findsOneWidget, reason: 'the first mode, auto, is said in one line');
     expect(find.text('危険な操作の一覧'), findsOneWidget);
     expect(find.text('コンテナ'), findsNothing);
     expect(app.settings.value.desktopHostApproval, HostApproval.auto);

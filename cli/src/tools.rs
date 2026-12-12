@@ -51,7 +51,7 @@ pub struct Env<'a> {
     pub client: &'a reqwest::Client,
     pub cancel: &'a CancellationToken,
     /// shows a line of a running command's output; None: nothing is shown while it runs
-    pub output: Option<&'a dyn Fn(&str)>,
+    pub output: Option<&'a (dyn Fn(&str) + Sync)>,
 }
 
 /// What a call would do.

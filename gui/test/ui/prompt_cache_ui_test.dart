@@ -6,10 +6,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'app_test.dart' show makeApp, setSize;
 
+/// Opens the editor of the provider [id]: its screen on the Models page (if not there), the 詳細 of its card, then 接続を編集.
+Future<void> editProvider(WidgetTester tester, String id) async {
+  final tile = find.byKey(ValueKey('provider-tile-$id'));
+  final more = find.byKey(ValueKey('disclosure-models.provider.$id'));
+  if (more.evaluate().isEmpty && tile.evaluate().isNotEmpty) {
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+  }
+  if (find.text('接続を編集').evaluate().isEmpty) {
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(find.text('接続を編集'));
+  await tester.tap(find.text('接続を編集'));
+  await tester.pumpAndSettle();
+}
+
 /// Presses 保存 and lets the saving (which waits for the secure storage) end before the sheet is looked at again.
 Future<void> save(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('保存'));
-  await tester.tap(find.text('保存'));
+  // (the page behind the sheet has a 保存 of its own, for the key)
+  final button = find.descendant(of: find.byType(BottomSheet), matching: find.text('保存'));
+  await tester.ensureVisible(button);
+  await tester.tap(button);
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
   await tester.pumpAndSettle();
 }
@@ -46,7 +66,7 @@ void main() {
     expect((saved.promptCache, saved.promptCacheField), (true, 'prompt_cache_key'));
 
     // opened again: the switch is on; the name is changed and saved
-    await tester.tap(find.byTooltip('編集'));
+    await editProvider(tester, app.providers.providers.single.id);
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('provider-prompt-cache'))).value, isTrue);
     await tester.enterText(field('キャッシュの項目名'), 'cache_id');
@@ -54,7 +74,7 @@ void main() {
     expect(app.providers.providers.single.promptCacheField, 'cache_id');
 
     // and off again
-    await tester.tap(find.byTooltip('編集'));
+    await editProvider(tester, app.providers.providers.single.id);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('provider-prompt-cache')));
     await tester.pump();

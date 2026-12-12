@@ -194,8 +194,6 @@ Future<String?> showModelPicker(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: context.c.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
     builder: (context) => _ModelPickerSheet(title: title, build: build, selectedKey: selectedKey, note: note),
   );
 }

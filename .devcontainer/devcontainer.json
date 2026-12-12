@@ -1,5 +1,5 @@
 {
-  "name": "arce.ai-base",
+  "name": "AInum (Rust, Dart, Flutter)",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "features": {
     "ghcr.io/devcontainers/features/rust:1": {
@@ -15,11 +15,11 @@
     }
   },
   "containerEnv": {
-    "FLUTTER_VERSION": "3.41.6",
+    "FLUTTER_VERSION": "3.47.6",
     "FLUTTER_HOME": "/opt/flutter",
     "PATH": "/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${containerEnv:PATH}"
   },
-  "postCreateCommand": "sudo git clone --depth 1 --branch 3.41.6 https://github.com/flutter/flutter.git /opt/flutter && sudo chown -R $(id -u):$(id -g) /opt/flutter && flutter --version && rustc --version && node --version && java -version",
+  "postCreateCommand": "sudo git clone --depth 1 --branch 3.47.6 https://github.com/flutter/flutter.git /opt/flutter && sudo chown -R $(id -u):$(id -g) /opt/flutter && flutter --version && rustc --version && node --version && java -version",
   "customizations": {
     "vscode": {
       "extensions": [

@@ -1,0 +1,555 @@
+//! The settings screen: the six categories, then the rows of one category, edited in place. Where a
+//! change is written (the user's file or the project's) is chosen with Tab, and the trust rules of
+//! the project apply: an untrusted project's file gets nothing that sets a destination or a command.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use serde_json::Value;
+
+use super::bridge::{Scope, check_scope};
+use super::editor::Editor;
+use super::effect::Effect;
+use super::overlays::{Ctx, Out, Overlay, PaletteAction};
+use super::picker::{FilterMode, Item, ListPicker, PickerKey};
+use super::settings_rows::{CATEGORIES, InfoKind, Kind, ROWS, Row, next_choice, parse, rows_of, show};
+use super::style::Styles;
+use crate::settings::{self, Settings};
+use crate::theme::Token;
+
+struct Edit {
+    row: usize,
+    ed: Editor,
+    error: Option<String>,
+}
+
+enum State {
+    Categories(ListPicker<usize>),
+    Rows { cat: usize, picker: ListPicker<usize>, edit: Option<Edit> },
+}
+
+pub struct SettingsOverlay {
+    state: State,
+    pub scope: Scope,
+}
+
+fn category_picker() -> ListPicker<usize> {
+    let items: Vec<Item<usize>> = CATEGORIES.iter().enumerate().map(|(i, (name, sub))| Item::new(i, *name).detail(*sub)).collect();
+    ListPicker::new("設定", FilterMode::OnSlash, items).hint("Enter 開く · / で絞り込み · Esc 閉じる")
+}
+
+/// The current value of a row.
+pub fn value_of(snap: &super::bridge::Snapshot, r: &Row) -> Option<Value> {
+    if settings::is_cli_only(r.key) {
+        return snap.extras.get(r.key).map(Value::Bool);
+    }
+    if settings::is_share_key(r.key) {
+        return snap.share_settings.get(r.key);
+    }
+    settings::get_value(&snap.settings, r.key)
+}
+
+fn default_of(r: &Row) -> Option<Value> {
+    if let Some((_, _, d)) = settings::CLI_ONLY_KEYS.iter().find(|(k, _, _)| *k == r.key) {
+        return Some(Value::Bool(*d));
+    }
+    if settings::is_share_key(r.key) {
+        return settings::ShareSettings::default().get(r.key);
+    }
+    settings::get_value(&Settings::default(), r.key)
+}
+
+fn info_text(kind: InfoKind, ctx: &Ctx) -> String {
+    let s = ctx.snap;
+    match kind {
+        InfoKind::Version => format!("AInum cli {}", env!("CARGO_PKG_VERSION")),
+        InfoKind::UserFile => s.user_file.display().to_string(),
+        InfoKind::ProjectFile => s.project_file.display().to_string(),
+        InfoKind::Trust => if s.trusted { "信頼済み" } else { "未信頼（arce trust で信頼）" }.to_string(),
+        InfoKind::DataDir => s.data_dir.join("sessions").display().to_string(),
+        InfoKind::SecretsFile => s.data_dir.join("secrets.json").display().to_string(),
+        InfoKind::ShareConnection => if ctx.share.connected {
+            "つながっています"
+        } else if ctx.share.serving {
+            "つなぎ直しています"
+        } else {
+            "まだです"
+        }
+        .to_string(),
+        InfoKind::SharePending => format!("{} 件", ctx.share.pending.len()),
+        InfoKind::ShareGrants => format!("{} 件", ctx.share.grants.len()),
+    }
+}
+
+fn row_items(cat: usize, scope: Scope, ctx: &Ctx) -> Vec<Item<usize>> {
+    rows_of(cat)
+        .into_iter()
+        .map(|i| {
+            let r = &ROWS[i];
+            let mut it = Item::new(i, r.label);
+            match r.kind {
+                Kind::Info(k) => it = it.detail(info_text(k, ctx)),
+                Kind::OpenModel => it = it.detail(format!("{}  →", ctx.snap.model)),
+                Kind::OpenProviders | Kind::OpenPermissions => it = it.detail("→"),
+                _ => {
+                    let v = value_of(ctx.snap, r).unwrap_or(Value::Null);
+                    it = it.detail(show(&v));
+                    if default_of(r).is_some_and(|d| d != v) {
+                        it = it.badge("●", Token::Accent);
+                    }
+                    if r.restart {
+                        it = it.badge("*", Token::Amber);
+                    }
+                    if check_scope(r.key, scope, ctx.snap.trusted).is_err() {
+                        it = it.dim(true).badge("要信頼", Token::Amber);
+                    }
+                }
+            }
+            it.search(r.key)
+        })
+        .collect()
+}
+
+fn rows_hint(scope: Scope) -> String {
+    format!("Enter 変える · Tab 保存先 [{}] · / 絞り込み · ● 既定と違う · * 次の起動から · Esc 戻る", scope.label())
+}
+
+impl SettingsOverlay {
+    pub fn new() -> SettingsOverlay {
+        SettingsOverlay { state: State::Categories(category_picker()), scope: Scope::User }
+    }
+
+    /// Opens straight onto category [cat].
+    pub fn at(cat: usize, ctx: &Ctx) -> SettingsOverlay {
+        let mut s = SettingsOverlay::new();
+        s.open_category(cat, ctx);
+        s
+    }
+
+    fn open_category(&mut self, cat: usize, ctx: &Ctx) {
+        let mut picker =
+            ListPicker::new(self.rows_title(cat), FilterMode::OnSlash, row_items(cat, self.scope, ctx)).hint(rows_hint(self.scope));
+        picker.empty = "（なし）".into();
+        self.state = State::Rows { cat, picker, edit: None };
+    }
+
+    fn rows_title(&self, cat: usize) -> String {
+        format!("設定 · {} · 保存先: {}", CATEGORIES[cat].0, self.scope.label())
+    }
+
+    pub fn paste(&mut self, s: &str) {
+        match &mut self.state {
+            State::Rows { edit: Some(e), .. } => e.ed.insert_str(&s.replace('\n', " ")),
+            State::Rows { picker, .. } => picker.paste(s),
+            State::Categories(p) => p.paste(s),
+        }
+    }
+
+    pub fn refresh(&mut self, ctx: &Ctx) {
+        let scope = self.scope;
+        let title = match &self.state {
+            State::Rows { cat, .. } => Some(self.rows_title(*cat)),
+            _ => None,
+        };
+        if let State::Rows { cat, picker, .. } = &mut self.state {
+            let at = picker.selected_index();
+            picker.set_items(row_items(*cat, scope, ctx));
+            picker.select_index(at);
+            if let Some(t) = title {
+                picker.title = t;
+            }
+        }
+    }
+
+    pub fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Out {
+        let scope = self.scope;
+        match &mut self.state {
+            State::Categories(p) => match p.handle_key(key) {
+                PickerKey::Close => Out::close(),
+                PickerKey::Select => {
+                    if let Some(cat) = p.selected().map(|i| i.value) {
+                        self.open_category(cat, ctx);
+                    }
+                    Out::stay()
+                }
+                _ => Out::stay(),
+            },
+            State::Rows { picker, edit, .. } => {
+                if let Some(e) = edit.as_mut() {
+                    let (out, done) = Self::edit_key(e, key, scope, ctx);
+                    if done {
+                        *edit = None;
+                    }
+                    return out;
+                }
+                match picker.handle_key(key) {
+                    PickerKey::Close => {
+                        self.state = State::Categories(category_picker());
+                        Out::stay()
+                    }
+                    PickerKey::Select => {
+                        let Some(i) = picker.selected().map(|it| it.value) else { return Out::stay() };
+                        self.activate(i, ctx)
+                    }
+                    PickerKey::Other(k) => match k.code {
+                        KeyCode::Tab | KeyCode::BackTab => {
+                            self.scope = if self.scope == Scope::User { Scope::Project } else { Scope::User };
+                            self.refresh(ctx);
+                            Out::message(format!("保存先: {}", self.scope.label()))
+                        }
+                        KeyCode::Char(' ') => {
+                            let Some(i) = (match &self.state {
+                                State::Rows { picker, .. } => picker.selected().map(|it| it.value),
+                                _ => None,
+                            }) else {
+                                return Out::stay();
+                            };
+                            self.activate(i, ctx)
+                        }
+                        _ => Out::stay(),
+                    },
+                    _ => Out::stay(),
+                }
+            }
+        }
+    }
+
+    /// Enter on a row: toggle, cycle, start an edit, or open another screen.
+    fn activate(&mut self, i: usize, ctx: &Ctx) -> Out {
+        let r = &ROWS[i];
+        let scope = self.scope;
+        let set = |value: Value| -> Out {
+            if let Err(e) = check_scope(r.key, scope, ctx.snap.trusted) {
+                return Out::message(e.to_string());
+            }
+            Out::effect(Effect::SetSetting { key: r.key.to_string(), value, scope })
+        };
+        let current = value_of(ctx.snap, r);
+        match r.kind {
+            Kind::Info(_) => Out::stay(),
+            Kind::OpenModel => Out::open(Overlay::Model(super::overlays::ModelOverlay::new(ctx))),
+            Kind::OpenProviders => Out::open(Overlay::Provider(super::provider_ui::ProviderOverlay::new(ctx))),
+            Kind::OpenPermissions => Out::open(super::overlays::permissions(ctx.snap)),
+            Kind::Bool => {
+                if r.key == "ui.mouse" {
+                    // takes effect at once
+                    let on = !current.and_then(|v| v.as_bool()).unwrap_or(false);
+                    let mut out = set(Value::Bool(on));
+                    if !out.effects.is_empty() {
+                        out.effects.push(Effect::SetMouse(on));
+                    }
+                    return out;
+                }
+                set(Value::Bool(!current.and_then(|v| v.as_bool()).unwrap_or(false)))
+            }
+            Kind::Choice(opts) => {
+                if ctx.busy && r.key == "mode" {
+                    return Out::message("返信中はモードを替えられません");
+                }
+                let now = current.as_ref().and_then(Value::as_str).unwrap_or("");
+                set(Value::String(next_choice(opts, now).to_string()))
+            }
+            Kind::Whole(..) | Kind::Decimal(..) | Kind::OptWhole | Kind::OptDecimal(..) | Kind::Text => {
+                if let Err(e) = check_scope(r.key, scope, ctx.snap.trusted) {
+                    return Out::message(e.to_string());
+                }
+                let start = match &current {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Null) | None => String::new(),
+                    Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+                    Some(v) => v.to_string(),
+                };
+                if let State::Rows { edit, .. } = &mut self.state {
+                    *edit = Some(Edit { row: i, ed: Editor::with_text(&start), error: None });
+                }
+                Out::stay()
+            }
+        }
+    }
+
+    /// A key while a value is being typed: (what it did, the edit is over).
+    fn edit_key(e: &mut Edit, key: KeyEvent, scope: Scope, ctx: &Ctx) -> (Out, bool) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let r = &ROWS[e.row];
+        match key.code {
+            KeyCode::Esc => (Out::stay(), true),
+            KeyCode::Enter => match parse(r.kind, e.ed.text()) {
+                Ok(v) => {
+                    if let Err(err) = check_scope(r.key, scope, ctx.snap.trusted) {
+                        return (Out::message(err.to_string()), true);
+                    }
+                    (Out::effect(Effect::SetSetting { key: r.key.to_string(), value: v, scope }), true)
+                }
+                Err(msg) => {
+                    e.error = Some(msg);
+                    (Out::stay(), false)
+                }
+            },
+            KeyCode::Backspace => {
+                e.ed.backspace();
+                e.error = None;
+                (Out::stay(), false)
+            }
+            KeyCode::Left => {
+                e.ed.left();
+                (Out::stay(), false)
+            }
+            KeyCode::Right => {
+                e.ed.right();
+                (Out::stay(), false)
+            }
+            KeyCode::Char('u') if ctrl => {
+                e.ed.clear();
+                (Out::stay(), false)
+            }
+            KeyCode::Char(c) if !ctrl => {
+                e.ed.insert_char(c);
+                e.error = None;
+                (Out::stay(), false)
+            }
+            _ => (Out::stay(), false),
+        }
+    }
+
+    pub fn draw(&mut self, f: &mut Frame, area: Rect, styles: &Styles) {
+        match &mut self.state {
+            State::Categories(p) => p.draw(f, area, styles),
+            State::Rows { picker, edit, .. } => {
+                // an edit in progress replaces the hint with the text being typed
+                if let Some(e) = edit {
+                    let r = &ROWS[e.row];
+                    let msg = e.error.as_ref().map(|m| format!("  （{m}）")).unwrap_or_default();
+                    picker.hint = format!("{} › {}▏{msg}  Enter 決定 · Esc 取り消し", r.label, e.ed.text());
+                } else {
+                    picker.hint = rows_hint(self.scope);
+                }
+                picker.draw(f, area, styles)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_editing(&self) -> bool {
+        matches!(&self.state, State::Rows { edit: Some(_), .. })
+    }
+
+    #[cfg(test)]
+    pub fn category(&self) -> Option<usize> {
+        match &self.state {
+            State::Rows { cat, .. } => Some(*cat),
+            _ => None,
+        }
+    }
+}
+
+impl Default for SettingsOverlay {
+    fn default() -> Self {
+        SettingsOverlay::new()
+    }
+}
+
+impl SettingsOverlay {
+    /// Palette entries open a category directly.
+    pub fn from_action(a: &PaletteAction, ctx: &Ctx) -> Option<SettingsOverlay> {
+        match a {
+            PaletteAction::Settings(c) => Some(SettingsOverlay::at(*c, ctx)),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::bridge::Snapshot;
+    use crate::tui::overlays::RemoteModels;
+    use crate::tui::share::{NotConnected, ShareBackend};
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    fn key(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    fn run<R>(snap: &Snapshot, busy: bool, f: impl FnOnce(&Ctx) -> R) -> R {
+        let probes = HashMap::new();
+        let remote = RemoteModels::new();
+        let share = NotConnected.state();
+        f(&Ctx { snap, busy, probes: &probes, remote: &remote, sessions: None, share: &share })
+    }
+
+    fn pick(o: &mut SettingsOverlay, _ctx: &Ctx, label: &str) {
+        if let State::Rows { picker, .. } = &mut o.state {
+            picker.select_label(label);
+        }
+    }
+
+    #[test]
+    fn six_categories_then_the_rows_of_one() {
+        let snap = Snapshot::default();
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::new();
+            let State::Categories(p) = &o.state else { panic!() };
+            let names: Vec<&str> = p.items().iter().map(|i| i.label.as_str()).collect();
+            assert_eq!(names, vec!["Models", "Chat & Coding", "Appearance", "Data & Privacy", "Sharing", "Advanced & About"]);
+            o.handle_key(key(KeyCode::Down), ctx);
+            o.handle_key(key(KeyCode::Down), ctx);
+            o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(o.category(), Some(2));
+            // Esc goes back to the categories, then closes
+            o.handle_key(key(KeyCode::Esc), ctx);
+            assert_eq!(o.category(), None);
+            assert!(o.handle_key(key(KeyCode::Esc), ctx).close);
+        });
+    }
+
+    #[test]
+    fn a_bool_toggles_a_choice_cycles_and_a_number_is_edited_in_place() {
+        let snap = Snapshot::default();
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(2, ctx); // Appearance
+            pick(&mut o, ctx, "Markdown で表示");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "ui.markdown".into(), value: json!(false), scope: Scope::User }]);
+            pick(&mut o, ctx, "思考の表示");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(
+                out.effects,
+                vec![Effect::SetSetting { key: "ui.show_thinking".into(), value: json!("summary"), scope: Scope::User }]
+            );
+            pick(&mut o, ctx, "コードを畳む行数（0: 畳まない）");
+            assert!(o.handle_key(key(KeyCode::Enter), ctx).effects.is_empty());
+            assert!(o.is_editing());
+            for c in "abc".chars() {
+                o.handle_key(key(KeyCode::Char(c)), ctx);
+            }
+            let bad = o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(bad.effects.is_empty());
+            assert!(o.is_editing(), "a bad value keeps the edit open");
+            for _ in 0..3 {
+                o.handle_key(key(KeyCode::Backspace), ctx);
+            }
+            for c in "40".chars() {
+                o.handle_key(key(KeyCode::Char(c)), ctx);
+            }
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "ui.code_fold_lines".into(), value: json!(40), scope: Scope::User }]);
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(90, 28)).unwrap();
+            let st = Styles::new(crate::theme::Theme::plain());
+            t.draw(|f| o.draw(f, f.area(), &st)).unwrap();
+            assert!(!o.is_editing());
+        });
+    }
+
+    #[test]
+    fn the_terminal_only_settings_are_rows_with_their_own_values() {
+        let mut snap = Snapshot::default();
+        snap.extras.tui = false;
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(2, ctx);
+            pick(&mut o, ctx, "全画面表示");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "ui.tui".into(), value: json!(true), scope: Scope::User }]);
+            pick(&mut o, ctx, "マウス（ホイールでスクロール）");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects.len(), 2);
+            assert_eq!(out.effects[1], Effect::SetMouse(true));
+        });
+    }
+
+    #[test]
+    fn tab_switches_the_scope_and_an_untrusted_project_gets_no_destinations() {
+        let snap = Snapshot { trusted: false, ..Snapshot::default() };
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(1, ctx); // Chat & Coding
+            // user scope: the HTTP rule can be changed
+            pick(&mut o, ctx, "HTTP の確認");
+            assert_eq!(o.handle_key(key(KeyCode::Enter), ctx).effects.len(), 1);
+            let out = o.handle_key(key(KeyCode::Tab), ctx);
+            assert_eq!(o.scope, Scope::Project);
+            assert!(out.message.unwrap().contains("プロジェクト"));
+            // project scope, untrusted: refused, with the reason
+            pick(&mut o, ctx, "HTTP の確認");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(out.effects.is_empty());
+            assert!(out.message.unwrap().contains("信頼"));
+            // a plain setting is fine in the project file
+            pick(&mut o, ctx, "口調");
+            o.handle_key(key(KeyCode::Enter), ctx);
+            for c in "短く".chars() {
+                o.handle_key(key(KeyCode::Char(c)), ctx);
+            }
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "tone".into(), value: json!("短く"), scope: Scope::Project }]);
+        });
+        // trusted: allowed
+        let snap = Snapshot { trusted: true, ..Snapshot::default() };
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(1, ctx);
+            o.handle_key(key(KeyCode::Tab), ctx);
+            pick(&mut o, ctx, "HTTP の確認");
+            assert_eq!(o.handle_key(key(KeyCode::Enter), ctx).effects.len(), 1);
+        });
+    }
+
+    #[test]
+    fn changed_settings_are_marked_and_restart_ones_too() {
+        let mut snap = Snapshot::default();
+        snap.settings.ui.markdown = false;
+        run(&snap, false, |ctx| {
+            let o = SettingsOverlay::at(2, ctx);
+            let State::Rows { picker, .. } = &o.state else { panic!() };
+            let md = picker.items().iter().find(|i| i.label == "Markdown で表示").unwrap();
+            assert!(md.badges.iter().any(|(b, _)| b == "●"));
+            assert_eq!(md.detail, "オフ");
+            let theme = picker.items().iter().find(|i| i.label.starts_with("色")).unwrap();
+            assert!(theme.badges.iter().any(|(b, _)| b == "*"));
+            assert!(!theme.badges.iter().any(|(b, _)| b == "●"));
+        });
+    }
+
+    #[test]
+    fn rows_that_open_screens_and_information_rows_do_not_write_anything() {
+        let snap = Snapshot::default();
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(0, ctx);
+            pick(&mut o, ctx, "モデル");
+            assert!(matches!(o.handle_key(key(KeyCode::Enter), ctx).open, Some(Overlay::Model(_))));
+            pick(&mut o, ctx, "プロバイダ（接続先・キー）");
+            assert!(matches!(o.handle_key(key(KeyCode::Enter), ctx).open, Some(Overlay::Provider(_))));
+            let mut o = SettingsOverlay::at(5, ctx);
+            pick(&mut o, ctx, "バージョン");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(out.effects.is_empty() && out.open.is_none());
+            let o = SettingsOverlay::at(4, ctx); // Sharing
+            let State::Rows { picker, .. } = &o.state else { panic!() };
+            assert!(picker.items().iter().any(|i| i.label == "接続" && i.detail == "まだです"));
+        });
+    }
+
+    #[test]
+    fn the_mode_is_not_changed_while_a_reply_runs() {
+        let snap = Snapshot::default();
+        run(&snap, true, |ctx| {
+            let mut o = SettingsOverlay::at(1, ctx);
+            pick(&mut o, ctx, "承認のモード");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(out.effects.is_empty() && out.message.is_some());
+        });
+    }
+
+    #[test]
+    fn slash_filters_rows_by_label_and_key() {
+        let snap = Snapshot::default();
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(1, ctx);
+            o.handle_key(key(KeyCode::Char('/')), ctx);
+            for c in "timeout".chars() {
+                o.handle_key(key(KeyCode::Char(c)), ctx);
+            }
+            let State::Rows { picker, .. } = &o.state else { panic!() };
+            assert_eq!(picker.len(), 1, "matched by the key text");
+            assert!(picker.selected().unwrap().label.contains("コマンドの待ち時間"));
+        });
+    }
+}

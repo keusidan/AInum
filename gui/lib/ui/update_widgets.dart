@@ -90,7 +90,7 @@ class _Available extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 130),
           margin: const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
           child: SingleChildScrollView(child: Text(release.notes.trim(), style: ts(context, 10, color: c.muted, height: 1.6))),
         ),
       const SizedBox(height: 10),

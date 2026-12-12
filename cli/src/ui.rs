@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::llm::Usage;
 use crate::markdown::Renderer;
+use crate::permissions::ToolKind;
 use crate::settings::ShowThinking;
 use crate::theme::{self, Style, Token, display_width, paint};
 
@@ -40,6 +41,12 @@ pub struct ApprovalRequest {
     pub reason: String,
     /// whether "do not ask again" is offered (never for commands)
     pub can_remember: bool,
+    /// what the call does (for a screen that shows how risky it is)
+    pub kind: ToolKind,
+    /// the call reaches outside the work folders
+    pub outside: bool,
+    /// the call carries a secret
+    pub secret: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -74,7 +81,7 @@ pub fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -135,6 +142,8 @@ pub trait Ui: Send + Sync {
     /// a line of a tool's output while it runs (commands only); shown live
     fn tool_output(&self, _name: &str, _line: &str) {}
     fn tool_end(&self, name: &str, ok: bool, summary: &str);
+    /// the change a file tool is about to make, as a unified diff (lines start with `+ `, `- `, `  `)
+    fn tool_diff(&self, _name: &str, _diff: &str) {}
     fn notice(&self, level: Level, msg: &str);
     /// a passing line ("waiting for the model 12秒"); None clears it
     fn status(&self, msg: Option<&str>);

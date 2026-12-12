@@ -27,28 +27,25 @@ class SearchApiSection extends StatelessWidget {
             children: [
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text('検索 API', style: ts(context, 12, weight: FontWeight.w700)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('検索 API', style: ts(context, 12, weight: FontWeight.w700)),
+                  const InfoButton(
+                    'JSON を返すサービスに対応します（GET と POST）。{query} が検索語、{count} が件数、{key} が API キーに入れ替わります'
+                    '（URL・ヘッダー・本文のどこでも。キーは端末の安全な領域に保存）。'
+                    'Brave・Tavily・Exa・Serper などはひな形があります。SearXNG のあとに、この順で試します。',
+                    label: '検索 API の説明',
+                  ),
+                ]),
               ),
-              const SizedBox(height: 6),
               if (apis.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'まだありません。「追加」から、好きな検索サービスを登録できます（Brave・Tavily・Exa・Serper などはひな形があります）。',
-                    style: ts(context, 9.5, color: context.c.muted, height: 1.5),
-                  ),
+                  child: Text('まだありません', style: ts(context, 11, color: context.c.muted)),
                 ),
               for (var i = 0; i < apis.length; i++) _ApiRow(app: app, api: apis[i], last: i == apis.length - 1),
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Row(children: [SoftButton(label: '検索 API を追加', svg: ArceSvg.plus, onTap: () => _edit(context, app, null))]),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'JSON を返すサービスに対応します（GET と POST）。{query} が検索語、{count} が件数、{key} が API キーに入れ替わります（URL・ヘッダー・本文のどこでも。キーは端末の安全な領域に保存）。',
-                  style: ts(context, 9, color: context.c.muted, height: 1.5),
-                ),
               ),
             ],
           ),
@@ -61,8 +58,6 @@ class SearchApiSection extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (context) => _ApiEditor(app: app, existing: existing),
     );
   }

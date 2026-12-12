@@ -183,7 +183,7 @@ class _ChatPageState extends State<ChatPage> {
   /// send buttons go on a line of their own, at the right: neither pushes the other out of the screen.
   Widget _toolsAndSend({required List<Widget> tools, required List<Widget> send}) {
     final large = MediaQuery.textScalerOf(context).scale(10) / 10 > 1.25;
-    final toolsWrap = Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: tools);
+    final toolsWrap = Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 4, children: tools);
     final sendRow = Row(mainAxisSize: MainAxisSize.min, children: send);
     if (large) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -192,7 +192,7 @@ class _ChatPageState extends State<ChatPage> {
         Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: sendRow)),
       ]);
     }
-    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(child: toolsWrap), const SizedBox(width: 8), sendRow]);
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: toolsWrap), const SizedBox(width: 8), sendRow]);
   }
 
   @override
@@ -238,9 +238,9 @@ class _ChatPageState extends State<ChatPage> {
           padding: const EdgeInsets.fromLTRB(9, 9, 9, 8),
           decoration: BoxDecoration(
             color: c.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(context.isDark ? ArceColors.composerRadius : 16),
             border: Border.all(color: c.line),
-            boxShadow: const [BoxShadow(color: Color(0x0B1E2537), blurRadius: 14, offset: Offset(0, 4))],
+            boxShadow: context.isDark ? null : const [BoxShadow(color: Color(0x0B1E2537), blurRadius: 14, offset: Offset(0, 4))],
           ),
           child: Column(children: [
             if (_attachments.isNotEmpty)
@@ -304,7 +304,13 @@ class _ChatPageState extends State<ChatPage> {
                   contentPadding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
                   hintText: 'メッセージを入力してください…',
                   hintStyle: ts(context, 13, color: c.faint),
+                  // the theme gives every field a 2 dp outline; the composer is one pill, so none of them draws here
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  focusedErrorBorder: InputBorder.none,
                 ),
               ),
             ),
@@ -343,7 +349,7 @@ class _ChatPageState extends State<ChatPage> {
                   } else if (!app.settings.value.coding.isReady) {
                     // on, but it cannot work until both models are chosen: take the user there
                     app.showToast('plan と coding のモデルを選んでください');
-                    app.openSettings(SettingsSection.coding);
+                    app.openSettings(SettingsSection.providers);
                   } else {
                     app.showToast('分担モードをオン');
                   }
@@ -364,8 +370,8 @@ class _ChatPageState extends State<ChatPage> {
           ]),
         ),
         PromptTokenLine(app: app, draft: _draft),
-        SizedBox(
-          height: 20,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 20),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             ArceIcon(ArceSvg.info, size: 11, color: app.engine.isLoaded ? c.green : c.amber),
             const SizedBox(width: 5),
@@ -373,7 +379,7 @@ class _ChatPageState extends State<ChatPage> {
               child: Text(
                 app.engineLabel,
                 overflow: TextOverflow.ellipsis,
-                style: ts(context, 9, color: c.muted),
+                style: ts(context, 10, color: c.muted),
               ),
             ),
           ]),
@@ -513,6 +519,28 @@ Widget _resumeActions(AppController app) => Row(
   ],
 );
 
+/// A four-pointed star.
+class _SparklePainter extends CustomPainter {
+  const _SparklePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final path = Path()
+      ..moveTo(w / 2, 0)
+      ..quadraticBezierTo(w / 2, h / 2, w, h / 2)
+      ..quadraticBezierTo(w / 2, h / 2, w / 2, h)
+      ..quadraticBezierTo(w / 2, h / 2, 0, h / 2)
+      ..quadraticBezierTo(w / 2, h / 2, w / 2, 0)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SparklePainter old) => old.color != color;
+}
+
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.app, required this.onPrompt});
   final AppController app;
@@ -542,8 +570,9 @@ class _Welcome extends StatelessWidget {
           ),
           child: Stack(alignment: Alignment.center, children: [
             ArceIcon(ArceSvg.brand, size: 36, color: c.accent),
-            Positioned(right: 4, top: 6, child: Text('✦', style: ts(context, 13, weight: FontWeight.w800, color: c.accent))),
-            Positioned(right: 13, top: 1, child: Text('✦', style: ts(context, 10, weight: FontWeight.w800, color: c.accent))),
+            // drawn, not typed: the bundled font has no star, and a device without a symbol font showed a box
+            Positioned(right: 5, top: 7, child: CustomPaint(size: const Size(11, 11), painter: _SparklePainter(c.accent))),
+            Positioned(right: 15, top: 2, child: CustomPaint(size: const Size(8, 8), painter: _SparklePainter(c.accent))),
           ]),
         ),
         const SizedBox(height: 15),
@@ -613,9 +642,9 @@ class _PromptChip extends StatelessWidget {
     final c = context.c;
     return Material(
       color: c.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: c.line)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -623,7 +652,7 @@ class _PromptChip extends StatelessWidget {
             Container(
               width: 28,
               height: 28,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(9)),
+              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
               alignment: Alignment.center,
               child: ArceIcon(svg, size: 15, color: c.accent),
             ),
@@ -650,13 +679,13 @@ class _ToolButton extends StatelessWidget {
     final color = on ? c.accent : c.muted;
     final button = Material(
       color: on ? c.accentSoft : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(ArceColors.cardRadius),
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         onTap: onTap,
         child: Container(
-          height: 31,
-          constraints: const BoxConstraints(minWidth: 31),
+          height: context.touch(31),
+          constraints: BoxConstraints(minWidth: context.touch(31)),
           padding: const EdgeInsets.symmetric(horizontal: 7),
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             ArceIcon(svg, size: 17, color: color),
@@ -682,18 +711,19 @@ class _SendButton extends StatelessWidget {
     return Opacity(
       opacity: onTap == null ? .42 : 1,
       child: Material(
-        color: stop ? c.red : c.nav,
-        borderRadius: BorderRadius.circular(11),
+        // the black theme's nav is black too: the button is light there, with dark text
+        color: stop ? c.red : (context.isDark ? c.ink : c.nav),
+        borderRadius: BorderRadius.circular(context.isDark ? 18 : 11),
         child: InkWell(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(context.isDark ? 18 : 11),
           onTap: onTap,
           child: Container(
-            height: 36,
+            height: context.touch(36),
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              ArceIcon(svg, size: 17, color: Colors.white),
+              ArceIcon(svg, size: 17, color: stop || !context.isDark ? Colors.white : c.onAccent),
               const SizedBox(width: 6),
-              Text(label, style: ts(context, 11, weight: FontWeight.w700, color: Colors.white)),
+              Text(label, style: ts(context, 11, weight: FontWeight.w700, color: stop || !context.isDark ? Colors.white : c.onAccent)),
             ]),
           ),
         ),

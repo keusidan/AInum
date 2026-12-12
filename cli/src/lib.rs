@@ -18,6 +18,8 @@ pub mod repl;
 pub mod secrets;
 pub mod session;
 pub mod settings;
+pub mod share;
 pub mod theme;
 pub mod tools;
+pub mod tui;
 pub mod ui;

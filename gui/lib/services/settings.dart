@@ -135,6 +135,8 @@ class AppSettings {
     this.kvSnapshotEnabled = false,
     this.kvSnapshotMaxMb = 1024,
     this.kvSnapshotMinTokens = 512,
+    this.sharingOwnerEnabled = false,
+    this.sharingRelayUrl = '',
     this.autoFetchModelInfo = true,
     this.fetchModelInfoFromHub = true,
     this.shellEnabled = true,
@@ -150,6 +152,8 @@ class AppSettings {
     this.compactSummaryChars = 3000,
     this.compactToolResultChars = 1500,
     this.approvedTools = const [],
+    this.disabledProviders = const [],
+    this.hiddenModels = const [],
     this.shellSecrets = const [],
     this.mcpOnDemand = true,
     this.mcpOnDemandTokens = 2000,
@@ -179,7 +183,7 @@ class AppSettings {
     this.desktopDangerPatterns = DangerousCommands.defaults,
   });
 
-  static const defaultRepo = 'keusidan/arce.ai-gui';
+  static const defaultRepo = 'keusidan/AInum';
 
   /// Where the app lived until 1.3.0. A save that still names it (the default then, written into every save) is
   /// read as [defaultRepo], so the installed app finds its updates in the new place; any other repository a user
@@ -449,6 +453,16 @@ class AppSettings {
   /// A prompt shorter than this is not saved.
   final int kvSnapshotMinTokens;
 
+  // ---- sharing a provider with other people (the 共有 page; `services/sharing_service.dart`) ----
+
+  /// The owner side is on: while the app runs, this device answers the requests of people who were given access
+  /// (with the owner's own key, which never leaves the device). Off by default; the person turns it on.
+  final bool sharingOwnerEnabled;
+
+  /// The relay this device registered the owner with (the guests are told the same address in the invitation). Empty
+  /// until the person registers; the last address is offered again the next time.
+  final String sharingRelayUrl;
+
   // ---- finding out what an online model can do ----
 
   /// Ask the provider (and the Hub) for a model's limits when it is first used.
@@ -493,6 +507,14 @@ class AppSettings {
   /// MCP tools (`mcp_server__tool`) the user chose not to be asked about again (the approval card's
   /// 「この道具は次から確認しない」). Not reachable from the chat: a message must not switch off a question.
   final List<String> approvedTools;
+
+  /// Providers (their ids) the user switched off in 「モデル設定」: they stay saved, and are left out of every
+  /// model list. Only on this device; not reachable from the chat (providers are not).
+  final List<String> disabledProviders;
+
+  /// Models (`providerId|modelId`) the user switched off in 「モデル設定」: they stay in the provider's list but are
+  /// left out of the model pickers. The model in use is never hidden. Not reachable from the chat.
+  final List<String> hiddenModels;
 
   /// The secrets a command may be given (by name, with the user's approval of each command). Only the
   /// names and where the values come from are here; the values are in the secure storage.
@@ -711,6 +733,8 @@ class AppSettings {
     bool? kvSnapshotEnabled,
     int? kvSnapshotMaxMb,
     int? kvSnapshotMinTokens,
+    bool? sharingOwnerEnabled,
+    String? sharingRelayUrl,
     bool? autoFetchModelInfo,
     bool? fetchModelInfoFromHub,
     bool? shellEnabled,
@@ -726,6 +750,8 @@ class AppSettings {
     int? compactSummaryChars,
     int? compactToolResultChars,
     List<String>? approvedTools,
+    List<String>? disabledProviders,
+    List<String>? hiddenModels,
     List<ShellSecret>? shellSecrets,
     bool? mcpOnDemand,
     int? mcpOnDemandTokens,
@@ -863,6 +889,8 @@ class AppSettings {
     kvSnapshotEnabled: kvSnapshotEnabled ?? this.kvSnapshotEnabled,
     kvSnapshotMaxMb: kvSnapshotMaxMb ?? this.kvSnapshotMaxMb,
     kvSnapshotMinTokens: kvSnapshotMinTokens ?? this.kvSnapshotMinTokens,
+    sharingOwnerEnabled: sharingOwnerEnabled ?? this.sharingOwnerEnabled,
+    sharingRelayUrl: sharingRelayUrl ?? this.sharingRelayUrl,
     autoFetchModelInfo: autoFetchModelInfo ?? this.autoFetchModelInfo,
     fetchModelInfoFromHub: fetchModelInfoFromHub ?? this.fetchModelInfoFromHub,
     shellEnabled: shellEnabled ?? this.shellEnabled,
@@ -878,6 +906,8 @@ class AppSettings {
     compactSummaryChars: compactSummaryChars ?? this.compactSummaryChars,
     compactToolResultChars: compactToolResultChars ?? this.compactToolResultChars,
     approvedTools: approvedTools ?? this.approvedTools,
+    disabledProviders: disabledProviders ?? this.disabledProviders,
+    hiddenModels: hiddenModels ?? this.hiddenModels,
     shellSecrets: shellSecrets ?? this.shellSecrets,
     mcpOnDemand: mcpOnDemand ?? this.mcpOnDemand,
     mcpOnDemandTokens: mcpOnDemandTokens ?? this.mcpOnDemandTokens,
@@ -1017,6 +1047,8 @@ class AppSettings {
     'kvSnapshotEnabled': kvSnapshotEnabled,
     'kvSnapshotMaxMb': kvSnapshotMaxMb,
     'kvSnapshotMinTokens': kvSnapshotMinTokens,
+    'sharingOwnerEnabled': sharingOwnerEnabled,
+    'sharingRelayUrl': sharingRelayUrl,
     'autoFetchModelInfo': autoFetchModelInfo,
     'fetchModelInfoFromHub': fetchModelInfoFromHub,
     'shellEnabled': shellEnabled,
@@ -1033,6 +1065,8 @@ class AppSettings {
     'compactSummaryChars': compactSummaryChars,
     'compactToolResultChars': compactToolResultChars,
     'approvedTools': approvedTools,
+    'disabledProviders': disabledProviders,
+    'hiddenModels': hiddenModels,
     'shellSecrets': [for (final s in shellSecrets) s.toJson()],
     'mcpOnDemand': mcpOnDemand,
     'mcpOnDemandTokens': mcpOnDemandTokens,
@@ -1205,6 +1239,8 @@ class AppSettings {
       kvSnapshotEnabled: flag('kvSnapshotEnabled', d.kvSnapshotEnabled),
       kvSnapshotMaxMb: whole('kvSnapshotMaxMb', d.kvSnapshotMaxMb),
       kvSnapshotMinTokens: whole('kvSnapshotMinTokens', d.kvSnapshotMinTokens),
+      sharingOwnerEnabled: flag('sharingOwnerEnabled', d.sharingOwnerEnabled),
+      sharingRelayUrl: text('sharingRelayUrl', d.sharingRelayUrl).trim(),
       autoFetchModelInfo: flag('autoFetchModelInfo', d.autoFetchModelInfo),
       fetchModelInfoFromHub: flag('fetchModelInfoFromHub', d.fetchModelInfoFromHub),
       shellEnabled: flag('shellEnabled', d.shellEnabled),
@@ -1253,6 +1289,16 @@ class AppSettings {
         if (json['approvedTools'] is List)
           for (final t in json['approvedTools'] as List)
             if (t is String && ToolApproval.canRemember(t)) t,
+      ],
+      disabledProviders: [
+        if (json['disabledProviders'] is List)
+          for (final t in json['disabledProviders'] as List)
+            if (t is String && t.isNotEmpty) t,
+      ],
+      hiddenModels: [
+        if (json['hiddenModels'] is List)
+          for (final t in json['hiddenModels'] as List)
+            if (t is String && t.contains('|')) t,
       ],
       shellSecrets: [
         if (json['shellSecrets'] is List)

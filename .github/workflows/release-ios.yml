@@ -1,9 +1,16 @@
 # Builds the iOS app and adds it to its own release ios-v<version> (the other platforms have theirs).
 #
-#   - Bump `version:` in pubspec.yaml and push (any branch) -> built if its release has no iOS file yet
-#   - git tag ios-v0.5.0 && git push origin ios-v0.5.0 -> the same, for that tag
+# WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
+# dev, a pull request): the old "any branch" trigger would publish the existing version from a work branch.
+#   - push to `main` that changes gui/pubspec.yaml (raise `version:`)
+#       -> built if its release has no iOS file yet
+#   - push of the tag ios-v0.5.0 (it must point at a commit that main already contains) -> the same, for that tag
 #   - Actions tab -> "Release iOS" -> Run workflow -> the same, for a version you type
-#     ... with "dry run" checked -> builds only; the file stays a workflow artifact
+#       (empty = the version in gui/pubspec.yaml). It publishes only when run on main or on a tag
+#       ... with "dry run" checked -> builds only, on any branch; the file stays a workflow artifact
+# A real run on any other branch is refused at once (.github/actions/prepare) and again before publishing
+# (.github/actions/publish). This workflow is independent of the other platforms and of everything Rust:
+# no `needs:` / `workflow_run` between platforms, no shared concurrency group, no Rust toolchain.
 #
 # It is unsigned: sign it with your own Apple ID (AltStore, Sideloadly) before it installs on a device.
 # macOS runners count 10x against the free minutes of a private repository.
@@ -11,13 +18,13 @@ name: Release iOS
 
 on:
   push:
-    branches: ["**"]
-    paths: [pubspec.yaml]
+    branches: [main]
+    paths: [gui/pubspec.yaml]
     tags: ["ios-v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without 'v' (e.g. 0.5.0). Empty = the version in pubspec.yaml"
+        description: "Version without 'v' (e.g. 0.5.0). Empty = the version in gui/pubspec.yaml"
         required: false
       dry_run:
         description: "Build only: nothing is published"
@@ -25,7 +32,7 @@ on:
         default: false
 
 permissions:
-  contents: write # create the release and its tag
+  contents: read # the jobs ask for more themselves (only the one that publishes writes)
 
 # Releases of one platform queue behind each other; a dry run builds on its own.
 concurrency:
@@ -52,11 +59,17 @@ jobs:
           platform: ios
           suffix: -ios-unsigned.ipa
           version: ${{ inputs.version }}
+          dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
   ios:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
+    permissions:
+      contents: write # create the release and its tag (the publish step)
+    defaults:
+      run:
+        working-directory: gui # the Flutter app
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -66,6 +79,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -83,12 +97,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ios
-          path: dist/
+          path: gui/dist/
           retention-days: 7
       - name: Publish
         if: env.DRY_RUN != 'true'
         uses: ./.github/actions/publish
         with:
           tag: ${{ needs.prepare.outputs.tag }}
+          dir: gui/dist
           title: ARCE.AI v${{ needs.prepare.outputs.version }} (iOS)
           latest: "false" # only the Android release is "latest": the earlier native app reads /releases/latest

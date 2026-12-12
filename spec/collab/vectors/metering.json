@@ -1,0 +1,404 @@
+{
+  "description": "Metering. Times are unix seconds. admit order: concurrency (inflight reservations >= max_concurrency), requests per minute (admitted requests with t > now-60; refused requests are not counted; retry_after = oldest + 60 - now, at least 1), budget (used_in_window + reserved + estimate > budget.tokens). Budget windows: index = floor((now - created_at) / period_secs) (0 for a lifetime budget); a new index resets 'used'. finish releases the reservation and adds the ACTUAL tokens to the window of 'now' (may exceed the estimate). estimate_tokens(bytes) = ceil(bytes / 3). Request cost = estimate_tokens(body_len) + (max_completion_tokens ?? max_tokens ?? assumed_max_tokens) * n, n default 1.",
+  "estimate_tokens": [
+    {
+      "bytes": 0,
+      "tokens": 0
+    },
+    {
+      "bytes": 1,
+      "tokens": 1
+    },
+    {
+      "bytes": 3,
+      "tokens": 1
+    },
+    {
+      "bytes": 4,
+      "tokens": 2
+    },
+    {
+      "bytes": 3000,
+      "tokens": 1000
+    },
+    {
+      "bytes": 3001,
+      "tokens": 1001
+    }
+  ],
+  "request_cost": [
+    {
+      "body_len": 30,
+      "request": {
+        "model": "m",
+        "max_tokens": 100,
+        "n": 2
+      },
+      "assumed_max_tokens": 4096,
+      "cost": 210
+    },
+    {
+      "body_len": 30,
+      "request": {
+        "model": "m"
+      },
+      "assumed_max_tokens": 4096,
+      "cost": 4106
+    },
+    {
+      "body_len": 3,
+      "request": {
+        "model": "m",
+        "max_completion_tokens": 7,
+        "max_tokens": 9
+      },
+      "assumed_max_tokens": 4096,
+      "cost": 8
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "budget_reservation_and_reject",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 1000,
+          "period_secs": null
+        },
+        "requests_per_minute": 100,
+        "max_concurrency": 10,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 0,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 600,
+          "ticket": "t1",
+          "expect": "ok"
+        },
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 401,
+          "expect": "budget_exceeded",
+          "retry_after_secs": null
+        },
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 400,
+          "ticket": "t2",
+          "expect": "ok"
+        },
+        {
+          "op": "finish",
+          "now": 1,
+          "ticket": "t1",
+          "actual": 100
+        },
+        {
+          "op": "finish",
+          "now": 1,
+          "ticket": "t2",
+          "actual": 400
+        },
+        {
+          "op": "view",
+          "now": 2,
+          "expect": {
+            "used_tokens": 500,
+            "remaining_tokens": 500,
+            "window_ends_at": null,
+            "total_tokens": 500,
+            "total_requests": 2,
+            "inflight": 0
+          }
+        },
+        {
+          "op": "admit",
+          "now": 2,
+          "estimate": 501,
+          "expect": "budget_exceeded",
+          "retry_after_secs": null
+        },
+        {
+          "op": "admit",
+          "now": 2,
+          "estimate": 500,
+          "ticket": "t3",
+          "expect": "ok"
+        }
+      ]
+    },
+    {
+      "name": "rpm_sliding_window",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 1000000,
+          "period_secs": null
+        },
+        "requests_per_minute": 2,
+        "max_concurrency": 10,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 0,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 100,
+          "estimate": 1,
+          "ticket": "a",
+          "expect": "ok"
+        },
+        {
+          "op": "admit",
+          "now": 130,
+          "estimate": 1,
+          "ticket": "b",
+          "expect": "ok"
+        },
+        {
+          "op": "admit",
+          "now": 159,
+          "estimate": 1,
+          "expect": "rate_limited",
+          "retry_after_secs": 1
+        },
+        {
+          "op": "admit",
+          "now": 160,
+          "estimate": 1,
+          "ticket": "c",
+          "expect": "ok"
+        },
+        {
+          "op": "admit",
+          "now": 161,
+          "estimate": 1,
+          "expect": "rate_limited",
+          "retry_after_secs": 29
+        }
+      ]
+    },
+    {
+      "name": "concurrency_and_abort",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 1000000,
+          "period_secs": null
+        },
+        "requests_per_minute": 100,
+        "max_concurrency": 1,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 0,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 1,
+          "ticket": "a",
+          "expect": "ok"
+        },
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 1,
+          "expect": "too_many_concurrent",
+          "retry_after_secs": null
+        },
+        {
+          "op": "abort",
+          "ticket": "a"
+        },
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 1,
+          "ticket": "b",
+          "expect": "ok"
+        }
+      ]
+    },
+    {
+      "name": "refused_requests_do_not_count_toward_rpm",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 10,
+          "period_secs": null
+        },
+        "requests_per_minute": 1,
+        "max_concurrency": 1,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 0,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 100,
+          "expect": "budget_exceeded",
+          "retry_after_secs": null
+        },
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 5,
+          "ticket": "a",
+          "expect": "ok"
+        }
+      ]
+    },
+    {
+      "name": "periodic_window_resets",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 100,
+          "period_secs": 3600
+        },
+        "requests_per_minute": 100,
+        "max_concurrency": 10,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 1000,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 1000,
+          "estimate": 100,
+          "ticket": "a",
+          "expect": "ok"
+        },
+        {
+          "op": "finish",
+          "now": 1001,
+          "ticket": "a",
+          "actual": 100
+        },
+        {
+          "op": "admit",
+          "now": 1002,
+          "estimate": 1,
+          "expect": "budget_exceeded",
+          "retry_after_secs": 3598
+        },
+        {
+          "op": "admit",
+          "now": 4599,
+          "estimate": 1,
+          "expect": "budget_exceeded",
+          "retry_after_secs": 1
+        },
+        {
+          "op": "admit",
+          "now": 4600,
+          "estimate": 100,
+          "ticket": "b",
+          "expect": "ok"
+        },
+        {
+          "op": "view",
+          "now": 4600,
+          "expect": {
+            "used_tokens": 0,
+            "remaining_tokens": 0,
+            "window_ends_at": 8200,
+            "total_tokens": 100,
+            "total_requests": 1,
+            "inflight": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "actual_cost_may_exceed_estimate",
+      "scope": {
+        "models": [
+          "m"
+        ],
+        "budget": {
+          "tokens": 100,
+          "period_secs": null
+        },
+        "requests_per_minute": 100,
+        "max_concurrency": 10,
+        "routes": [
+          "chat"
+        ],
+        "allow_tools": false,
+        "require_signature": false
+      },
+      "created_at": 0,
+      "steps": [
+        {
+          "op": "admit",
+          "now": 0,
+          "estimate": 10,
+          "ticket": "a",
+          "expect": "ok"
+        },
+        {
+          "op": "finish",
+          "now": 1,
+          "ticket": "a",
+          "actual": 150
+        },
+        {
+          "op": "view",
+          "now": 1,
+          "expect": {
+            "used_tokens": 150,
+            "remaining_tokens": 0,
+            "window_ends_at": null,
+            "total_tokens": 150,
+            "total_requests": 1,
+            "inflight": 0
+          }
+        },
+        {
+          "op": "admit",
+          "now": 1,
+          "estimate": 1,
+          "expect": "budget_exceeded",
+          "retry_after_secs": null
+        }
+      ]
+    }
+  ]
+}

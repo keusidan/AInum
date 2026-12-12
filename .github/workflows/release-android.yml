@@ -1,15 +1,21 @@
 # Builds the signed Android APK and adds it to the release v<version> (the app's own updater, and the
 # earlier native app, read this one). Other platforms have their own releases and workflows.
 #
-#   - Bump `version:` in pubspec.yaml (e.g. 0.5.0+1) and push (any branch)
+# WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
+# dev, a pull request): the old "any branch" trigger would publish the existing version from a work branch.
+#   - push to `main` that changes gui/pubspec.yaml (e.g. raise it to 0.5.0+1)
 #       -> ARCE.AI-v0.5.0-android.apk is built and added to release v0.5.0 (created if missing).
-#          Skipped when that release already has an APK. A change to this file also runs it,
-#          so a fix to a failed build is retried by itself.
-#   - git tag v0.5.0 && git push origin v0.5.0       -> the same, for that tag
-#   - Actions tab -> "Release Android" -> Run workflow -> the same, for a version you type
-#     ... with "dry run" checked                     -> builds only; the APK stays a workflow artifact
+#          Skipped when that release already has an APK.
+#   - push of the tag v0.5.0 (it must point at a commit that main already contains) -> the same, for that tag
+#   - Actions tab -> "Release Android" -> Run workflow -> the same, for a version you type. It publishes only
+#     when run on main or on a tag; a fix to a failed build is retried this way (a change to this file alone
+#     no longer starts a release)
+#     ... with "dry run" checked                     -> builds only, on any branch; the APK stays a workflow artifact
 #     ... with "reuse_run" = the id of an earlier run -> no build: that run's APK is published
 #          (for a build that succeeded but whose publish failed; the run's artifact lives 7 days)
+# A real run on any other branch is refused at once (.github/actions/prepare) and again before publishing
+# (.github/actions/publish). This workflow is independent of the other platforms and of everything Rust:
+# no `needs:` / `workflow_run` between platforms, no shared concurrency group, no Rust toolchain.
 #
 # Building and publishing are separate jobs, so a failed publish can be re-run alone ("Re-run failed
 # jobs") and does not throw away the 25-minute build or its caches.
@@ -19,13 +25,13 @@ name: Release Android
 
 on:
   push:
-    branches: ["**"]
-    paths: [pubspec.yaml, .github/workflows/release-android.yml, .github/actions/prepare/action.yml, .github/actions/publish/action.yml, .github/actions/proot/action.yml]
+    branches: [main]
+    paths: [gui/pubspec.yaml]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without 'v' (e.g. 0.5.0). Empty = the version in pubspec.yaml"
+        description: "Version without 'v' (e.g. 0.5.0). Empty = the version in gui/pubspec.yaml"
         required: false
       dry_run:
         description: "Build only: nothing is published"
@@ -64,12 +70,16 @@ jobs:
           platform: android
           suffix: -android.apk
           version: ${{ inputs.version }}
+          dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
   test:
     needs: prepare
     if: needs.prepare.outputs.release == 'true' && inputs.reuse_run == ''
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: gui # the Flutter app (it needs ../dart from the same checkout)
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -77,6 +87,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -87,10 +98,14 @@ jobs:
     if: needs.prepare.outputs.release == 'true' && inputs.reuse_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: gui # the Flutter app (it needs ../dart from the same checkout)
     steps:
       # llama.cpp for two ABIs, the NDK, Gradle and Flutter together fill the runner's ~14 GB of free
       # disk ("No space left on device" in the first run), so remove what this job never uses.
       - name: Free disk space
+        working-directory: . # before the checkout: the folder gui/ does not exist yet
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/share/powershell /usr/share/swift \
@@ -101,7 +116,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          submodules: recursive # llama.cpp and proot
+          submodules: recursive # gui/third_party/llama.cpp and gui/third_party/proot
 
       - uses: actions/setup-java@v6
         with:
@@ -115,6 +130,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
 
       # The NDK (~1 GB) is kept between runs instead of being downloaded every time.
       - name: Restore NDK and CMake
@@ -155,7 +171,7 @@ jobs:
         id: ccache
         run: |
           command -v ccache > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
-          echo "llama=$(git rev-parse HEAD:third_party/llama.cpp)" >> "$GITHUB_OUTPUT"
+          echo "llama=$(git rev-parse HEAD:gui/third_party/llama.cpp)" >> "$GITHUB_OUTPUT"
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
@@ -248,7 +264,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: android
-          path: dist/
+          path: gui/dist/
           retention-days: 7
 
       # Saved even when the build failed: the objects compiled so far make the retry faster.

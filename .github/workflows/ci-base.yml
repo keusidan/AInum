@@ -1,42 +1,70 @@
-name: CI
+# The shared foundation and the Rust workspace: formatting, clippy and tests for every Rust crate
+# (rust/ arce_base, cli/, ainum/, relay/), and analysis and tests of the Dart package dart/ (arce_ai_base).
+# Read-only: it publishes nothing and has no secrets.
+#
+# spec/ holds the golden vectors that rust/ and dart/ are both tested against, and rust/ is what cli/ and
+# ainum/ are built on, so a change in any of them runs these checks. (ci-cli.yml and ci-gui.yml have the
+# same filters for the parts that consume them.)
+name: CI base
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    tags-ignore: ["**"]
+    paths:
+      - spec/**
+      - rust/**
+      - dart/**
+      - cli/**
+      - ainum/**
+      - relay/**
+      - Cargo.toml
+      - Cargo.lock
+      - rustfmt.toml
+      - .github/workflows/ci-base.yml
   pull_request:
+    paths:
+      - spec/**
+      - rust/**
+      - dart/**
+      - cli/**
+      - ainum/**
+      - relay/**
+      - Cargo.toml
+      - Cargo.lock
+      - rustfmt.toml
+      - .github/workflows/ci-base.yml
 
 permissions:
   contents: read
 
+# Own group name: every CI workflow of this repository would otherwise cancel the others on the same ref.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-base-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   rust:
-    name: Rust (arce_base)
+    name: Rust workspace
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: rust
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
-        run: cargo test
+        run: cargo test --workspace
 
   dart:
     name: Dart (arce_ai_base)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: dart

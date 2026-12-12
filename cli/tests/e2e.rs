@@ -308,7 +308,7 @@ async fn interactive_approval_yes_then_no() {
     let home = Home::new(&settings_for(&server.url, ""));
     let input = "a.txt を作って\ny\nb も\nn テストが先\n/exit\n";
     let out = tokio::process::Command::new("script")
-        .args(["-qec", env!("CARGO_BIN_EXE_arce"), "/dev/null"])
+        .args(["-qec", concat!(env!("CARGO_BIN_EXE_arce"), " --no-tui"), "/dev/null"])
         .current_dir(home.work())
         .env("ARCE_HOME", home.dir.path().join("home"))
         .env("NO_COLOR", "1")

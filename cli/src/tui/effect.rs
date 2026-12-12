@@ -1,0 +1,109 @@
+//! What the screen asks the outside world to do. Key handling is a pure function: it changes the
+//! screen's own state and returns these; the event loop carries them out.
+
+use serde_json::Value;
+
+use super::bridge::Scope;
+use super::share::GrantAction;
+use crate::settings::PermissionMode;
+
+/// A secret on its way to the secret store. It prints as `***` so it cannot end up in a log, a
+/// test failure message or a transcript by accident.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(s: impl Into<String>) -> Secret {
+        Secret(s.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Send(String),
+    Slash(String),
+    Shell(String),
+    SetModel {
+        model: String,
+        save: bool,
+    },
+    SetMode(PermissionMode),
+    SetSetting {
+        key: String,
+        value: Value,
+        scope: Scope,
+    },
+    Resume(String),
+    ReloadProviders,
+    Revoke(String),
+    /// stop the running reply
+    CancelReply,
+    Quit,
+    /// ask the provider's `/models` (a test, and the list of models)
+    Probe(String),
+    AddProvider {
+        preset: Option<String>,
+        id: String,
+        url: String,
+        key: Secret,
+    },
+    EditProvider {
+        id: String,
+        url: String,
+        key: Option<Secret>,
+    },
+    AddModel {
+        provider: String,
+        model: String,
+        context: Option<u64>,
+        max_output: Option<u64>,
+    },
+    LoadSessions,
+    LoadFiles,
+    SetMouse(bool),
+    /// read the sharing state again
+    ShareRefresh,
+    /// start (true) or stop (false) the sharing agent inside this screen
+    ShareServe(bool),
+    /// approve a request: `form` is `None` for the template as it is
+    ShareApprove {
+        request_id: String,
+        form: Option<String>,
+    },
+    ShareDeny {
+        request_id: String,
+        block: bool,
+    },
+    ShareGrant {
+        grant_id: String,
+        action: GrantAction,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_never_prints_its_value() {
+        let e = Effect::AddProvider { preset: None, id: "p".into(), url: "https://x.test/v1".into(), key: Secret::new("sk-very-secret") };
+        let shown = format!("{e:?} {:?}", Secret::new("sk-very-secret"));
+        assert!(!shown.contains("sk-very-secret"), "{shown}");
+        assert!(shown.contains("***"));
+        assert_eq!(Secret::new("a").expose(), "a");
+    }
+}

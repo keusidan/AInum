@@ -1,5 +1,10 @@
 # Works out the version to build and whether this platform still needs a build.
-# Used by the release-<platform>.yml workflows.
+# Used by the release-<platform>.yml workflows (the GUI's; the version holder is gui/pubspec.yaml).
+#
+# It also refuses to go on when the run could publish from somewhere that is not a release source:
+# a real (not dry) run must be on `main` or on a tag that points at a commit already on `main`. So a
+# work branch (claude/**, dev, a pull request) can never end in a published release, whatever started
+# the run.
 name: Prepare release
 description: Resolve the version, tag and build number, and skip a platform that is already released.
 
@@ -11,9 +16,13 @@ inputs:
     description: "File-name ending of this platform's release asset, e.g. -android.apk"
     required: true
   version:
-    description: "Version typed into a manual run (empty = pubspec.yaml)"
+    description: "Version typed into a manual run (empty = gui/pubspec.yaml)"
     required: false
     default: ""
+  dry-run:
+    description: "true for a dry run (builds only, publishes nothing)"
+    required: false
+    default: "false"
   token:
     description: GitHub token used to look at existing releases
     required: true
@@ -35,6 +44,30 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Refuse to go on from a branch that is not main
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        [ "$DRY_RUN" = "true" ] && { echo "dry run: nothing will be published"; exit 0; }
+        if [ "$GITHUB_REF_TYPE" = "branch" ]; then
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are published only from main or from a tag, not from '$GITHUB_REF_NAME'. Use a dry run to try a build on a branch."
+            exit 1
+          fi
+        elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          # a tag must point at a commit that main already contains ("identical" or "behind")
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)" \
+            || { echo "::error::Could not compare tag $GITHUB_REF_NAME with main"; exit 1; }
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::Tag $GITHUB_REF_NAME points at a commit that is not on main (compare status: $status). Release tags go on main only."; exit 1 ;;
+          esac
+        else
+          echo "::error::Unexpected ref type '$GITHUB_REF_TYPE'"; exit 1
+        fi
+
     - id: v
       shell: bash
       env:
@@ -49,7 +82,7 @@ runs:
         elif [ -n "$INPUT_VERSION" ]; then
           version="${INPUT_VERSION#v}"
         else
-          version="$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml | head -1)"
+          version="$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' gui/pubspec.yaml | head -1)"
         fi
         # Windows embeds the version as numbers, so a suffix such as -beta is not allowed
         if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then

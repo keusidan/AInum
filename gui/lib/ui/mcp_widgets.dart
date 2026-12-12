@@ -7,6 +7,7 @@ import '../mcp/mcp_server.dart';
 import '../services/app_controller.dart';
 import 'app_scope.dart';
 import 'arce_text_field.dart';
+import 'settings_kit.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -28,15 +29,7 @@ class McpSection extends StatelessWidget {
               if (servers.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'まだ MCP サーバーがありません。「追加」から URL を登録すると、その道具をチャットで使えます。',
-                    style: ts(
-                      context,
-                      9.5,
-                      color: context.c.muted,
-                      height: 1.5,
-                    ),
-                  ),
+                  child: Text('まだサーバーがありません', style: ts(context, 11, color: context.c.muted)),
                 ),
               for (var i = 0; i < servers.length; i++)
                 _ServerRow(
@@ -56,14 +49,6 @@ class McpSection extends StatelessWidget {
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'Streamable HTTP の入口を登録します（例：https://api.githubcopilot.com/mcp/）。'
-                  'トークンは端末の安全な領域に保存します。',
-                  style: ts(context, 9, color: context.c.muted, height: 1.5),
-                ),
-              ),
               _OnDemand(app: app),
               if (app.settings.value.approvedTools.isNotEmpty) _ApprovedTools(app: app),
             ],
@@ -81,10 +66,6 @@ class McpSection extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
       builder: (context) => _ServerEditor(app: app, existing: existing),
     );
   }
@@ -418,15 +399,14 @@ class _ApprovedTools extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('確認しない道具', style: ts(context, 11, weight: FontWeight.w700)),
-        Padding(
-          padding: const EdgeInsets.only(top: 3, bottom: 6),
-          child: Text(
+        Row(children: [
+          Text('確認しない道具', style: ts(context, 11, weight: FontWeight.w700)),
+          const InfoButton(
             '承認カードで「この道具は次から確認しない」を選んだ道具です。外すと、また確認します。'
             'チャットからは変えられません（メッセージで確認を切られないため）。',
-            style: ts(context, 9, color: c.muted, height: 1.5),
+            label: '確認しない道具の説明',
           ),
-        ),
+        ]),
         for (final name in names)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
@@ -453,36 +433,17 @@ class _OnDemand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
     final s = app.settings.value;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('道具が多いときは、探して呼ぶ', style: ts(context, 11, weight: FontWeight.w700))),
-          ArceSwitch(value: s.mcpOnDemand, onChanged: (v) => app.settings.update((x) => x.copyWith(mcpOnDemand: v))),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(top: 3, bottom: 6),
-          child: Text(
-            'MCP の道具の定義が合わせて ${s.mcpOnDemandTokens == 0 ? '0' : '約 ${s.mcpOnDemandTokens}'} トークンを超えるとき、毎回の送信に定義を載せず、'
-            'モデルに mcp_find（探す）・mcp_describe（定義を読む）・mcp_call（呼ぶ）の 3 つだけを渡します。'
-            'モデルは、必要になった道具をそのとき探して呼びます（送る文が小さくなります）。'
-            '書き込みの確認と「次から確認しない」は、呼んだ道具そのものに効きます。'
-            '小さなモデルは、探してから呼ぶ手順を守れないことがあります。そのときはオフにしてください。',
-            style: ts(context, 9, color: c.muted, height: 1.5),
-          ),
-        ),
-        Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Text('この大きさを超えたら', style: ts(context, 10, color: c.muted)),
-          for (final v in const [0, 1000, 2000, 5000, 10000])
-            ChoiceChip(
-              label: Text(v == 0 ? '常に' : '$v'),
-              selected: s.mcpOnDemandTokens == v,
-              onSelected: (_) => app.settings.update((x) => x.copyWith(mcpOnDemandTokens: v)),
-            ),
-        ]),
-      ]),
-    );
+    final rows = SettingsRows(s, (f) => unawaited(app.settings.update(f)));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      rows.toggle('mcpOnDemand', '探して呼ぶ', s.mcpOnDemand, (x, v) => x.copyWith(mcpOnDemand: v),
+          info: 'MCP の道具の定義が合わせて ${s.mcpOnDemandTokens == 0 ? '0' : '約 ${s.mcpOnDemandTokens}'} トークンを超えるとき、毎回の送信に定義を載せず、'
+              'モデルに mcp_find（探す）・mcp_describe（定義を読む）・mcp_call（呼ぶ）の 3 つだけを渡します。'
+              'モデルは、必要になった道具をそのとき探して呼びます（送る文が小さくなります）。'
+              '書き込みの確認と「次から確認しない」は、呼んだ道具そのものに効きます。'
+              '小さなモデルは、探してから呼ぶ手順を守れないことがあります。そのときはオフにしてください。'),
+      rows.cycle<int>('mcpOnDemandTokens', '切り替える大きさ', s.mcpOnDemandTokens, const [0, 1000, 2000, 5000, 10000], (x, v) => x.copyWith(mcpOnDemandTokens: v),
+          label: (v) => v == 0 ? '常に' : '$v', info: '道具の定義がこのトークン数を超えたら、探して呼ぶ方式にします。', last: true),
+    ]);
   }
 }

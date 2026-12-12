@@ -1,0 +1,101 @@
+//! Decides, from the command line alone, whether a launcher subcommand handles it or `arce` does.
+
+use std::ffi::OsString;
+use std::path::Path;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Route {
+    /// `ainum --version` (nothing else on the line)
+    Version,
+    /// `ainum gui [args]`
+    Gui(Vec<OsString>),
+    /// `ainum update [args]`
+    Update(Vec<OsString>),
+    /// `ainum relay [args]`
+    Relay(Vec<OsString>),
+    /// `ainum doctor [args]`: the launcher's report first, then `arce doctor`
+    Doctor,
+    /// anything else: `arce::cli::main_entry()`
+    Delegate,
+}
+
+/// `args[0]` is the program name as it was started.
+///
+/// Only the first argument is looked at, so `ainum -p "gui"` and `ainum -- update` still reach `arce`
+/// as they are. Under the name `arce` (a copy of this binary) every command is `arce`'s.
+pub fn route(args: &[OsString]) -> Route {
+    let Some(program) = args.first() else { return Route::Delegate };
+    if program_stem(program) == "arce" {
+        return Route::Delegate;
+    }
+    let Some(first) = args.get(1).and_then(|a| a.to_str()) else { return Route::Delegate };
+    let rest = || args[2..].to_vec();
+    match first {
+        "--version" | "-V" if args.len() == 2 => Route::Version,
+        "gui" => Route::Gui(rest()),
+        "update" => Route::Update(rest()),
+        "relay" => Route::Relay(rest()),
+        "doctor" => Route::Doctor,
+        _ => Route::Delegate,
+    }
+}
+
+/// `/usr/bin/arce` -> `arce`, `C:\bin\Arce.EXE` -> `arce`.
+fn program_stem(program: &OsString) -> String {
+    let text = program.to_string_lossy();
+    let name = text.rsplit(['/', '\\']).next().unwrap_or(&text);
+    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    stem.to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn launcher_subcommands_are_routed() {
+        assert_eq!(route(&v(&["ainum", "--version"])), Route::Version);
+        assert_eq!(route(&v(&["ainum", "-V"])), Route::Version);
+        assert_eq!(route(&v(&["ainum", "gui"])), Route::Gui(vec![]));
+        assert_eq!(route(&v(&["ainum", "gui", "--x"])), Route::Gui(v(&["--x"])));
+        assert_eq!(route(&v(&["ainum", "update", "--check"])), Route::Update(v(&["--check"])));
+        assert_eq!(route(&v(&["ainum", "relay", "serve", "--port", "1"])), Route::Relay(v(&["serve", "--port", "1"])));
+        assert_eq!(route(&v(&["ainum", "doctor", "--ping"])), Route::Doctor);
+    }
+
+    #[test]
+    fn arce_commands_are_delegated_unchanged() {
+        assert_eq!(route(&v(&["ainum"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "-p", "gui"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "-p", "update the README"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "--", "gui"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "config", "list"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "--help"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "hello", "gui"])), Route::Delegate);
+        // `--version` with more after it is arce's business
+        assert_eq!(route(&v(&["ainum", "--version", "x"])), Route::Delegate);
+    }
+
+    #[test]
+    fn a_copy_named_arce_is_plain_arce() {
+        assert_eq!(route(&v(&["arce", "update"])), Route::Delegate);
+        assert_eq!(route(&v(&["/home/u/.local/bin/arce", "doctor"])), Route::Delegate);
+        assert_eq!(route(&v(&["C:\\Users\\u\\AInum\\bin\\arce.exe", "gui"])), Route::Delegate);
+        assert_eq!(route(&v(&["/home/u/.local/bin/ainum", "gui"])), Route::Gui(vec![]));
+        assert_eq!(route(&v(&["C:\\bin\\ainum.exe", "update"])), Route::Update(vec![]));
+    }
+
+    #[test]
+    fn non_utf8_first_argument_is_delegated() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let args = vec![OsString::from("ainum"), OsString::from_vec(vec![0xff, 0xfe])];
+            assert_eq!(route(&args), Route::Delegate);
+        }
+    }
+}

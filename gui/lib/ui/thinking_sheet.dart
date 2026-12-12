@@ -20,8 +20,6 @@ Future<void> showThinkingSheet(BuildContext context, AppController app) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: context.c.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
     builder: (context) => ThinkingSheet(app: app),
   );
 }
@@ -83,7 +81,6 @@ class ThinkingSheet extends StatelessWidget {
             if (cloud) ..._online(context, provider, model) else ..._local(context, s),
             const SizedBox(height: 6),
             SettingRow(
-              icon: ArceSvg.thinking,
               title: '思考の内容を開いたまま表示',
               subtitle: '返信の上に、考えた内容を出します',
               last: true,
@@ -114,7 +111,6 @@ class ThinkingSheet extends StatelessWidget {
     final c = context.c;
     return [
       SettingRow(
-        icon: ArceSvg.thinking,
         title: '思考する',
         subtitle: '速度⇔精度が左端に近いと、オンでも思考しません',
         trailing: ArceSwitch(value: s.thinking, onChanged: (v) => app.settings.update((x) => x.copyWith(thinking: v))),
@@ -199,9 +195,9 @@ class _Pick extends StatelessWidget {
     final c = context.c;
     return Material(
       color: selected ? c.accentSoft : c.surface2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: selected ? c.accent : c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: selected ? c.accent : c.line)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

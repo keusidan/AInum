@@ -1,9 +1,9 @@
-# Builds proot (the Termux fork, the submodule third_party/proot) for Android arm64 with the NDK the
+# Builds proot (the Termux fork, the submodule gui/third_party/proot) for Android arm64 with the NDK the
 # app uses and leaves libproot.so and libproot_loader.so in <runner temp>/proot-out. The result is
 # cached by the submodule's commit, so it is built once per proot version.
 #
 # libtalloc (proot's one dependency) is built from the Ubuntu source package: apt checks its signature.
-# The checkout must contain third_party/proot (git submodule update --init third_party/proot).
+# The checkout must contain gui/third_party/proot (git submodule update --init gui/third_party/proot).
 name: Build proot
 description: Build proot and its loader for Android arm64 from the pinned submodule.
 
@@ -29,7 +29,7 @@ runs:
       shell: bash
       run: |
         echo "dir=$RUNNER_TEMP/proot-out" >> "$GITHUB_OUTPUT"
-        echo "sha=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD:third_party/proot)" >> "$GITHUB_OUTPUT"
+        echo "sha=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD:gui/third_party/proot)" >> "$GITHUB_OUTPUT"
 
     - id: cache
       uses: actions/cache@v6
@@ -147,7 +147,7 @@ runs:
         # The makefile only works inside its own source folder (its VPATH doubles the path otherwise),
         # so build in a copy and leave the submodule clean.
         mkdir -p "$RUNNER_TEMP/proot-build"
-        cp -r "$GITHUB_WORKSPACE/third_party/proot/src" "$RUNNER_TEMP/proot-build/src"
+        cp -r "$GITHUB_WORKSPACE/gui/third_party/proot/src" "$RUNNER_TEMP/proot-build/src"
         cd "$RUNNER_TEMP/proot-build/src"
         # The loader is a separate file (found at run time through PROOT_LOADER), not unpacked from
         # proot at every start; the path given here is only the fallback. The flags go in through the
@@ -170,7 +170,7 @@ runs:
         cp loader/loader "$out/libproot_loader.so"
         "$TOOLBIN/llvm-strip" "$out/libproot.so" "$out/libproot_loader.so"
         {
-          echo "### proot (Termux fork $(git -C "$GITHUB_WORKSPACE/third_party/proot" describe --tags --always))"
+          echo "### proot (Termux fork $(git -C "$GITHUB_WORKSPACE/gui/third_party/proot" describe --tags --always))"
           ls -l "$out" | sed 's/^/    /'
           echo
           echo "readelf (dynamic section, program headers)"

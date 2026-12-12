@@ -67,25 +67,24 @@ class ShellSecretsCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('秘密（モデルが {{secret:ID}} で使う）', style: ts(context, 12, weight: FontWeight.w700)),
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(
-                  'GitHub のトークンなどを、コマンドの環境変数として渡せます（例：git push、gh、npm publish）。'
-                  'API キーやトークンを持つ項目には、名前から作った id が付きます。モデルは、キーの値を見ずに、'
-                  '`{{secret:id}}` と書くだけで、API を呼べます（`http_request`、またはコマンド）。値は、アプリが使う瞬間にだけ入れ、'
-                  '送ってよいのは、その項目に決めたホストだけです。値は、モデル・履歴・承認カード・ログのどこにも出ません。'
-                  '渡すのは、あなたが承認したときだけです（毎回、カードに名前とホストが出ます）。'
+              Row(children: [
+                Text('秘密', style: ts(context, 12, weight: FontWeight.w700)),
+                const InfoButton(
+                  'モデルが {{secret:ID}} と書くだけで、キーの値を見ずに API を呼べます。\n'
+                  'GitHub のトークンなどを、コマンドの環境変数として渡すこともできます（例：git push、gh、npm publish）。'
+                  'API キーやトークンを持つ項目には、名前から作った id が付きます。'
+                  '値は、アプリが使う瞬間にだけ入れ、送ってよいのは、その項目に決めたホストだけです。'
+                  '値は、モデル・履歴・承認カード・ログのどこにも出ません。渡すのは、あなたが承認したときだけです（毎回、カードに名前とホストが出ます）。\n'
                   '注意：コマンドの中では、proot は境界ではないので、渡されたコマンドは、その値をネットワークのどこへでも送れます。'
                   '承認する前に、コマンドを読んでください。出力に値がそのまま出たときは伏せますが、変換して出されたものは防げません。'
                   '値は端末の安全な領域にだけ保存し、設定ファイル・バックアップ・チャットには入りません。チャットからは変えられません。',
-                  style: ts(context, 9.5, color: c.muted, height: 1.6),
+                  label: '秘密の説明',
                 ),
-              ),
+              ]),
               if (entries.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text('まだ、キーやトークンを持つ項目がありません。', style: ts(context, 10, color: c.muted)),
+                  child: Text('まだ、キーやトークンを持つ項目がありません', style: ts(context, 11, color: c.muted)),
                 ),
               for (final entry in entries) _EntryRow(app: app, entry: entry),
               if (aliases.isNotEmpty) ...[
@@ -117,8 +116,6 @@ class ShellSecretsCard extends StatelessWidget {
 Future<void> showSecretEditor(BuildContext context, AppController app, {ShellSecret? existing}) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (context) => _SecretEditor(app: app, existing: existing),
     );
 
@@ -444,20 +441,20 @@ class HttpRequestCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('API を呼ぶ道具（http_request）', style: ts(context, 12, weight: FontWeight.w700)),
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(
+              Row(children: [
+                Text('API を呼ぶ道具', style: ts(context, 12, weight: FontWeight.w700)),
+                const InfoButton(
                   'API を呼ぶだけなら、`http_request` を使わせます。モデルが書くのは、アドレス・ヘッダー・本文と、キーの場所の `{{secret:id}}` だけで、'
                   '通信はアプリが行い、キーの値は、その項目に決めたホストにだけ送ります（別のホストへの転送、https でない通信、端末の中のアドレスは断ります）。'
                   '加工が要るときだけ、スクリプト（コマンド）を使います。そちらは、承認と検査と伏せ字で守りますが、送り先は保証できません。',
-                  style: ts(context, 9.5, color: c.muted, height: 1.6),
+                  label: 'API を呼ぶ道具の説明',
                 ),
-              ),
+              ]),
               SettingRow(
-                icon: ArceSvg.globe,
-                title: 'モデルが http_request（アプリが API を呼ぶ道具）を使えるようにする',
-                subtitle: 'オフにすると、モデルにこの道具を渡しません',
+                title: 'API を呼ぶ',
+                info: 'モデルに http_request（アプリが API を呼ぶ道具）を渡します。オフにすると、この道具を渡しません。',
+                modified: s.httpRequestEnabled != const AppSettings().httpRequestEnabled,
+                onReset: () => set((x) => x.copyWith(httpRequestEnabled: const AppSettings().httpRequestEnabled)),
                 trailing: ArceSwitch(value: s.httpRequestEnabled, onChanged: (v) => set((x) => x.copyWith(httpRequestEnabled: v))),
               ),
               Padding(
@@ -482,14 +479,16 @@ class HttpRequestCard extends StatelessWidget {
                         style: ts(context, 9.5, color: c.red, weight: FontWeight.w700, height: 1.5),
                       )
                     : Text(
-                        '既定では、キーを使う呼び出しと、GET・HEAD 以外の呼び出しだけ、確認します。チャットからは変えられません。',
-                        style: ts(context, 9, color: c.muted, height: 1.5),
+                        '既定は、キーを使う呼び出しと、書き込みだけ確認',
+                        style: ts(context, 10.5, color: c.muted, height: 1.5),
                       ),
               ),
               SettingRow(
-                icon: ArceSvg.alert,
-                title: 'http（暗号化されない通信）でも、キーやトークンを送れるようにする',
-                subtitle: '既定はオフ（https だけ）。オンにすると、通信の途中で、キーを見られるおそれがあります。チャットからは変えられません',
+                title: '平文の http も許可',
+                info: 'http（暗号化されない通信）でも、キーやトークンを送れるようにします。既定はオフ（https だけ）です。'
+                    'オンにすると、通信の途中で、キーを見られるおそれがあります。チャットからは変えられません。',
+                modified: s.httpRequestAllowInsecure != const AppSettings().httpRequestAllowInsecure,
+                onReset: () => set((x) => x.copyWith(httpRequestAllowInsecure: const AppSettings().httpRequestAllowInsecure)),
                 trailing: ArceSwitch(value: s.httpRequestAllowInsecure, onChanged: (v) => set((x) => x.copyWith(httpRequestAllowInsecure: v))),
               ),
               if (s.httpRequestAllowInsecure)
@@ -502,8 +501,8 @@ class HttpRequestCard extends StatelessWidget {
                   ),
                 ),
               _Choices(
-                title: '応答を、モデルに渡す文字数の上限',
-                subtitle: '超えた分は省きます',
+                title: '応答の文字数の上限',
+                info: '応答を、モデルに渡す文字数の上限です。超えた分は省きます。',
                 keyPrefix: 'http-max',
                 value: s.httpRequestMaxResponseChars,
                 values: const [5000, 10000, 20000, 50000, 100000],
@@ -511,8 +510,8 @@ class HttpRequestCard extends StatelessWidget {
                 onChanged: (v) => set((x) => x.copyWith(httpRequestMaxResponseChars: v)),
               ),
               _Choices(
-                title: 'http_request の待ち時間',
-                subtitle: 'この秒数で、通信をあきらめます',
+                title: '通信の待ち時間',
+                info: 'この秒数で、http_request の通信をあきらめます。',
                 keyPrefix: 'http-timeout',
                 value: s.httpRequestTimeoutSeconds,
                 values: const [10, 30, 60, 120, 300],
@@ -520,8 +519,8 @@ class HttpRequestCard extends StatelessWidget {
                 onChanged: (v) => set((x) => x.copyWith(httpRequestTimeoutSeconds: v)),
               ),
               _Choices(
-                title: 'http_request が追うリダイレクトの回数',
-                subtitle: '秘密を使うときは、同じホストの https にだけ追います。0 は追いません',
+                title: 'リダイレクトの回数',
+                info: 'http_request が追う回数です。秘密を使うときは、同じホストの https にだけ追います。0 は追いません。',
                 keyPrefix: 'http-redirects',
                 value: s.httpRequestMaxRedirects,
                 values: const [0, 2, 5, 10],
@@ -540,7 +539,7 @@ class HttpRequestCard extends StatelessWidget {
 class _Choices extends StatelessWidget {
   const _Choices({
     required this.title,
-    required this.subtitle,
+    required this.info,
     required this.keyPrefix,
     required this.value,
     required this.values,
@@ -549,7 +548,7 @@ class _Choices extends StatelessWidget {
   });
 
   final String title;
-  final String subtitle;
+  final String info;
   final String keyPrefix;
   final int value;
   final List<int> values;
@@ -558,13 +557,13 @@ class _Choices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: ts(context, 11, weight: FontWeight.w600)),
-        Text(subtitle, style: ts(context, 9, color: c.muted)),
-        const SizedBox(height: 4),
+        Row(children: [
+          Text(title, style: ts(context, 11, weight: FontWeight.w600)),
+          InfoButton(info, label: '$titleの説明'),
+        ]),
         Wrap(spacing: 6, runSpacing: 4, children: [
           for (final v in {...values, value}.toList()..sort())
             ChoiceChip(

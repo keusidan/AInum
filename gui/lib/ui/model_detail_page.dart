@@ -7,26 +7,44 @@ import '../ai/model_availability.dart' show ModelMarks;
 import '../ai/model_tree.dart';
 import '../ai/provider_config.dart';
 import '../services/app_controller.dart';
-import '../services/settings.dart';
 import 'model_tree_view.dart';
+import 'settings_kit.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The detail screen of the models: how the model lists are read, the models used last, the
-/// fallback rules (what to use when a model cannot be used), and the check of a request against the
-/// model's context before it is sent. These are many settings with long explanations, so they have a
-/// screen of their own instead of a place in the settings list.
-class ModelDetailPage extends StatefulWidget {
+/// [ModelDetailBody] on a page of its own (opened from the thinking sheet), for the places that have no settings page
+/// around them.
+class ModelDetailPage extends StatelessWidget {
   const ModelDetailPage({super.key, required this.app});
 
   final AppController app;
 
   @override
-  State<ModelDetailPage> createState() => _ModelDetailPageState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: context.c.bg,
+      appBar: AppBar(title: Text('モデルの詳細', style: ts(context, 15, weight: FontWeight.w700))),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [ModelDetailBody(app: app)]),
+      ),
+    );
+  }
 }
 
-class _ModelDetailPageState extends State<ModelDetailPage> {
+/// The model lists, the models used last, which models a key can use, the fallback rules (what to use when a model
+/// cannot be used), and the check of a request against the model's context before it is sent. These are the many
+/// settings behind the 詳細 of 「オンライン共通」 in the models page.
+class ModelDetailBody extends StatefulWidget {
+  const ModelDetailBody({super.key, required this.app});
+
+  final AppController app;
+
+  @override
+  State<ModelDetailBody> createState() => _ModelDetailBodyState();
+}
+
+class _ModelDetailBodyState extends State<ModelDetailBody> {
   /// What the last action of a provider (reading its list) answered.
   final _notes = <String, String>{};
   String? _mcpNote;
@@ -86,8 +104,6 @@ class _ModelDetailPageState extends State<ModelDetailPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (context) => _RuleEditor(app: app, existing: existing, label: refLabel),
     );
     if (rule == null) return;
@@ -111,91 +127,51 @@ class _ModelDetailPageState extends State<ModelDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    return Scaffold(
-      backgroundColor: c.bg,
-      appBar: AppBar(
-        backgroundColor: c.bg,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: c.ink,
-        title: Text('モデルの詳細設定', style: ts(context, 15, weight: FontWeight.w700)),
-      ),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: Listenable.merge([app, app.settings, app.providers, app.availability]),
-          builder: (context, _) {
-            final s = app.settings.value;
-            void set(AppSettings Function(AppSettings) edit) => unawaited(app.settings.update(edit));
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                  children: [
-                    ..._lists(context, s, set),
-                    ..._recent(context, s, set),
-                    ..._availability(context, s, set),
-                    ..._fallback(context, s, set),
-                    ..._tokens(context, s, set),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([app, app.settings, app.providers, app.availability]),
+      builder: (context, _) {
+        final s = app.settings.value;
+        final rows = SettingsRows(s, (f) => unawaited(app.settings.update(f)));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ..._lists(context, rows),
+            ..._recent(context, rows),
+            ..._availability(context, rows),
+            ..._fallback(context, rows),
+            ..._tokens(context, rows),
+          ],
+        );
+      },
     );
   }
 
   // ---- model lists ----
 
-  List<Widget> _lists(BuildContext context, AppSettings s, void Function(AppSettings Function(AppSettings)) set) {
+  List<Widget> _lists(BuildContext context, SettingsRows rows) {
     final c = context.c;
+    final s = rows.s;
     final providers = app.providers.providers;
     return [
-      const SectionTitle('モデル一覧の自動取得'),
-      ArceCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            '提供元の /models から、使えるモデルの一覧を読み込みます。プロバイダを保存したときと、一覧が古くなったときに、'
+      const SectionTitle(
+        'モデル一覧',
+        info: '提供元の /models から、使えるモデルの一覧を読み込みます。プロバイダを保存したときと、一覧が古くなったときに、'
             'アプリが自動で読み込みます。読み込んだ一覧は設定には足さず、選んだモデルだけが「設定済み」になります。',
-            style: ts(context, 10, color: c.muted, height: 1.6),
-          ),
-          const SizedBox(height: 6),
-          SettingRow(
-            icon: ArceSvg.retry,
-            title: '自動で取得する',
-            subtitle: 'オフにすると、「更新」を押したときだけ読み込みます',
-            trailing: ArceSwitch(value: s.modelListAutoFetch, onChanged: (v) => set((x) => x.copyWith(modelListAutoFetch: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.clock,
-            title: '取り直す間隔',
-            subtitle: '一覧がこの時間より古いとき、起動したときに読み直します',
-            last: providers.isEmpty,
-            trailing: ValuePill(
-              '${s.modelListRefreshHours} 時間',
-              onTap: () {
-                const values = [1, 6, 12, 24, 72, 168];
-                final i = values.indexOf(s.modelListRefreshHours);
-                set((x) => x.copyWith(modelListRefreshHours: values[(i + 1) % values.length]));
-              },
-            ),
-          ),
-          for (var i = 0; i < providers.length; i++) _providerRow(context, providers[i], last: i == providers.length - 1),
-        ]),
       ),
+      rows.toggle('modelListAutoFetch', '自動で取得する', s.modelListAutoFetch, (x, v) => x.copyWith(modelListAutoFetch: v),
+          info: 'オフにすると、「更新」を押したときだけ読み込みます。既定：オン'),
+      rows.cycle<int>('modelListRefreshHours', '取り直す間隔', s.modelListRefreshHours, const [1, 6, 12, 24, 72, 168], (x, v) => x.copyWith(modelListRefreshHours: v),
+          unit: ' 時間', info: '一覧がこの時間より古いとき、起動したときに読み直します。', last: providers.isEmpty),
+      for (var i = 0; i < providers.length; i++) _providerRow(context, c, providers[i], last: i == providers.length - 1),
     ];
   }
 
-  Widget _providerRow(BuildContext context, ProviderConfig config, {required bool last}) {
-    final c = context.c;
+  Widget _providerRow(BuildContext context, ArceColors c, ProviderConfig config, {required bool last}) {
     final reading = app.isReadingModelList(config.id);
     final note = _notes[config.id];
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: c.line))),
+    return SettingsRowFrame(
+      title: config.label.isEmpty ? config.id : config.label,
+      last: last,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
@@ -203,245 +179,154 @@ class _ModelDetailPageState extends State<ModelDetailPage> {
               Text(config.label.isEmpty ? config.id : config.label, style: ts(context, 12, weight: FontWeight.w600)),
               Text(
                 '${config.catalog.length} 件 · 取得 ${ago(config.catalogAt)} · 設定済み ${config.models.length} 件',
-                style: ts(context, 9, color: c.muted),
+                style: ts(context, 10.5, color: c.muted),
               ),
             ]),
           ),
-          SoftButton(label: reading ? '読み込み中…' : '今すぐ', height: 28, onTap: reading ? null : () => _read(config)),
+          SoftButton(label: reading ? '読み込み中…' : '今すぐ', height: 32, onTap: reading ? null : () => _read(config)),
           const SizedBox(width: 10),
           ArceSwitch(
             value: config.autoFetchModels,
             onChanged: (v) => unawaited(app.providers.save(config.copyWith(autoFetchModels: v))),
           ),
         ]),
-        if (note != null)
-          Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, style: ts(context, 9.5, color: c.muted, height: 1.5))),
+        if (note != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(note, style: ts(context, 10.5, color: c.muted, height: 1.5))),
       ]),
     );
   }
 
   // ---- recently used ----
 
-  List<Widget> _recent(BuildContext context, AppSettings s, void Function(AppSettings Function(AppSettings)) set) {
+  List<Widget> _recent(BuildContext context, SettingsRows rows) {
     final c = context.c;
     final recent = app.providers.recentRefs;
     return [
-      const SectionTitle('最近使ったモデル'),
-      ArceCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SettingRow(
-            icon: ArceSvg.history,
-            title: '覚える数',
-            subtitle: 'モデルの一覧と、分担モードの選択画面の先頭に、最近使った順で出します（0 でなし）',
-            last: recent.isEmpty,
-            trailing: ValuePill(
-              '${s.recentModelCount}',
-              onTap: () {
-                const values = [0, 4, 8, 12, 20, 30];
-                final i = values.indexOf(s.recentModelCount);
-                set((x) => x.copyWith(recentModelCount: values[(i + 1) % values.length]));
-              },
-            ),
+      const SectionTitle('最近使った'),
+      rows.cycle<int>('recentModelCount', '覚える数', rows.s.recentModelCount, const [0, 4, 8, 12, 20, 30], (x, v) => x.copyWith(recentModelCount: v),
+          info: 'モデルの一覧と、分担モードの選択画面の先頭に、最近使った順で出します。0 でなしです。', last: recent.isEmpty),
+      if (recent.isNotEmpty) ...[
+        for (final ref in recent)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text('· ${refLabel(ref)}', style: ts(context, 11, color: c.ink)),
           ),
-          if (recent.isNotEmpty) ...[
-            for (final ref in recent)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('· ${refLabel(ref)}', style: ts(context, 10.5, color: c.ink)),
-              ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SoftButton(label: '履歴を消す', height: 28, onTap: () => unawaited(app.providers.clearRecent())),
-            ),
-          ],
-        ]),
-      ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SoftButton(label: '履歴を消す', height: 32, onTap: () => unawaited(app.providers.clearRecent())),
+          ),
+        ),
+      ],
     ];
   }
 
   // ---- which models this key can use ----
 
-  List<Widget> _availability(BuildContext context, AppSettings s, void Function(AppSettings Function(AppSettings)) set) {
-    final c = context.c;
-
-    ValuePill pill(String text, List<int> values, int current, AppSettings Function(AppSettings, int) change) => ValuePill(
-          text,
-          onTap: () {
-            final i = values.indexOf(current);
-            set((x) => change(x, values[(i + 1) % values.length]));
-          },
-        );
-
+  List<Widget> _availability(BuildContext context, SettingsRows rows) {
+    final s = rows.s;
     return [
-      const SectionTitle('使えるモデルの確認'),
-      ArceCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            '提供元のモデル一覧は、そのサービスが持っているモデルです。いまのキー（たとえば Gemini の無料枠）で使えるとは限りません。'
-            '使えないモデルは、いま設定しているモデルだけを調べます（モデルの一覧の「設定中のモデルを確かめる」。答えるモデル・分担モードのモデル・タイトル用のモデル）。'
+      const SectionTitle(
+        '使えるか',
+        info: '提供元のモデル一覧は、そのサービスが持っているモデルです。いまのキー（たとえば Gemini の無料枠）で使えるとは限りません。'
+            '使えないモデルは、いま設定しているモデルだけを調べます（答えるモデル・分担モードのモデル・タイトル用のモデル）。'
             'まず、そのキーで読めるモデル一覧（Gemini なら models.list）を取り、一覧にないモデルや、チャットに対応していないモデルに印を付けます（問い合わせも回数も使いません）。'
-            '一覧にあっても、無料枠などで使えないことがあります。それは、下のスイッチで短い問い合わせも送るか、実際に送って「このキーでは使えない」と返ったときに、印が付きます。'
-            'モデルを選んだときにも、自動で確かめます。印は灰色の表示と理由で出て、最後に並びます。'
-            '覚えているのは、使える・使えないとその理由、調べた時刻だけです（キーも、やり取りの内容も保存しません）。'
-            '印は、下の日数が過ぎると外れます（プランは変わるため）。',
-            style: ts(context, 10, color: c.muted, height: 1.6),
-          ),
-          const SizedBox(height: 6),
-          SettingRow(
-            icon: ArceSvg.eye,
-            title: '使えないと分かったモデルを、選択肢から隠す',
-            subtitle: 'オフ（既定）では、灰色にして最後に並べます。使っているモデルは、隠れません',
-            trailing: ArceSwitch(value: s.hideUnusableModels, onChanged: (v) => set((x) => x.copyWith(hideUnusableModels: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.shield,
-            title: 'モデルを選んだとき、そのモデルを 1 回だけ確かめる',
-            subtitle: '答えるモデルを変えたとき、そのモデル 1 つを確かめます（モデル一覧で判断します。印が新しければ確かめません）。使えないときは、そう知らせます',
-            trailing: ArceSwitch(value: s.autoCheckSelectedModel, onChanged: (v) => set((x) => x.copyWith(autoCheckSelectedModel: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.bolt,
-            title: '一覧にあるモデルにも、短い問い合わせを 1 回送る',
-            subtitle: 'オフ（既定）では、モデル一覧だけで判断します（回数を使いません）。オンにすると、無料枠で使えないモデルまで分かります（確かめるたびに、回数を 1 回ずつ使います）',
-            trailing: ArceSwitch(value: s.modelCheckAsksToo, onChanged: (v) => set((x) => x.copyWith(modelCheckAsksToo: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.alert,
-            title: '送信で使えないと分かったら、印を付ける',
-            subtitle: '「このキー（プラン）では使えない」という答えが返ったモデルに、印を付けます',
-            trailing: ArceSwitch(value: s.markBlockedModels, onChanged: (v) => set((x) => x.copyWith(markBlockedModels: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.clock,
-            title: '印を信じる日数',
-            subtitle: 'この日数が過ぎた印は外します',
-            trailing: pill('${s.modelAvailabilityTrustDays} 日', const [1, 3, 7, 14, 30, 90], s.modelAvailabilityTrustDays, (x, v) => x.copyWith(modelAvailabilityTrustDays: v)),
-          ),
-          SettingRow(
-            icon: ArceSvg.bolt,
-            title: '確かめるときの同時の数',
-            subtitle: '「設定中のモデルを確かめる」が、同時に問い合わせるモデルの数',
-            trailing: pill('${s.modelProbeConcurrency}', const [1, 2, 3, 5, 8], s.modelProbeConcurrency, (x, v) => x.copyWith(modelProbeConcurrency: v)),
-          ),
-          SettingRow(
-            icon: ArceSvg.clockCircle,
-            title: '確かめるときの待ち時間',
-            subtitle: '1 つのモデルの返事を待つ時間。過ぎたら一時的な失敗として扱い、印は付けません',
-            trailing: pill('${s.modelProbeTimeoutSeconds} 秒', const [10, 20, 30, 60, 120], s.modelProbeTimeoutSeconds, (x, v) => x.copyWith(modelProbeTimeoutSeconds: v)),
-          ),
-          SettingRow(
-            icon: ArceSvg.close,
-            title: '印をすべて消す',
-            subtitle: '覚えている「使える・使えない」を、すべて忘れます（${app.availability.length} 件）',
-            last: true,
-            trailing: SoftButton(label: '消す', height: 28, onTap: app.availability.length == 0 ? null : () => unawaited(app.availability.clear())),
-          ),
-        ]),
+            '一覧にあっても、無料枠などで使えないことがあります。それは、短い問い合わせも送るか、実際に送って「このキーでは使えない」と返ったときに、印が付きます。'
+            '印は灰色の表示と理由で出て、最後に並びます。覚えているのは、使える・使えないとその理由、調べた時刻だけです（キーも、やり取りの内容も保存しません）。',
+      ),
+      rows.toggle('hideUnusableModels', '使えないものを隠す', s.hideUnusableModels, (x, v) => x.copyWith(hideUnusableModels: v),
+          info: 'オフ（既定）では、使えないと分かったモデルを灰色にして最後に並べます。使っているモデルは、隠れません。'),
+      rows.toggle('autoCheckSelectedModel', '選んだときに確かめる', s.autoCheckSelectedModel, (x, v) => x.copyWith(autoCheckSelectedModel: v),
+          info: '答えるモデルを変えたとき、そのモデル 1 つを確かめます（モデル一覧で判断します。印が新しければ確かめません）。使えないときは、そう知らせます。'),
+      rows.toggle('modelCheckAsksToo', '短い問い合わせも送る', s.modelCheckAsksToo, (x, v) => x.copyWith(modelCheckAsksToo: v),
+          info: 'オフ（既定）では、モデル一覧だけで判断します（回数を使いません）。オンにすると、無料枠で使えないモデルまで分かります（確かめるたびに、回数を 1 回ずつ使います）。'),
+      rows.toggle('markBlockedModels', '送信で分かったら印', s.markBlockedModels, (x, v) => x.copyWith(markBlockedModels: v),
+          info: '「このキー（プラン）では使えない」という答えが返ったモデルに、印を付けます。'),
+      rows.cycle<int>('modelAvailabilityTrustDays', '印を信じる日数', s.modelAvailabilityTrustDays, const [1, 3, 7, 14, 30, 90], (x, v) => x.copyWith(modelAvailabilityTrustDays: v),
+          unit: ' 日', info: 'この日数が過ぎた印は外します（プランは変わるため）。'),
+      rows.cycle<int>('modelProbeConcurrency', '確かめる同時数', s.modelProbeConcurrency, const [1, 2, 3, 5, 8], (x, v) => x.copyWith(modelProbeConcurrency: v),
+          info: '「設定中のモデルを確かめる」が、同時に問い合わせるモデルの数です。'),
+      rows.cycle<int>('modelProbeTimeoutSeconds', '確かめる待ち時間', s.modelProbeTimeoutSeconds, const [10, 20, 30, 60, 120], (x, v) => x.copyWith(modelProbeTimeoutSeconds: v),
+          unit: ' 秒', info: '1 つのモデルの返事を待つ時間です。過ぎたら一時的な失敗として扱い、印は付けません。'),
+      SettingRow(
+        title: '印をすべて消す',
+        subtitle: '${app.availability.length} 件',
+        dynamicNote: true,
+        info: '覚えている「使える・使えない」を、すべて忘れます。',
+        last: true,
+        trailing: SoftButton(label: '消す', height: 32, onTap: app.availability.length == 0 ? null : () => unawaited(app.availability.clear())),
       ),
     ];
   }
 
   // ---- fallback ----
 
-  List<Widget> _fallback(BuildContext context, AppSettings s, void Function(AppSettings Function(AppSettings)) set) {
+  List<Widget> _fallback(BuildContext context, SettingsRows rows) {
     final c = context.c;
     final rules = app.providers.fallbackRules;
     return [
-      const SectionTitle('フォールバック（使えないとき、別のモデルへ）'),
-      ArceCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            '使っているモデルが 403・429・5xx などで答えられないとき、決めておいた別のモデルに自動で切り替えます。'
+      const SectionTitle(
+        '切り替え',
+        info: '使っているモデルが 403・429・5xx などで答えられないとき、決めておいた別のモデルに自動で切り替えます（フォールバック）。'
             '例: OrcaRouter の無料モデルが使えなければ、DeepInfra の DeepSeek を使う。'
             '返信を書き始めたあとの失敗では切り替えません（途中まで書いたモデルのままにします）。'
             '切り替えると、会話の内容は切り替え先の提供元にも送られます。そのためルールはこの画面だけで決め、チャットからは変えられません。',
-            style: ts(context, 10, color: c.muted, height: 1.6),
-          ),
-          const SizedBox(height: 6),
-          SettingRow(
-            icon: ArceSvg.shield,
-            title: 'フォールバックを使う',
-            subtitle: 'オフにすると、ルールは残したまま、切り替えません',
-            last: rules.isEmpty,
-            trailing: ArceSwitch(value: s.fallbackEnabled, onChanged: (v) => set((x) => x.copyWith(fallbackEnabled: v))),
-          ),
-          for (var i = 0; i < rules.length; i++)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.line))),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(refLabel(rules[i].from), style: ts(context, 11.5, weight: FontWeight.w700)),
-                    for (var t = 0; t < rules[i].targets.length; t++)
-                      Text('${t + 1}. ${refLabel(rules[i].targets[t])}', style: ts(context, 10, color: c.muted)),
-                    Text(
-                      rules[i].statuses.isEmpty ? '切り替える失敗: 既定' : '切り替える失敗: ${(rules[i].statuses.toList()..sort()).join('・')} と 5xx・接続の失敗',
-                      style: ts(context, 9, color: c.faint),
-                    ),
-                  ]),
+      ),
+      rows.toggle('fallbackEnabled', 'フォールバックを使う', rows.s.fallbackEnabled, (x, v) => x.copyWith(fallbackEnabled: v),
+          info: 'オフにすると、ルールは残したまま、切り替えません。', last: rules.isEmpty),
+      for (var i = 0; i < rules.length; i++)
+        SettingsRowFrame(
+          title: refLabel(rules[i].from),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(refLabel(rules[i].from), style: ts(context, 12, weight: FontWeight.w700)),
+                for (var t = 0; t < rules[i].targets.length; t++) Text('${t + 1}. ${refLabel(rules[i].targets[t])}', style: ts(context, 10.5, color: c.muted)),
+                Text(
+                  rules[i].statuses.isEmpty ? '切り替える失敗: 既定' : '切り替える失敗: ${(rules[i].statuses.toList()..sort()).join('・')} と 5xx・接続の失敗',
+                  style: ts(context, 9.5, color: c.faint),
                 ),
-                IconTap(svg: ArceSvg.pencil, size: 15, tooltip: '編集', onTap: () => _editRule(rules[i])),
-                const SizedBox(width: 8),
-                IconTap(svg: ArceSvg.close, size: 15, tooltip: '削除', onTap: () => _deleteRule(rules[i])),
               ]),
             ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SoftButton(label: 'ルールを追加', svg: ArceSvg.plus, onTap: () => _editRule(null)),
-          ),
-        ]),
+            IconTap(svg: ArceSvg.pencil, size: 15, tooltip: '編集', onTap: () => _editRule(rules[i])),
+            IconTap(svg: ArceSvg.close, size: 15, tooltip: '削除', onTap: () => _deleteRule(rules[i])),
+          ]),
+        ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SoftButton(label: 'ルールを追加', svg: ArceSvg.plus, onTap: () => _editRule(null)),
+        ),
       ),
     ];
   }
 
   // ---- token precheck ----
 
-  List<Widget> _tokens(BuildContext context, AppSettings s, void Function(AppSettings Function(AppSettings)) set) {
-    final c = context.c;
+  List<Widget> _tokens(BuildContext context, SettingsRows rows) {
+    final s = rows.s;
     final active = app.providers.activeModel;
     return [
-      const SectionTitle('送る前のトークン長のチェック'),
-      ArceCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            '送る前に、指示とツールの定義（MCP サーバーが公開するものを含む）の長さを見積もります。'
+      const SectionTitle(
+        '送る前のチェック',
+        info: '送る前に、指示とツールの定義（MCP サーバーが公開するものを含む）の長さを見積もります。'
             'モデルの文脈に収まらないと分かったら、待たせずに先にエラーにして、どの MCP サーバーが大きいかを知らせます。'
             '文脈の長さが分からないモデルは調べられません。見積もりは目安です。',
-            style: ts(context, 10, color: c.muted, height: 1.6),
-          ),
-          const SizedBox(height: 6),
-          SettingRow(
-            icon: ArceSvg.shield,
-            title: '送る前にチェックする',
-            subtitle: active?.contextTokens == null ? '使用中のモデルは文脈の長さが未設定です（モデルの編集の「取得」で調べられます）' : '使用中のモデルの文脈: ${active!.contextTokens} トークン',
-            trailing: ArceSwitch(value: s.tokenPrecheck, onChanged: (v) => set((x) => x.copyWith(tokenPrecheck: v))),
-          ),
-          SettingRow(
-            icon: ArceSvg.sliders2,
-            title: '指示とツール定義に使ってよい割合',
-            subtitle: 'これを超えると、送らずにエラーにします',
-            trailing: ValuePill(
-              '${s.tokenOverheadPercent}%',
-              onTap: () {
-                const values = [40, 50, 60, 70, 80, 90, 100];
-                final i = values.indexOf(s.tokenOverheadPercent);
-                set((x) => x.copyWith(tokenOverheadPercent: values[(i + 1) % values.length]));
-              },
-            ),
-          ),
-          SettingRow(
-            icon: ArceSvg.search,
-            title: 'MCP サーバーのツール定義の大きさ',
-            subtitle: '有効なサーバーに聞いて、毎回の送信に足されるトークン数を調べます',
-            last: _mcpNote == null,
-            trailing: SoftButton(label: _mcpBusy ? '調べ中…' : '調べる', height: 28, onTap: _mcpBusy ? null : _probeMcp),
-          ),
-          if (_mcpNote != null) Text(_mcpNote!, style: ts(context, 10, color: c.muted, height: 1.6)),
-        ]),
       ),
+      rows.toggle('tokenPrecheck', '送る前に確かめる', s.tokenPrecheck, (x, v) => x.copyWith(tokenPrecheck: v),
+          subtitle: active?.contextTokens == null ? '文脈の長さが未設定です' : '文脈: ${active!.contextTokens} トークン',
+          info: '使用中のモデルの文脈の長さは、モデルの編集の「上限を取得」で調べられます。'),
+      rows.cycle<int>('tokenOverheadPercent', '指示の割合の上限', s.tokenOverheadPercent, const [40, 50, 60, 70, 80, 90, 100], (x, v) => x.copyWith(tokenOverheadPercent: v),
+          unit: '%', info: '指示とツール定義に使ってよい割合です。これを超えると、送らずにエラーにします。'),
+      SettingRow(
+        title: 'ツール定義の大きさ',
+        subtitle: _mcpNote == null ? '' : '',
+        info: '有効な MCP サーバーに聞いて、毎回の送信に足されるトークン数を調べます。',
+        last: _mcpNote == null,
+        trailing: SoftButton(label: _mcpBusy ? '調べ中…' : '調べる', height: 32, onTap: _mcpBusy ? null : _probeMcp),
+      ),
+      if (_mcpNote != null) SettingsNote(_mcpNote!),
     ];
   }
 }
@@ -515,12 +400,12 @@ class _RuleEditorState extends State<_RuleEditor> {
           Text('どのモデルが使えないとき', style: ts(context, 11, weight: FontWeight.w700)),
           const SizedBox(height: 6),
           InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
             onTap: _pickFrom,
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.line)),
+              decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: c.line)),
               child: Row(children: [
                 Expanded(child: Text(_from.isEmpty ? '選んでください' : widget.label(_from), style: ts(context, 11.5, weight: FontWeight.w600, color: _from.isEmpty ? c.muted : c.ink))),
                 ArceIcon(ArceSvg.chevronDown, size: 14, color: c.muted),

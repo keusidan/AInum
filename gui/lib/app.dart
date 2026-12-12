@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'services/app_controller.dart';
 import 'services/error_hooks.dart';
+import 'services/sharing_service.dart';
 import 'ui/app_scope.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -19,6 +22,8 @@ class _BootstrapState extends State<Bootstrap> {
   late final Future<AppController> _app = AppController.create().then((app) {
     // errors nobody caught are reported (only in the app itself: tests have their own handlers)
     installErrorHooks((error, stack) => app.reportProblem('crash', '$error', error: error, stack: stack));
+    // the sharing page's backend (guest and owner side); a failure here must not stop the app
+    unawaited(SharingService.install(app).then<void>((_) {}, onError: (Object e, StackTrace s) => app.reportProblem('sharing', '$e', error: e, stack: s)));
     return app;
   });
 

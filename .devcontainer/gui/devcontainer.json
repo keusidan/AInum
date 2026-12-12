@@ -1,5 +1,5 @@
 {
-  "name": "arce.ai-gui (Linux + Android verify)",
+  "name": "AInum GUI (Linux + Android verify)",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "features": {
     "ghcr.io/devcontainers/features/sshd:1": {
@@ -44,7 +44,7 @@
     "-lc",
     "set -euxo pipefail\nsudo apt-get update\nsudo apt-get install -y --no-install-recommends \\\n  clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev \\\n  libwebkit2gtk-4.1-dev libsecret-1-dev libjsoncpp-dev libsqlite3-dev \\\n  libayatana-appindicator3-dev librsvg2-dev xvfb \\\n  curl git unzip xz-utils zip libglu1-mesa chromium-browser\nif [ ! -d /opt/flutter ]; then sudo git clone --depth 1 -b stable https://github.com/flutter/flutter.git /opt/flutter; fi\nsudo chown -R vscode:vscode /opt/flutter\nexport PATH=/opt/flutter/bin:$PATH\nflutter --version\nflutter precache --linux\nsudo mkdir -p /opt/android-sdk/cmdline-tools\nif [ ! -d /opt/android-sdk/cmdline-tools/latest ]; then \\\n  curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/android-cmdline-tools.zip && \\\n  unzip -q /tmp/android-cmdline-tools.zip -d /tmp/android-cmdline-tools && \\\n  sudo mv /tmp/android-cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest && \\\n  rm -rf /tmp/android-cmdline-tools /tmp/android-cmdline-tools.zip; \\\nfi\nsudo chown -R vscode:vscode /opt/android-sdk\nexport ANDROID_SDK_ROOT=/opt/android-sdk\nexport PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH\nyes | sdkmanager --licenses || true\nsdkmanager --install 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'emulator'\nflutter doctor -v || true"
   ],
-  "postCreateCommand": "export PATH=/opt/flutter/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH && flutter pub get && flutter config --enable-linux-desktop",
+  "postCreateCommand": "export PATH=/opt/flutter/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH && cd gui && flutter pub get && flutter config --enable-linux-desktop",
   "customizations": {
     "vscode": {
       "extensions": [

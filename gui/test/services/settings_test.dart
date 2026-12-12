@@ -36,10 +36,10 @@ void main() {
     expect(damaged.thinking, isTrue);
   });
 
-  test('a save from before the move (keusidan/arce.ai) looks for updates and sends reports to keusidan/arce.ai-gui', () {
+  test('a save from before the move (keusidan/arce.ai) looks for updates and sends reports to keusidan/AInum', () {
     final old = AppSettings.fromJson({'updateRepo': 'keusidan/arce.ai', 'errorReportRepo': 'keusidan/arce.ai'});
-    expect((old.updateRepo, old.errorReportRepo), ('keusidan/arce.ai-gui', 'keusidan/arce.ai-gui'));
-    expect(const AppSettings().updateRepo, 'keusidan/arce.ai-gui');
+    expect((old.updateRepo, old.errorReportRepo), ('keusidan/AInum', 'keusidan/AInum'));
+    expect(const AppSettings().updateRepo, 'keusidan/AInum');
     final mine = AppSettings.fromJson({'updateRepo': 'me/fork', 'errorReportRepo': 'me/fork'});
     expect((mine.updateRepo, mine.errorReportRepo), ('me/fork', 'me/fork'), reason: 'a repository the user typed is kept');
   });

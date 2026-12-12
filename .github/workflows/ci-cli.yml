@@ -1,12 +1,40 @@
-name: ci
+# The `arce` command line and the `ainum` launcher on the three desktop systems. (The format check and
+# the whole workspace are in ci-base.yml; here the two binaries are built and tested where they run.)
+# Read-only: it publishes nothing and has no secrets.
+#
+# cli/ and ainum/ are built on rust/, which reads the golden vectors in spec/, so those start it too.
+name: CI cli
 
 on:
   push:
-    branches: [dev, main]
+    branches: ["**"]
+    tags-ignore: ["**"]
+    paths:
+      - cli/**
+      - ainum/**
+      - rust/**
+      - spec/**
+      - Cargo.toml
+      - Cargo.lock
+      - rustfmt.toml
+      - .github/workflows/ci-cli.yml
   pull_request:
+    paths:
+      - cli/**
+      - ainum/**
+      - rust/**
+      - spec/**
+      - Cargo.toml
+      - Cargo.lock
+      - rustfmt.toml
+      - .github/workflows/ci-cli.yml
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-cli-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -15,12 +43,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy -p arce-ai-cli -p ainum --all-targets -- -D warnings
+      - run: cargo test -p arce-ai-cli -p ainum

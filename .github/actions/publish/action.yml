@@ -1,5 +1,8 @@
 # Adds the files of a build to the GitHub release of its tag, creating the release when it is missing.
-# Used by the release-<platform>.yml workflows.
+# Used by the GUI's release-<platform>.yml workflows (not by release-ainum.yml, which stays independent).
+#
+# Last line of defense: it refuses to run on a branch other than main (a tag run is allowed; the
+# prepare action already checked that the tag is on main). Nothing can be published from claude/**.
 #
 # Why --target is tried twice: GITHUB_TOKEN may not create a tag at a commit that adds or changes a
 # file under .github/workflows (that takes the `workflows` permission, which only a person's or an
@@ -21,7 +24,7 @@ inputs:
     required: false
     default: "false"
   dir:
-    description: Folder with the files to upload
+    description: Folder with the files to upload, from the root of the repository (e.g. gui/dist)
     required: false
     default: dist
   sha:
@@ -46,6 +49,10 @@ runs:
         DIR: ${{ inputs.dir }}
         BUILT_SHA: ${{ inputs.sha }}
       run: |
+        if [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+          echo "::error::Refusing to publish $TAG from branch '$GITHUB_REF_NAME': releases come from main or a tag only"
+          exit 1
+        fi
         if gh release view "$TAG" > /dev/null 2>&1; then
           echo "Release $TAG exists; adding the files to it"
         else

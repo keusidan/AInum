@@ -1,23 +1,26 @@
+# Runs one UI flow test of the Flutter app (gui/) on an Android emulator. Read-only; publishes nothing.
 name: Android Emulator Verification
 
 on:
   workflow_dispatch:
   push:
-    branches: [dev]
+    branches: [main]
     paths:
       - '.github/workflows/android-emulator-verify.yml'
-      - 'lib/**'
-      - 'test/ui/practicality_flow_test.dart'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
+      - 'gui/lib/**'
+      - 'gui/test/ui/practicality_flow_test.dart'
+      - 'gui/pubspec.yaml'
+      - 'gui/pubspec.lock'
+      - 'dart/**'
   pull_request:
-    branches: [dev]
+    branches: [main]
     paths:
       - '.github/workflows/android-emulator-verify.yml'
-      - 'lib/**'
-      - 'test/ui/practicality_flow_test.dart'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
+      - 'gui/lib/**'
+      - 'gui/test/ui/practicality_flow_test.dart'
+      - 'gui/pubspec.yaml'
+      - 'gui/pubspec.lock'
+      - 'dart/**'
 
 permissions:
   contents: read
@@ -28,7 +31,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Enable KVM
         run: |
@@ -47,8 +50,10 @@ jobs:
         with:
           channel: stable
           cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
 
       - name: Flutter pub get
+        working-directory: gui
         run: flutter pub get
 
       - name: Run Android emulator verification
@@ -59,4 +64,5 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
+          working-directory: gui
           script: flutter test test/ui/practicality_flow_test.dart

@@ -173,7 +173,7 @@ class _Cube extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: 42,
         height: 42,
-        decoration: BoxDecoration(color: context.c.accentSoft, borderRadius: BorderRadius.circular(13)),
+        decoration: BoxDecoration(color: context.c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
         alignment: Alignment.center,
         child: ArceIcon(ArceSvg.cube, size: 23, color: context.c.accent),
       );
@@ -192,7 +192,7 @@ class _Alert extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(13)),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: const EdgeInsets.only(top: 1), child: ArceIcon(ArceSvg.alert, size: 18, color: fg)),
         const SizedBox(width: 10),
@@ -263,7 +263,7 @@ class _ModelCard extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: c.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           border: Border.all(color: selected ? c.accent : c.line),
           boxShadow: selected ? [BoxShadow(color: c.accent.withValues(alpha: .12), spreadRadius: 2)] : null,
         ),
@@ -272,7 +272,7 @@ class _ModelCard extends StatelessWidget {
             Container(
               width: 36,
               height: 36,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(11)),
+              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
               alignment: Alignment.center,
               child: ArceIcon(ArceSvg.cube, size: 20, color: c.accent),
             ),

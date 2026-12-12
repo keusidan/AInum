@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:arce_ai/core/settings_search.dart';
 import 'package:arce_ai/core/settings_spec.dart';
-import 'package:arce_ai/services/app_controller.dart' show SettingsSection;
 import 'package:arce_ai/services/settings.dart';
 import 'package:arce_ai/ui/settings_index.dart';
+import 'package:arce_ai/ui/settings_pages.dart' show settingsPages;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The text of every file of the UI, as one string: what the screen can say is in it.
@@ -17,48 +17,70 @@ void main() {
   final rows = [for (final e in settingsIndex) if (!e.isGroup) e];
   final groups = [for (final e in settingsIndex) if (e.isGroup) e];
 
-  group('the groups', () {
-    test('every group of the settings screen has one entry, and there is no other', () {
-      expect([for (final g in groups) g.sectionId]..sort(), [for (final s in SettingsSection.values) s.name]..sort());
+  group('the pages', () {
+    test('every page of the settings screen has one entry, and there is no other', () {
+      expect([for (final g in groups) g.sectionId]..sort(), [for (final p in settingsPages) p.id]..sort());
       expect(groups.map((g) => g.sectionId).toSet(), hasLength(groups.length));
       for (final g in groups) {
-        expect(g.title, settingsSectionTitle(SettingsSection.values.byName(g.sectionId)));
+        expect(g.title, settingsPageTitles[g.sectionId]);
         expect(g.settingKey, isNull);
       }
     });
 
-    test('every group has rows of its own', () {
-      for (final section in SettingsSection.values) {
-        expect(rows.where((e) => e.sectionId == section.name), isNotEmpty, reason: section.name);
+    test('the index says the same page names and hints as the settings list', () {
+      expect(settingsPageTitles.keys.toSet(), {for (final p in settingsPages) p.id});
+      for (final page in settingsPages) {
+        expect(page.title, settingsPageTitles[page.id], reason: page.id);
+        expect(groups.firstWhere((g) => g.sectionId == page.id).subtitle, page.hint, reason: page.id);
       }
     });
 
-    test('every entry says a group that exists', () {
-      final names = {for (final s in SettingsSection.values) s.name};
+    test('every page has rows of its own', () {
+      for (final page in settingsPages) {
+        expect(rows.where((e) => e.sectionId.split('.').first == page.id), isNotEmpty, reason: page.id);
+      }
+    });
+
+    test('every entry says a page or a group of a page that exists', () {
       for (final e in settingsIndex) {
-        expect(names, contains(e.sectionId), reason: e.title);
+        if (e.isGroup) {
+          expect(settingsPageTitles, contains(e.sectionId), reason: e.title);
+        } else {
+          expect(settingsAnchorTitles, contains(e.sectionId), reason: '${e.title}: ${e.sectionId}');
+        }
+      }
+      for (final anchor in settingsAnchorTitles.keys) {
+        expect(settingsPageTitles, contains(anchor.split('.').first), reason: anchor);
       }
     });
 
-    test('the title of a group finds the group, first', () {
-      for (final section in SettingsSection.values) {
-        final title = settingsSectionTitle(section);
-        final hits = SettingsSearch.search(settingsIndex, title);
-        expect(hits, isNotEmpty, reason: title);
-        expect(hits.first.entry.isGroup, isTrue, reason: '$title: the group is the first hit');
-        expect(hits.first.entry.sectionId, section.name, reason: title);
+    test('the title of a page finds the page, first', () {
+      for (final page in settingsPages) {
+        final hits = SettingsSearch.search(settingsIndex, page.title);
+        expect(hits, isNotEmpty, reason: page.title);
+        expect(hits.first.entry.isGroup, isTrue, reason: '${page.title}: the page is the first hit');
+        expect(hits.first.entry.sectionId, page.id, reason: page.title);
       }
     });
 
-    test('the titles are the ones the screen has (read from the group list of the settings page, when it is there)', () {
-      final source = File('lib/ui/settings_page.dart').readAsStringSync();
-      final found = RegExp(r"SettingsGroup\(SettingsSection\.(\w+),\s*ArceSvg\.\w+,\s*'([^']*)',\s*'([^']*)'\)").allMatches(source).toList();
-      if (found.isEmpty) return; // the list moved: the other tests still guard the index
-      expect(found, hasLength(SettingsSection.values.length));
-      for (final m in found) {
-        final section = SettingsSection.values.byName(m.group(1)!);
-        expect(settingsSectionTitle(section), m.group(2), reason: section.name);
-        expect(groups.firstWhere((g) => g.sectionId == section.name).subtitle, m.group(3), reason: section.name);
+    test('a hit says where it is: the page and the group', () {
+      expect(settingsBreadcrumb('chat.commands'), 'チャットと作業 › コマンド実行');
+      expect(settingsBreadcrumb('share.status'), '共有', reason: 'a group that is the page says it once');
+      expect(settingsBreadcrumb('models'), 'モデル設定');
+      for (final anchor in settingsAnchorTitles.keys) {
+        expect(settingsBreadcrumb(anchor), startsWith(settingsPageTitle(anchor)));
+      }
+    });
+
+    test('a row inside a 詳細 says which one, so that the search can open it', () {
+      final entry = rows.firstWhere((e) => e.title == 'top_k');
+      expect(settingsDisclosureOf(entry), 'models.local');
+      expect(settingsDisclosureOf(rows.firstWhere((e) => e.title == '口調')), isNull, reason: 'a row that is always visible has none');
+    });
+
+    test('the search results are short: no entry carries a long note (the notes are behind the (i))', () {
+      for (final e in settingsIndex) {
+        expect(e.subtitle.length, lessThanOrEqualTo(28), reason: '${e.sectionId}: ${e.title}');
       }
     });
   });
@@ -150,14 +172,16 @@ void main() {
     Set<String> sections(String query) => {for (final h in find(query)) h.entry.sectionId};
     Set<String?> keys(String query) => {for (final h in find(query)) h.entry.settingKey};
 
-    test('通知 finds the four notification settings, first', () {
+    test('通知 finds the page that has them, and then the four notification settings', () {
       final hits = find('通知');
-      expect(hits.take(4).map((h) => h.entry.settingKey).toSet(), {'notifyNeedsYou', 'notifyDone', 'notifyFailed', 'notifyOnlyAway'});
+      expect(hits.first.entry.isGroup, isTrue);
+      expect(hits.first.entry.sectionId, 'look');
+      expect(hits.skip(1).take(4).map((h) => h.entry.settingKey).toSet(), {'notifyNeedsYou', 'notifyDone', 'notifyFailed', 'notifyOnlyAway'});
     });
 
     test('トークン, token and とーくん find the token rows of every group that has one', () {
       for (final query in ['トークン', 'token', 'とーくん', 'ＴＯＫＥＮ']) {
-        expect(sections(query), containsAll(['mcp', 'update', 'reports', 'providers', 'shell']), reason: query);
+        expect(sections(query), containsAll(['chat.mcp', 'adv.update', 'data.reports', 'models.provider', 'data.secrets']), reason: query);
       }
     });
 
@@ -191,19 +215,19 @@ void main() {
     });
 
     test('秘密 and 環境変数 find the secrets for commands', () {
-      expect(find('秘密').take(2).map((h) => h.entry.title).toSet(), {'秘密を追加', '秘密（モデルが {{secret:ID}} で使う）'}, reason: 'the two rows with it in the title come first');
+      expect(find('秘密').take(2).map((h) => h.entry.title).toSet(), {'秘密を追加', '秘密'}, reason: 'the two rows with it as their title come first');
       expect(keys('秘密'), contains('shellSecrets'));
       expect(keys('環境変数'), contains('shellSecrets'));
     });
 
     test('the tools people name find the Linux environment', () {
       for (final query in ['opencode', 'agy', 'antigravity', 'proot', 'ubuntu']) {
-        expect(sections(query), contains('shell'), reason: query);
+        expect(sections(query), contains('chat.commands'), reason: query);
       }
     });
 
     test('通知 does not find the update settings, and a word nobody wrote finds nothing', () {
-      expect(sections('通知'), isNot(contains('update')));
+      expect(sections('通知'), isNot(contains('adv.update')));
       expect(find('ほげふがぴよ'), isEmpty);
       expect(find(''), isEmpty);
     });

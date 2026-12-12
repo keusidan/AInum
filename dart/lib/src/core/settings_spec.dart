@@ -865,6 +865,12 @@ abstract final class AgentSettings {
     'desktopContainerImage',
     'desktopContainerName',
     'desktopContainerNetwork',
+    // which providers and models are switched off or hidden: a message must not turn a provider the owner relies on off
+    'disabledProviders',
+    'hiddenModels',
+    // sharing a provider with other people: a message must not open the owner's provider to anyone or repoint the relay
+    'sharingOwnerEnabled',
+    'sharingRelayUrl',
   };
 
   static bool isEditable(String key) => specs.containsKey(key);

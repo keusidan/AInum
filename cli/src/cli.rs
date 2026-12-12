@@ -59,6 +59,9 @@ struct Cli {
     /// セッションを保存しない
     #[arg(long)]
     no_session: bool,
+    /// 全画面ではなく、1 行ずつの表示で使う
+    #[arg(long)]
+    no_tui: bool,
     /// 作業フォルダ（既定は今のフォルダ）
     #[arg(short = 'C', long)]
     cwd: Option<PathBuf>,
@@ -101,6 +104,11 @@ enum Command {
         /// 信頼をやめる
         #[arg(long)]
         off: bool,
+    },
+    /// 共有（キーを渡さずに、モデルをほかの人に使ってもらう・使わせてもらう）
+    Share {
+        #[command(subcommand)]
+        action: crate::share::cmd::ShareCmd,
     },
     /// 設定・キー・接続を確かめる
     Doctor {
@@ -241,11 +249,20 @@ async fn run(cli: Cli) -> Result<i32> {
         return headless(&cli, &prompt).await;
     }
     let opt = options(&cli, true);
+    let first = (!prompt.trim().is_empty()).then_some(prompt);
+    let ui_extras = settings::ui_extras(&Paths::detect(), &app::working_dir(&opt)?);
+    if crate::tui::use_tui(cli.no_tui, ui_extras.tui) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let ui_tx = tx.clone();
+        let c = app::build(&opt, move |_| -> Arc<dyn Ui> { Arc::new(crate::tui::bridge::TuiUi::new(ui_tx)) }).await?;
+        crate::tui::run(c, tx, rx, first).await?;
+        return Ok(0);
+    }
     let c = app::build(&opt, |s| -> Arc<dyn Ui> {
         Arc::new(TerminalUi::new(true, s.ui.markdown, s.ui.show_thinking, s.ui.run_summary, s.ui.code_fold_lines, false))
     })
     .await?;
-    crate::repl::run(c, (!prompt.trim().is_empty()).then_some(prompt)).await?;
+    crate::repl::run(c, first).await?;
     Ok(0)
 }
 
@@ -315,7 +332,7 @@ fn user_file_value(paths: &Paths) -> Result<Value> {
     Ok(settings::read_toml(&paths.settings_file())?.unwrap_or(json!({})))
 }
 
-fn user_providers(paths: &Paths) -> Result<Vec<ProviderConfig>> {
+pub(crate) fn user_providers(paths: &Paths) -> Result<Vec<ProviderConfig>> {
     let v = user_file_value(paths)?;
     Ok(match v.get("providers") {
         Some(p) => serde_json::from_value(p.clone()).context("settings.toml の providers が読めません")?,
@@ -323,7 +340,7 @@ fn user_providers(paths: &Paths) -> Result<Vec<ProviderConfig>> {
     })
 }
 
-fn save_providers(paths: &Paths, list: &[ProviderConfig]) -> Result<()> {
+pub(crate) fn save_providers(paths: &Paths, list: &[ProviderConfig]) -> Result<()> {
     settings::persist(&paths.settings_file(), "providers", serde_json::to_value(list)?)
 }
 
@@ -340,9 +357,23 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 let loaded = settings::load(&paths, &cwd)?;
                 let t: toml::Value = serde_json::from_value(strip_null(serde_json::to_value(&loaded.settings)?))?;
                 print!("{}", toml::to_string_pretty(&t)?);
+                println!("\n[share]");
+                let share = settings::ShareSettings::load(&paths);
+                for (key, _, _) in settings::SHARE_KEYS {
+                    if let Some(v) = share.get(key) {
+                        println!("{} = {v}", &key["share.".len()..]);
+                    }
+                }
                 for w in loaded.warnings {
                     eprintln!("{} {w}", crate::theme::amber("▲"));
                 }
+            }
+            ConfigCmd::Get { key } if settings::is_share_key(key) => {
+                let v = settings::ShareSettings::load(&paths).get(key).unwrap_or_default();
+                println!("{}", if let Value::String(s) = &v { s.clone() } else { v.to_string() });
+            }
+            ConfigCmd::Get { key } if settings::is_cli_only(key) => {
+                println!("{}", settings::ui_extras(&paths, &cwd).get(key).unwrap_or_default());
             }
             ConfigCmd::Get { key } => {
                 let loaded = settings::load(&paths, &cwd)?;
@@ -351,14 +382,36 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                     None => bail!("{key} は設定の名前ではありません"),
                 }
             }
+            ConfigCmd::Set { key, value, project } if settings::is_share_key(key) => {
+                if *project {
+                    bail!(
+                        "{key} はあなた自身の設定です。プロジェクトの設定には書けません（共有の設定は、複製したプロジェクトからは決められません）"
+                    );
+                }
+                let kind = settings::SHARE_KEYS.iter().find(|(k, _, _)| k == key).map(|(_, _, k)| *k);
+                // a text setting keeps what was typed ("123" stays text); the others read as JSON
+                let parsed: Value = match kind {
+                    Some(settings::ShareKind::Text) => Value::String(value.clone()),
+                    _ => serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.clone())),
+                };
+                settings::set_share_value(&paths, key, parsed)?;
+                println!("{} {key} = {value}  {}", green("✓"), faint(&paths.settings_file().display().to_string()));
+            }
             ConfigCmd::Set { key, value, project } => {
                 let parsed: Value = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.clone()));
-                settings::set_json(&settings::Settings::default(), key, parsed.clone())?;
+                if settings::is_cli_only(key) {
+                    if !parsed.is_boolean() {
+                        bail!("{key} は true か false です");
+                    }
+                } else {
+                    settings::set_json(&settings::Settings::default(), key, parsed.clone())?;
+                }
                 let file = if *project { settings::project_root(&cwd).join(".arce/settings.toml") } else { paths.settings_file() };
                 settings::persist(&file, key, parsed)?;
                 println!("{} {key} = {value}  {}", green("✓"), faint(&file.display().to_string()));
             }
         },
+        Command::Share { action } => crate::share::cmd::run(action, &paths).await?,
         Command::Providers { action } => providers(action, &paths).await?,
         Command::Secrets { action } => secrets_cmd(action, &paths)?,
         Command::Sessions { action } => {
@@ -492,6 +545,12 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
         ProvidersCmd::Remove { id } => {
             let mut list = user_providers(paths)?;
             let before = list.len();
+            if crate::share::is_shared_provider(id) {
+                bail!(
+                    "{id} は共有で借りているプロバイダです。やめるには `arce share leave {}` を使ってください（許可の記録も一緒に片付きます）",
+                    id.trim_start_matches(crate::share::SHARED_PROVIDER_PREFIX)
+                );
+            }
             list.retain(|p| p.id != *id);
             if list.len() == before {
                 bail!("{id} はありません");
@@ -543,7 +602,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
 }
 
 /// The provider's `/models`: id, context, largest reply when it says them.
-async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
+pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
     let client = crate::llm::http_client(Duration::from_secs(15), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
     let url = format!("{}/models", p.base_url.trim_end_matches('/'));
     let mut req = client.get(&url).timeout(Duration::from_secs(30));

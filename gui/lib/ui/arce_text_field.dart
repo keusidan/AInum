@@ -23,6 +23,7 @@ class ArceTextField extends StatelessWidget {
     this.onSubmitted,
     this.style,
     this.decoration,
+    this.textAlign = TextAlign.start,
   });
 
   final TextEditingController controller;
@@ -38,6 +39,7 @@ class ArceTextField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final TextStyle? style;
   final InputDecoration? decoration;
+  final TextAlign textAlign;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +60,7 @@ class ArceTextField extends StatelessWidget {
       onSubmitted: onSubmitted,
       style: style,
       decoration: decoration,
+      textAlign: textAlign,
     );
   }
 }

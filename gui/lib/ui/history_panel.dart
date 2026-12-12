@@ -90,7 +90,7 @@ class _HistoryPanelState extends State<HistoryPanel> {
                       color: muted,
                       onTap: () => setState(_controller.clear),
                     ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: BorderSide.none),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), borderSide: BorderSide.none),
             ),
           ),
         );
@@ -148,14 +148,14 @@ class HistoryTile extends StatelessWidget {
     final muted = onDark ? c.navMuted : c.muted;
     final snippet = hit.snippet;
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(ArceColors.cardRadius),
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
           color: active ? const Color(0x2E737BF5) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [

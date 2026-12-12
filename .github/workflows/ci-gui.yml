@@ -1,17 +1,33 @@
-# Static analysis and tests on every push and pull request.
-name: CI
+# Static analysis and tests of the Flutter app (gui/) on every push and pull request.
+# Read-only: it publishes nothing and has no secrets, and it needs no Rust toolchain.
+#
+# The app depends on ../dart (arce_ai_base) by path, and dart/ is tested against spec/, so a change in
+# dart/, spec/ or rust/ (the other implementation of spec/) runs this check too.
+name: CI gui
 
 on:
   push:
     branches: ["**"]
-    tags-ignore: ["v*"]
+    tags-ignore: ["**"]
+    paths:
+      - gui/**
+      - dart/**
+      - spec/**
+      - rust/**
+      - .github/workflows/ci-gui.yml
   pull_request:
+    paths:
+      - gui/**
+      - dart/**
+      - spec/**
+      - rust/**
+      - .github/workflows/ci-gui.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-gui-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -21,6 +37,9 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: gui
     steps:
       - uses: actions/checkout@v7
 
@@ -29,6 +48,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
 
       - run: flutter pub get
 

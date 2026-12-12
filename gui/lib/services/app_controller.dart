@@ -69,7 +69,9 @@ import 'update_service.dart';
 
 enum AppPage { chat, models, artifacts, settings, history }
 
-/// Anchors of the sections of the settings page, so the desktop sidebar can jump to one.
+/// Links into the settings page (the desktop sidebar, the update banner, the chat's 分担 button). The settings have
+/// six pages now; the older names stay as links to the part of a page where that group went (see `settings_page.dart`),
+/// and [data] and [sharing] are the two pages that had no group before.
 enum SettingsSection {
   providers,
   online,
@@ -83,6 +85,8 @@ enum SettingsSection {
   display,
   update,
   reports,
+  data,
+  sharing,
 }
 
 /// A generation that was still running when the app last stopped (spec §25.1).
@@ -1238,10 +1242,10 @@ class AppController extends ChangeNotifier {
   /// Reads the model list of provider [id] and keeps it as the provider's catalog (the models the
   /// user can pick). The models already set up only gain the limits they lacked. Returns what to
   /// tell the user.
-  Future<String> refreshModelList(String id) async => (await _readModelList(id)).$2;
+  Future<String> refreshModelList(String id) async => (await readModelList(id)).$2;
 
   /// [refreshModelList] with the number of models read (null when the list could not be read).
-  Future<(int?, String)> _readModelList(String id) async {
+  Future<(int?, String)> readModelList(String id) async {
     final config = providers.byId(id);
     if (config == null) return (null, 'プロバイダが見つかりません');
     if (!(Uri.tryParse(config.baseUrl.trim())?.hasScheme ?? false)) return (null, 'Base URL（https://…）を入れてください');
@@ -1276,7 +1280,7 @@ class AppController extends ChangeNotifier {
     final all = providers.providers;
     if (all.isEmpty) return 'プロバイダがありません。先に「プロバイダを追加」してください';
     final readable = [for (final p in all) if (p.autoFetchModels) p];
-    final results = await Future.wait([for (final p in readable) _readModelList(p.id)]);
+    final results = await Future.wait([for (final p in readable) readModelList(p.id)]);
     var models = 0;
     final failed = <String>[];
     for (var i = 0; i < readable.length; i++) {
