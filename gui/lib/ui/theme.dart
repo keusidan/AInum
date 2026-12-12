@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens of the ARCE.AI interface (light and dark), one set per theme.
+/// Design tokens of the AInum interface (light and dark), one set per theme.
 @immutable
 class ArceColors extends ThemeExtension<ArceColors> {
   const ArceColors({

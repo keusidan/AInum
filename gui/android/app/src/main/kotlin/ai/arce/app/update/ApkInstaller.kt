@@ -17,7 +17,7 @@ import java.io.File
 class ApkInstaller(private val context: Context) {
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** The system screen where the user allows ARCE.AI to install apps (first time only). */
+    /** The system screen where the user allows AInum to install apps (first time only). */
     fun permissionIntent(): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -26,7 +26,7 @@ class ApkInstaller(private val context: Context) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            // Android 12+: no second confirmation when ARCE.AI installed the current version itself.
+            // Android 12+: no second confirmation when AInum installed the current version itself.
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val sessionId = installer.createSession(params)

@@ -13,7 +13,7 @@ use arce_base::collab::protocol::{GrantUpdate, JobFrame, OwnerFrame, PATH_CHAT};
 use arce_base::collab::scope::{Budget, Scope, ScopeError};
 use base64::Engine;
 use futures_util::future::BoxFuture;
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use tokio::sync::mpsc;
 
 const FAKE_KEY: &str = "sk-FAKE-owner-key-0123456789abcdef";
@@ -34,17 +34,34 @@ struct Script {
     fail_connect: bool,
     /// Put the key into the response body (a provider that echoes it).
     echo_key: bool,
+    /// After the first chunk the provider waits for this notify (a slow answer).
+    gate: Option<Arc<tokio::sync::Notify>>,
 }
 
 struct FakeUpstream {
     script: Mutex<Script>,
     calls: Mutex<Vec<(String, Vec<u8>)>>,
     keys_seen: Mutex<Vec<String>>,
+    /// Set when the body of the provider's answer was dropped (the provider connection was closed).
+    body_dropped: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FakeUpstream {
     fn new(script: Script) -> Arc<Self> {
-        Arc::new(Self { script: Mutex::new(script), calls: Mutex::new(vec![]), keys_seen: Mutex::new(vec![]) })
+        Arc::new(Self {
+            script: Mutex::new(script),
+            calls: Mutex::new(vec![]),
+            keys_seen: Mutex::new(vec![]),
+            body_dropped: Arc::new(false.into()),
+        })
+    }
+}
+
+/// Reports when the answer body is dropped.
+struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -62,11 +79,20 @@ impl Upstream for FakeUpstream {
                 chunks.push(format!("Incorrect API key provided: {FAKE_KEY}"));
                 chunks.push(format!(" (b64 {})", base64::engine::general_purpose::STANDARD.encode(FAKE_KEY)));
             }
-            Ok(UpstreamResponse {
-                status: s.status,
-                content_type: s.content_type.clone(),
-                body: Box::pin(stream::iter(chunks.into_iter().map(|c| Ok(c.into_bytes())))),
+            let flag = DropFlag(Arc::clone(&self.body_dropped));
+            let first: Vec<_> = chunks.iter().take(1).cloned().map(|c| Ok(c.into_bytes())).collect();
+            let rest: Vec<_> = chunks.iter().skip(1).cloned().map(|c| Ok(c.into_bytes())).collect();
+            let gate = s.gate.clone();
+            let tail = stream::once(async move {
+                let _keep = flag;
+                if let Some(g) = gate {
+                    g.notified().await;
+                }
+                stream::iter(rest)
             })
+            .flatten();
+            let body: ByteStream = Box::pin(stream::iter(first).chain(tail));
+            Ok(UpstreamResponse { status: s.status, content_type: s.content_type.clone(), body })
         })
     }
 }
@@ -423,4 +449,108 @@ async fn wrong_route_and_method_and_clock_sanity() {
     j.method = "GET".into();
     assert_eq!(error_of(&run(&r.agent, j).await).0, 404);
     assert_eq!(r.clock.now(), T0);
+}
+
+// ---- D21: a grant that ends stops the answer that is running ----
+
+/// Starts a job against a provider that sends one chunk and then waits; returns the frames receiver once the
+/// first chunk has been passed on.
+async fn start_slow(r: &Rig, gate: &Arc<tokio::sync::Notify>) -> (tokio::task::JoinHandle<()>, mpsc::Receiver<OwnerFrame>, String) {
+    r.upstream.script.lock().unwrap().gate = Some(Arc::clone(gate));
+    let (tx, mut rx) = mpsc::channel(64);
+    let j = job(&r.grant_id, &body("m1"), None);
+    let job_id = j.job_id.clone();
+    let agent = Arc::clone(&r.agent);
+    let handle = tokio::spawn(async move { agent.handle_job(j, &tx).await });
+    assert!(matches!(rx.recv().await, Some(OwnerFrame::JobHead { .. })));
+    assert!(matches!(rx.recv().await, Some(OwnerFrame::JobChunk { .. })));
+    (handle, rx, job_id)
+}
+
+async fn rest_of(handle: tokio::task::JoinHandle<()>, mut rx: mpsc::Receiver<OwnerFrame>) -> Vec<OwnerFrame> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), handle).await.expect("the job hangs").unwrap();
+    let mut v = vec![];
+    while let Some(f) = rx.recv().await {
+        v.push(f);
+    }
+    v
+}
+
+fn first_chunk_tokens() -> u64 {
+    arce_base::collab::meter::estimate_tokens(body("m1").len()) + arce_base::collab::meter::estimate_tokens(2)
+}
+
+#[tokio::test]
+async fn revoke_stops_a_running_answer_closes_the_provider_call_and_charges_the_part_served() {
+    let r = rig();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (handle, rx, _) = start_slow(&r, &gate).await;
+    assert_eq!(r.agent.grants()[0].usage.inflight, 1);
+    r.agent.revoke(&r.grant_id).unwrap();
+    let frames = rest_of(handle, rx).await;
+    assert_eq!(error_of(&frames), (401, "grant_revoked".to_string()), "no job_end, one clear error: {frames:?}");
+    assert!(r.upstream.body_dropped.load(std::sync::atomic::Ordering::SeqCst), "the provider call must be closed");
+    let v = &r.agent.grants()[0];
+    assert_eq!((v.usage.inflight, v.usage.used_tokens), (0, first_chunk_tokens()));
+    assert_eq!(r.agent.running_jobs(), 0);
+}
+
+#[tokio::test]
+async fn pause_stops_a_running_answer_and_resume_does_not_bring_it_back() {
+    let r = rig();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (handle, rx, _) = start_slow(&r, &gate).await;
+    r.agent.apply_update(&r.grant_id, &GrantUpdate { paused: Some(true), ..Default::default() }).unwrap();
+    r.agent.apply_update(&r.grant_id, &GrantUpdate { paused: Some(false), ..Default::default() }).unwrap();
+    gate.notify_one();
+    let frames = rest_of(handle, rx).await;
+    assert_eq!(error_of(&frames), (403, "grant_paused".to_string()), "{frames:?}");
+    assert_eq!(r.agent.grants()[0].usage.used_tokens, first_chunk_tokens());
+    // later requests are fine
+    r.upstream.script.lock().unwrap().gate = None;
+    let ok = run(&r.agent, job(&r.grant_id, &body("m1"), None)).await;
+    assert!(matches!(ok.last(), Some(OwnerFrame::JobEnd { .. })), "{ok:?}");
+}
+
+#[tokio::test]
+async fn expiry_stops_a_running_answer() {
+    let r = rig();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (handle, rx, _) = start_slow(&r, &gate).await;
+    r.clock.advance(3601);
+    let frames = rest_of(handle, rx).await;
+    assert_eq!(error_of(&frames), (401, "grant_expired".to_string()), "{frames:?}");
+    assert_eq!(r.agent.grants()[0].usage.inflight, 0);
+}
+
+#[tokio::test]
+async fn a_cancel_from_the_relay_stops_silently_and_other_grants_are_not_touched() {
+    let r = rig();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (handle, rx, job_id) = start_slow(&r, &gate).await;
+    r.agent.cancel_job(&job_id);
+    let frames = rest_of(handle, rx).await;
+    assert!(frames.is_empty(), "the guest is gone, nobody to tell: {frames:?}");
+    assert_eq!(r.agent.grants()[0].usage.used_tokens, first_chunk_tokens());
+
+    // a revoke of another grant does not cut this one
+    let g2 = Grant {
+        grant_id: "grt_2".into(),
+        owner_id: "own_1".into(),
+        guest_public_key: r.guest.key().public_key(),
+        guest_fingerprint: r.guest.key().fingerprint(),
+        guest_name: "g2".into(),
+        scope: scope(),
+        created_at: T0,
+        expires_at: T0 + 3600,
+        paused: false,
+        revoked_at: None,
+    };
+    r.agent.add_grant(g2).unwrap();
+    let (handle, rx, _) = start_slow(&r, &gate).await;
+    r.agent.revoke("grt_2").unwrap();
+    assert_eq!(r.agent.running_jobs(), 1);
+    gate.notify_one();
+    let frames = rest_of(handle, rx).await;
+    assert!(matches!(frames.last(), Some(OwnerFrame::JobEnd { .. })), "{frames:?}");
 }

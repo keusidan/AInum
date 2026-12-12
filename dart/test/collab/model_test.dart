@@ -24,6 +24,30 @@ void main() {
   group('scope', () {
     final limits = const ScopeLimits(allowedModels: ['m1', 'm2']);
 
+    test('the approval default is the owner\'s decision and within the default limits', () {
+      final s = GrantScope.approvalDefault(['m1']);
+      expect(
+        [
+          s.budget.tokens,
+          s.budget.periodSecs,
+          s.requestsPerMinute,
+          s.maxConcurrency,
+          s.allowTools,
+          s.models.length,
+        ],
+        [400000, 86400, 60, 4, false, 1],
+      );
+      expect(approvalDefaultTtlSecs, 7 * 86400);
+      expect(
+        validateScope(
+          s,
+          approvalDefaultTtlSecs,
+          const ScopeLimits(allowedModels: ['m1']),
+        ),
+        isNull,
+      );
+    });
+
     test('conservative scope is valid', () {
       final s = GrantScope.conservative(['m1']);
       expect(validateScope(s, defaultTtlSecs, limits), isNull);

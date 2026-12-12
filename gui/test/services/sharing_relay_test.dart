@@ -271,20 +271,34 @@ void main() {
     final form = (await owner.service.approvalFormFor(id))!;
     expect(form.blocker, isEmpty);
     expect(form.models.map((m) => m.id), ['m1', 'm2']);
-    expect(form.initial.models, ['m1']);
-    expect(form.initial.budgetTokens, 50000);
+    // what the form is filled with: no model is chosen for the owner; 400,000 tokens, 60 a minute, 4 at once, 7 days, no tools
+    expect(form.initial.models, isEmpty);
+    expect(form.initial.budgetTokens, 400000);
+    expect(form.initial.requestsPerMinute, 60);
+    expect(form.initial.maxConcurrency, 4);
+    expect(form.initial.ttlSecs, 7 * 86400);
+    expect(form.initial.periodSecs, 86400, reason: 'one budget per 24 h, as the shared default scope says');
+    expect(form.initial.allowTools, isFalse);
+    expect(owner.service.scopeProblem(form.initial), contains('1 つ以上'), reason: 'the owner has to choose a model first');
+    // the ceilings did not change
+    expect(ownerCaps.maxBudgetTokens, 5000000);
+    expect(ownerCaps.maxRequestsPerMinute, 120);
+    expect(ownerCaps.maxConcurrency, 4);
+    expect(ownerCaps.minTtlSecs, 300);
+    expect(ownerCaps.maxTtlSecs, 30 * 86400);
 
+    final base = form.initial.copyWith(models: ['m1']);
     ScopeInput over(ScopeInput i) => i;
-    final tooMuch = form.initial.copyWith(budgetTokens: ownerCaps.maxBudgetTokens + 1);
+    final tooMuch = base.copyWith(budgetTokens: ownerCaps.maxBudgetTokens + 1);
     expect(owner.service.scopeProblem(over(tooMuch)), contains('上限'));
-    final tooFast = form.initial.copyWith(requestsPerMinute: ownerCaps.maxRequestsPerMinute + 1);
+    final tooFast = base.copyWith(requestsPerMinute: ownerCaps.maxRequestsPerMinute + 1);
     expect(owner.service.scopeProblem(tooFast), contains('上限'));
-    final tooLong = form.initial.copyWith(ttlSecs: ownerCaps.maxTtlSecs + 1);
+    final tooLong = base.copyWith(ttlSecs: ownerCaps.maxTtlSecs + 1);
     expect(owner.service.scopeProblem(tooLong), contains('上限'));
     final notOn = form.initial.copyWith(models: ['not-a-model']);
     expect(owner.service.scopeProblem(notOn), contains('共有できません'));
     expect(owner.service.scopeProblem(form.initial.copyWith(models: [])), contains('1 つ以上'));
-    expect(owner.service.scopeProblem(form.initial), isNull);
+    expect(owner.service.scopeProblem(base), isNull);
 
     expect(await owner.service.approveWith(id, tooMuch), contains('上限'));
     expect(owner.state.pendingRequests, hasLength(1), reason: 'a refused approval gives nothing and keeps the request');

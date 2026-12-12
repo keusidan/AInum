@@ -123,9 +123,9 @@ class GenerationService : Service() {
         return builder
             .setContentTitle(
                 when {
-                    updating -> "ARCE.AI を更新中"
+                    updating -> "AInum を更新中"
                     model -> "モデルをダウンロード中"
-                    else -> "ARCE.AI が生成中"
+                    else -> "AInum が生成中"
                 },
             )
             .setContentText(

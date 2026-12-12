@@ -44,10 +44,16 @@ class FakeUpstream implements Upstream {
   Script script;
   final List<(String, List<int>)> calls = [];
   final List<String> keysSeen = [];
+  final List<JobCancelToken> tokens = [];
+
+  /// When set, the provider does not answer at all (not even the status line) until it completes.
+  Completer<void>? headGate;
 
   @override
   Future<UpstreamResponse> chat(UpstreamRequest req) async {
+    tokens.add(req.cancel);
     calls.add((req.model, req.body));
+    if (headGate != null) await headGate!.future;
     keysSeen.add(req.apiKey.expose());
     final s = script;
     if (s.failConnect) throw const UpstreamError('connect');
@@ -840,6 +846,131 @@ void main() {
       expect(text, isNot(contains(fakeKey)));
       expect(text, isNot(contains('sk-FAKE')));
     }
+  });
+
+  group('D21: a grant that ends stops the answer that is running', () {
+    int firstChunkTokens() =>
+        estimateTokens(body('m1').length) + estimateTokens(2);
+
+    /// A provider that sends the first chunk and then waits.
+    Rig slowRig() {
+      final script = sseOk()
+        ..chunks = [sseOk().chunks.first]
+        ..hang = Completer<void>();
+      return rigWith(script, baseScope());
+    }
+
+    Future<({Future<void> running, List<OwnerFrame> frames, String jobId})>
+    startSlow(Rig r) async {
+      final j = job(r.grantId, body('m1'));
+      final frames = <OwnerFrame>[];
+      final running = r.agent.handleJob(j, frames.add);
+      for (var i = 0; i < 100 && frames.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(frames.map((f) => f.runtimeType), [JobHeadFrame, JobChunkFrame]);
+      return (running: running, frames: frames, jobId: j.jobId);
+    }
+
+    test('revoke cuts the provider call, ends with an error and charges the part served', () async {
+      final r = slowRig();
+      final s = await startSlow(r);
+      expect(r.agent.grants().single.usage.inflight, 1);
+      r.agent.revoke(r.grantId);
+      await s.running.timeout(const Duration(seconds: 5));
+      expect(s.frames.last, isA<JobErrorFrame>());
+      final e = s.frames.last as JobErrorFrame;
+      expect([e.status, e.code], [401, 'grant_revoked']);
+      expect(s.frames.whereType<JobEndFrame>(), isEmpty);
+      expect(
+        r.upstream.tokens.single.isCancelled,
+        isTrue,
+        reason: 'the provider call is aborted',
+      );
+      final g = r.agent.grants().single;
+      expect([g.usage.inflight, g.usage.usedTokens], [0, firstChunkTokens()]);
+      expect(r.agent.runningJobs, 0);
+    });
+
+    test(
+      'pause cuts the answer and a quick resume does not bring it back',
+      () async {
+        final r = slowRig();
+        final s = await startSlow(r);
+        r.agent.applyUpdate(r.grantId, const GrantUpdate(paused: true));
+        r.agent.applyUpdate(r.grantId, const GrantUpdate(paused: false));
+        r.upstream.script.hang!
+            .complete(); // the dead provider call "finishes" now
+        await s.running.timeout(const Duration(seconds: 5));
+        final e = s.frames.last as JobErrorFrame;
+        expect([e.status, e.code], [403, 'grant_paused']);
+        expect(s.frames.whereType<JobChunkFrame>(), hasLength(1));
+        expect(r.agent.grants().single.usage.usedTokens, firstChunkTokens());
+        // a new request after the resume is served
+        r.upstream.script = sseOk();
+        expect(await run(r.agent, job(r.grantId, body('m1'))), hasLength(5));
+      },
+    );
+
+    test('expiry cuts the answer without any call from the owner', () async {
+      final r = slowRig();
+      final s = await startSlow(r);
+      r.clock.advance(3601);
+      await s.running.timeout(const Duration(seconds: 5));
+      expect((s.frames.last as JobErrorFrame).code, 'grant_expired');
+      expect(r.agent.grants().single.usage.inflight, 0);
+    });
+
+    test(
+      'a cancel from the relay stops silently; other grants are not touched',
+      () async {
+        final r = slowRig();
+        final s = await startSlow(r);
+        r.agent.cancelJob(s.jobId);
+        await s.running.timeout(const Duration(seconds: 5));
+        expect(s.frames.last, isA<JobChunkFrame>());
+        expect(r.agent.grants().single.usage.usedTokens, firstChunkTokens());
+
+        final guest2 = GuestClient('g2');
+        r.agent.addGrant(
+          Grant(
+            grantId: 'grt_2',
+            ownerId: 'own_1',
+            guestPublicKey: guest2.key.publicKey,
+            guestFingerprint: guest2.key.fingerprintText,
+            guestName: 'g2',
+            scope: baseScope(),
+            createdAt: t0,
+            expiresAt: t0 + 3600,
+          ),
+        );
+        r.upstream.script = (sseOk()
+          ..chunks = [sseOk().chunks.first]
+          ..hang = Completer<void>());
+        final s2 = await startSlow(r);
+        r.agent.revoke('grt_2');
+        expect(r.agent.runningJobs, 1);
+        r.upstream.script.hang!.complete();
+        await s2.running.timeout(const Duration(seconds: 5));
+        expect(s2.frames.last, isA<JobEndFrame>());
+      },
+    );
+
+    test('a pause before the provider answered gives a plain error and charges nothing', () async {
+      final r = rig();
+      r.upstream.headGate = Completer<void>();
+      final j = job(r.grantId, body('m1'));
+      final frames = <OwnerFrame>[];
+      final running = r.agent.handleJob(j, frames.add);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(r.agent.runningJobs, 1);
+      r.agent.applyUpdate(r.grantId, const GrantUpdate(paused: true));
+      await running.timeout(const Duration(seconds: 5));
+      expect(errorOf(frames), (403, 'grant_paused'));
+      final g = r.agent.grants().single;
+      expect([g.usage.inflight, g.usage.usedTokens], [0, 0]);
+      r.upstream.headGate!.complete();
+    });
   });
 }
 

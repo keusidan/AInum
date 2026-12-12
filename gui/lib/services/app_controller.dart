@@ -57,6 +57,7 @@ import 'model_info_fetcher.dart';
 import 'foreground_service.dart';
 import 'reply_notifier.dart';
 import 'shell_sessions.dart';
+import 'sharing_guest.dart' show isSharedProviderId, sharedNoCheckReason;
 import '../core/reply_event.dart';
 import 'kv_snapshots.dart';
 import 'model_manager.dart';
@@ -739,7 +740,7 @@ class AppController extends ChangeNotifier {
   void reportProblem(String kind, String message, {Object? error, StackTrace? stack}) {
     try {
       if (!ErrorPolicy.shouldReport(kind, '$message ${error ?? ''}')) return;
-      final report = ErrorReport.of(kind: kind, message: message, error: error, stack: stack, facts: errorFacts());
+      final report = ErrorReport.of(kind: kind, message: message, error: error, stack: stack, facts: errorFacts(), appName: 'AInum');
       unawaited(errors.report(report));
     } catch (e) {
       debugPrint('could not report an error: $e');
@@ -921,6 +922,8 @@ class AppController extends ChangeNotifier {
     final config = providers.active;
     final model = providers.activeModel;
     if (!settings.value.autoFetchModelInfo || config == null || model == null) return;
+    // the list and the limits of a shared model are what the grant says; asking for them would reach the owner's relay by itself
+    if (isSharedProviderId(config.id)) return;
     if (model.contextTokens != null && model.maxOutputTokens != null) return;
     if (!_modelInfoAsked.add('${config.id}|${model.id}')) return;
     try {
@@ -1041,6 +1044,7 @@ class AppController extends ChangeNotifier {
   /// Asks [ids] of provider [providerId] one word each (a real request each: it counts against the key's
   /// limits), keeps which can be used and which cannot, and returns what to tell the user.
   Future<String> probeModels(String providerId, List<String> ids) async {
+    if (isSharedProviderId(providerId)) return sharedNoCheckReason;
     final config = providers.byId(providerId);
     if (config == null) return 'プロバイダが見つかりません';
     if (!config.isComplete && config.baseUrl.trim().isEmpty) return 'Base URL を入れてください';
@@ -1082,6 +1086,8 @@ class AppController extends ChangeNotifier {
     void add(String? providerId, String? modelId) {
       if (providerId == null || modelId == null || providerId.isEmpty || modelId.isEmpty) return;
       if (providerId == CodingSettings.localProvider || providers.byId(providerId) == null) return;
+      // a shared provider spends the owner's budget: it is never asked, not even by a button
+      if (isSharedProviderId(providerId)) return;
       if (!out.contains((providerId, modelId))) out.add((providerId, modelId));
     }
 
@@ -1137,6 +1143,7 @@ class AppController extends ChangeNotifier {
   /// listed models are asked too only when the setting says so; a request that fails later marks them.
   /// When the list cannot be read or is empty, the models are asked instead.
   Future<Map<String, String>> checkModels(String providerId, List<String> ids, {bool refreshList = false}) async {
+    if (isSharedProviderId(providerId)) return {'': sharedNoCheckReason};
     final config = providers.byId(providerId);
     if (config == null) return {'': 'プロバイダが見つかりません'};
     if (!(Uri.tryParse(config.baseUrl.trim())?.hasScheme ?? false)) return {'': 'Base URL（https://…）を入れてください'};
@@ -1189,6 +1196,7 @@ class AppController extends ChangeNotifier {
   /// model by model. The button on the model list: it reads the key's list afresh.
   Future<String> checkConfiguredModels() async {
     final models = configuredModels();
+    if (models.isEmpty && providers.isCloud && isSharedProviderId(providers.activeId)) return sharedNoCheckReason;
     if (models.isEmpty) return '確かめるモデルがありません（オンラインモデルを選んでください）';
     final byProvider = <String, List<String>>{};
     for (final (providerId, modelId) in models) {
@@ -1224,6 +1232,7 @@ class AppController extends ChangeNotifier {
     if (ref == _activeRef) return;
     _activeRef = ref;
     if (config == null || model == null || !settings.value.autoCheckSelectedModel) return;
+    if (isSharedProviderId(config.id)) return; // the owner's budget is not spent on a check
     if (availability.recordOf(config.id, model.id, trustDays: _trustDays) != null) return;
     unawaited(() async {
       await checkModels(config.id, [model.id]);
@@ -1246,6 +1255,7 @@ class AppController extends ChangeNotifier {
 
   /// [refreshModelList] with the number of models read (null when the list could not be read).
   Future<(int?, String)> readModelList(String id) async {
+    if (isSharedProviderId(id)) return (null, sharedNoCheckReason);
     final config = providers.byId(id);
     if (config == null) return (null, 'プロバイダが見つかりません');
     if (!(Uri.tryParse(config.baseUrl.trim())?.hasScheme ?? false)) return (null, 'Base URL（https://…）を入れてください');
@@ -1504,7 +1514,7 @@ class AppController extends ChangeNotifier {
     if (snapshot.messages.isEmpty) return null;
     return snapshot.messages
         .map(
-          (m) => '${m.role == Role.user ? '## User' : '## ARCE.AI'}\n${m.text}',
+          (m) => '${m.role == Role.user ? '## User' : '## AInum'}\n${m.text}',
         )
         .join('\n\n');
   }

@@ -16,6 +16,10 @@ const sharedProviderPrefix = 'shared-';
 
 bool isSharedProviderId(String id) => id.startsWith(sharedProviderPrefix);
 
+/// Why a shared provider is never checked, listed or probed by the app: every such request would spend the owner's budget
+/// (and the owner's key), which the owner gave for chatting.
+const sharedNoCheckReason = '共有されたプロバイダは、確かめません（オーナーの予算を使うため）';
+
 /// The guest side: asks an owner for access with an invitation, waits for the answer, keeps the token it is given (once)
 /// in the secret store, and adds the provider `共有: <owner>` to the Models screen so that chat works as with any other
 /// provider (base address = relay + /v1, key = the token).

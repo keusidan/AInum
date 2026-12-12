@@ -35,7 +35,7 @@ class _BootstrapState extends State<Bootstrap> {
           if (app != null) return ArceApp(app: app);
           return MaterialApp(
             debugShowCheckedModeBanner: false,
-            title: 'ARCE.AI',
+            title: 'AInum',
             theme: buildTheme(Brightness.light),
             darkTheme: buildTheme(Brightness.dark),
             home: Scaffold(
@@ -87,7 +87,7 @@ class _ArceAppState extends State<ArceApp> with WidgetsBindingObserver {
           listenable: app.settings,
           builder: (context, _) => MaterialApp(
             debugShowCheckedModeBanner: false,
-            title: 'ARCE.AI',
+            title: 'AInum',
             themeMode: app.settings.value.theme,
             theme: buildTheme(Brightness.light),
             darkTheme: buildTheme(Brightness.dark),

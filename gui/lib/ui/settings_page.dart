@@ -210,7 +210,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     SettingsPageBody(page: page),
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
-                    child: Text('ARCE.AI', style: ts(context, 10, color: c.faint)),
+                    child: Text('AInum', style: ts(context, 10, color: c.faint)),
                   ),
                 ],
               ),

@@ -204,6 +204,18 @@ class AgentState {
   };
 }
 
+/// A running job. [stop] is set when the job is cut because of its grant (not because the guest left).
+class _Job {
+  _Job(this.grantId, this.cancel);
+
+  final String grantId;
+  final JobCancelToken cancel;
+  UseError? stop;
+}
+
+/// How often a running stream looks at its grant (time based expiry has no event that could wake it).
+const Duration _grantWatchInterval = Duration(milliseconds: 250);
+
 /// Receives the frames of one job. May be asynchronous (back-pressure); throwing means "the socket is gone".
 typedef FrameSink = FutureOr<void> Function(OwnerFrame frame);
 
@@ -224,7 +236,7 @@ class OwnerAgent {
   final UnixClock clock;
   final ReplayGuard _replay;
   final Map<String, GrantRuntime> _grants = {};
-  final Map<String, JobCancelToken> _jobs = {};
+  final Map<String, _Job> _jobs = {};
 
   /// Called after the persistent state changed (grants, meters): save [exportState] then.
   final void Function()? onChanged;
@@ -279,15 +291,44 @@ class OwnerAgent {
     if (update.scope != null) rt.grant.scope = update.scope!;
     rt.grant.expiresAt = newExpiry;
     if (update.paused != null) rt.grant.paused = update.paused!;
+    // D21: a grant that is not usable any more stops the answers that are being produced for it
+    _stopUnusableJobs(grantId, now);
     _changed();
   }
 
   void revoke(String grantId) {
     final rt = _grants[grantId];
     if (rt == null) throw const GrantException(GrantErrorKind.unknown);
-    rt.grant.revokedAt ??= clock.now();
+    final now = clock.now();
+    rt.grant.revokedAt ??= now;
+    _stopUnusableJobs(grantId, now);
     _changed();
   }
+
+  /// Cuts every running job of [grantId] if the grant cannot be used right now (revoked, expired, paused).
+  /// The upstream calls are aborted at once; each job then reports a `job_error` with the reason and books
+  /// what it had used. A job that was cut is never revived: resuming only affects later requests.
+  void _stopUnusableJobs(String grantId, int now) {
+    final err = _grants[grantId]?.grant.stateError(now);
+    if (err == null) return;
+    for (final job in _jobs.values) {
+      if (job.grantId != grantId) continue;
+      job.stop ??= err;
+      job.cancel.cancel();
+    }
+  }
+
+  /// Checks the grants of the running jobs now and cuts those whose grant ended (expiry has no other
+  /// trigger). Running jobs also do this themselves a few times a second.
+  void enforceGrants() {
+    final now = clock.now();
+    for (final id in {for (final j in _jobs.values) j.grantId}) {
+      _stopUnusableJobs(id, now);
+    }
+  }
+
+  /// Number of jobs that are running (for tests and status displays).
+  int get runningJobs => _jobs.length;
 
   /// All grants as the owner's UI shows them, oldest first.
   List<GrantView> grants() {
@@ -314,12 +355,12 @@ class OwnerAgent {
   }
 
   /// Stops a running job (the guest went away or the relay asked to cancel).
-  void cancelJob(String jobId) => _jobs[jobId]?.cancel();
+  void cancelJob(String jobId) => _jobs[jobId]?.cancel.cancel();
 
   /// Stops every running job (the owner socket was lost).
   void cancelAllJobs() {
-    for (final t in _jobs.values) {
-      t.cancel();
+    for (final j in _jobs.values) {
+      j.cancel.cancel();
     }
   }
 
@@ -329,7 +370,8 @@ class OwnerAgent {
   /// Serves one job. Emits [JobHeadFrame], [JobChunkFrame]s and [JobEndFrame], or a single [JobErrorFrame].
   Future<void> handleJob(JobFrame job, FrameSink out) async {
     final cancel = JobCancelToken();
-    _jobs[job.jobId] = cancel;
+    _jobs[job.jobId] = _Job(job.grantId, cancel);
+    final watch = Timer.periodic(_grantWatchInterval, (_) => enforceGrants());
     try {
       final failure = await _runJob(job, out, cancel);
       if (failure != null) {
@@ -340,8 +382,17 @@ class OwnerAgent {
         }
       }
     } finally {
+      watch.cancel();
       _jobs.remove(job.jobId);
     }
+  }
+
+  /// The error that ends a job that was cut: the grant's reason, or null when the guest/relay cancelled.
+  JobErrorFrame _cutFrame(String jobId) {
+    final why = _jobs[jobId]?.stop;
+    return why != null
+        ? _fail(jobId, why.httpStatus, why.code, why.message)
+        : _fail(jobId, 499, 'job_cancelled', 'the request was cancelled');
   }
 
   /// Checks everything that decides whether the key may be used; on success returns what the upstream call
@@ -486,19 +537,36 @@ class OwnerAgent {
       );
     }
     final keyText = apiKey.expose();
-    final UpstreamResponse resp;
-    try {
-      resp = await upstream.chat(
-        UpstreamRequest(
-          upstreamId: upstreamId,
-          model: info.model,
-          body: _prepareBody(body, info),
-          stream: info.stream,
-          apiKey: apiKey,
-          cancel: cancel,
+    UpstreamResponse? answer;
+    var callFailed = false;
+    final call = upstream.chat(
+      UpstreamRequest(
+        upstreamId: upstreamId,
+        model: info.model,
+        body: _prepareBody(body, info),
+        stream: info.stream,
+        apiKey: apiKey,
+        cancel: cancel,
+      ),
+    );
+    final settled = call.then<void>(
+      (r) => answer = r,
+      onError: (Object _) => callFailed = true,
+    );
+    await Future.any<void>([settled, cancel.whenCancelled]);
+    if (answer == null && !callFailed) {
+      // cut before the provider answered (a long wait before the first byte is the normal case for answers
+      // that are not streamed): nothing was delivered, so nothing is charged
+      unawaited(
+        call.then<void>(
+          (r) => r.body.listen(null).cancel(),
+          onError: (Object _) {},
         ),
       );
-    } on Object {
+      _settle(job.grantId, ticket, null);
+      return _cutFrame(id);
+    }
+    if (callFailed || answer == null) {
       _settle(job.grantId, ticket, null);
       return _fail(
         id,
@@ -507,6 +575,7 @@ class OwnerAgent {
         "the owner's provider could not be reached",
       );
     }
+    final resp = answer!;
     if (resp.status == 401 || resp.status == 403 || resp.status == 407) {
       unawaited(resp.body.listen(null).cancel());
       _settle(job.grantId, ticket, null);
@@ -530,6 +599,11 @@ class OwnerAgent {
       return null;
     }
 
+    if (cancel.isCancelled) {
+      unawaited(resp.body.listen(null).cancel());
+      _settle(job.grantId, ticket, null);
+      return _cutFrame(id);
+    }
     final tracker = UsageTracker(stream: info.stream);
     var ok = true;
     var failed = false;
@@ -543,6 +617,11 @@ class OwnerAgent {
     final it = StreamIterator<List<int>>(resp.body);
     try {
       while (ok) {
+        // once a job was cut nothing more of the provider's answer is passed on
+        if (cancel.isCancelled) {
+          ok = false;
+          break;
+        }
         final next = await Future.any<bool?>([
           it.moveNext(),
           cancel.whenCancelled.then<bool?>((_) => null),
@@ -552,6 +631,10 @@ class OwnerAgent {
           break;
         }
         if (!next) break; // the provider finished
+        if (cancel.isCancelled) {
+          ok = false;
+          break;
+        }
         final chunk = it.current;
         tracker.feed(chunk);
         try {
@@ -577,6 +660,11 @@ class OwnerAgent {
     }
     final usage = tracker.finish(body.length);
     _settle(job.grantId, ticket, usage);
+    final stopped = _jobs[id]?.stop;
+    if (stopped != null) {
+      // The grant ended while the answer was running: the guest side gets a clear end, not silence.
+      return _fail(id, stopped.httpStatus, stopped.code, stopped.message);
+    }
     if (failed) {
       return _fail(
         id,

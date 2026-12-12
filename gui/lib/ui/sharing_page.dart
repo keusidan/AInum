@@ -644,6 +644,7 @@ class _ScopeDialogState extends State<_ScopeDialog> {
             ),
             const SizedBox(height: 8),
             Text('使わせるモデル', style: ts(context, 11, weight: FontWeight.w700)),
+            if (form.requestedModels.isNotEmpty) Text('相手の希望: ${form.requestedModels.join('、')}', style: ts(context, 10.5, color: c.muted, height: 1.5)),
             if (form.models.isEmpty) Text('共有できるモデルがありません', style: ts(context, 11, color: c.amber)),
             for (final m in form.models)
               CheckboxListTile(

@@ -33,6 +33,10 @@ struct Call {
 struct Upstream {
     url: String,
     calls: Arc<Mutex<Vec<Call>>>,
+    /// While set, the provider answers slowly: head and first chunk, then silence until the client hangs up.
+    slow: Arc<std::sync::atomic::AtomicBool>,
+    /// How many slow answers ended because the owner's agent closed the provider connection.
+    hung_up_on: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 async fn upstream() -> Upstream {
@@ -40,10 +44,14 @@ async fn upstream() -> Upstream {
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let calls = Arc::new(Mutex::new(vec![]));
     let seen = calls.clone();
+    let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hung_up_on = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (slow_flag, hung) = (slow.clone(), hung_up_on.clone());
     tokio::spawn(async move {
         loop {
             let Ok((mut sock, _)) = listener.accept().await else { break };
             let seen = seen.clone();
+            let (slow_flag, hung) = (slow_flag.clone(), hung.clone());
             tokio::spawn(async move {
                 let mut buf = vec![];
                 let mut tmp = [0u8; 8192];
@@ -77,6 +85,17 @@ async fn upstream() -> Upstream {
                     json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":5}}),
                 ];
                 let mut out = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n".to_string();
+                if slow_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    out.push_str(&format!("data: {}\n\n", chunks[0]));
+                    let _ = sock.write_all(out.as_bytes()).await;
+                    let _ = sock.flush().await;
+                    // nothing more is sent; wait for the owner's agent to hang up
+                    let mut tmp = [0u8; 64];
+                    if let Ok(Ok(0) | Err(_)) = tokio::time::timeout(Duration::from_secs(40), sock.read(&mut tmp)).await {
+                        hung.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    return;
+                }
                 for c in &chunks {
                     out.push_str(&format!("data: {c}\n\n"));
                 }
@@ -86,7 +105,7 @@ async fn upstream() -> Upstream {
             });
         }
     });
-    Upstream { url, calls }
+    Upstream { url, calls, slow, hung_up_on }
 }
 
 // ---- the programs -------------------------------------------------------------------------------
@@ -505,6 +524,77 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
     all_files(&w.owner.home, &[], &mut everything);
     assert!(everything.iter().any(|(_, t)| t.contains(FAKE_KEY)));
     let _ = (&w.root, &w.relay);
+}
+
+/// D21: pause and revoke stop an answer that is already running: the guest's chat ends with the reason, the
+/// owner's agent closes its call to the provider at once, and a resume does not bring the old request back.
+#[tokio::test(flavor = "multi_thread")]
+async fn pause_and_revoke_stop_an_answer_that_is_already_streaming() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let w = world().await;
+    let (invite, mut serve) = w.owner_online().await;
+    let mut join = w.guest.spawn(&["share", "join", &invite, "--note", "途中で止める"], "join");
+    let req = w.pending_id().await;
+    let ok = w.owner.run(&["share", "owner", "approve", &req, "--models", "m1", "--budget-tokens", "40000", "--ttl", "1h"]).await;
+    assert_eq!(ok.code, 0, "{}{}", ok.stdout, ok.stderr);
+    let grant_id = first_word_starting(&ok.stdout, "grt_");
+    tokio::time::timeout(Duration::from_secs(30), join.child.wait()).await.unwrap().unwrap();
+    let model = "shared-owner|m1";
+
+    let guest_args = ["-p", "長い答えをください", "-m", model, "--output-format", "json", "--no-session"];
+    for (action, tag) in [("pause", "chat-pause"), ("revoke", "chat-revoke")] {
+        w.upstream.slow.store(true, SeqCst);
+        let calls_before = w.upstream_calls();
+        let mut chat = w.guest.spawn(&guest_args, tag);
+        for _ in 0..200 {
+            if w.upstream_calls() > calls_before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(w.upstream_calls(), calls_before + 1, "the slow request reached the provider");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(chat.child.try_wait().unwrap().is_none(), "the answer is still running");
+
+        let started = std::time::Instant::now();
+        let r = w.owner.run(&["share", "owner", action, &grant_id]).await;
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        let st = tokio::time::timeout(Duration::from_secs(15), chat.child.wait())
+            .await
+            .expect("the guest's chat hangs after the owner acted")
+            .unwrap();
+        let said = chat.output();
+        w.printed.lock().unwrap().push(said.clone());
+        assert!(!st.success(), "a cut answer is an error for the guest: {said}");
+        assert!(said.contains("revoked") || said.contains("paused"), "the reason reaches the guest: {said}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // the owner's agent closed its connection to the provider
+        let want = if action == "pause" { 1 } else { 2 };
+        for _ in 0..100 {
+            if w.upstream.hung_up_on.load(SeqCst) >= want {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(w.upstream.hung_up_on.load(SeqCst), want, "the provider call was closed ({action})");
+
+        if action == "pause" {
+            // resume: the old request stays dead and a new one is served
+            let rs = w.owner.run(&["share", "owner", "resume", &grant_id]).await;
+            assert_eq!(rs.code, 0, "{}{}", rs.stdout, rs.stderr);
+            w.upstream.slow.store(false, SeqCst);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(w.upstream.hung_up_on.load(SeqCst), 1);
+            let again = w.chat(model, "after the resume").await;
+            assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
+        }
+    }
+
+    // what was served before the cut was counted
+    let usage = w.owner.run(&["share", "owner", "usage", &grant_id]).await;
+    assert!(usage.stdout.matches("m1").count() >= 3, "{}", usage.stdout);
+    serve.stop().await;
+    w.scan_for_the_key();
 }
 
 #[tokio::test(flavor = "multi_thread")]

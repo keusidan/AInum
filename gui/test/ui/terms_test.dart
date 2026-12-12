@@ -23,6 +23,8 @@ void main() {
     'プランナー': 'plan',
     '開発モデル': 'coding',
     '開発の役': 'coding',
+    // the product is called AInum on every screen (the old name only survives in the file names of past releases)
+    'ARCE.AI': 'AInum',
   };
 
   /// The one file that may hold an old name: the words a person may type to choose the Artifact agent.

@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use arce_base::collab::clock::Clock;
 use arce_base::collab::crypto::{self, ReplayGuard};
 use arce_base::collab::grant::{Grant, GrantRuntime, GrantState};
-use arce_base::collab::protocol::{AccessRequestView, GrantView, RequestStatus, Usage, UsageEntry};
+use arce_base::collab::meter::UseError;
+use arce_base::collab::protocol::{AccessRequestView, GrantView, RelayFrame, RequestStatus, Usage, UsageEntry};
 use arce_base::collab::scope::Scope;
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::RelayConfig;
@@ -104,7 +105,11 @@ pub enum JobEvent {
 
 pub struct JobSlot {
     pub owner_id: String,
+    pub grant_id: String,
     pub tx: mpsc::Sender<JobEvent>,
+    /// Set when the grant ended (revoked, paused, expired) while the job runs; the HTTP handler of the job
+    /// watches it and ends the guest's answer. It is a separate channel because `tx` can be full.
+    pub stop: watch::Sender<Option<UseError>>,
 }
 
 pub struct OwnerConn {
@@ -326,6 +331,10 @@ impl Relay {
                 r.status = RequestStatus::Expired;
             }
         }
+        let running: std::collections::HashSet<String> = st.jobs.values().map(|j| j.grant_id.clone()).collect();
+        for id in &running {
+            Self::enforce_grant_locked(&st, id, now);
+        }
         let retention = self.cfg.ended_grant_retention_secs;
         let dead: Vec<String> = st
             .grants
@@ -356,6 +365,29 @@ impl Relay {
     }
 
     // ---- grant bookkeeping used by several endpoints ----
+
+    /// D21: when [grant_id] cannot be used any more (revoked, expired, paused), the answers that are being
+    /// produced for it stop now. Each running job is told to stop (its HTTP handler ends the guest's answer)
+    /// and the owner agent gets a `job_cancel`, which makes it drop the provider call. Idempotent.
+    pub fn enforce_grant(&self, grant_id: &str) {
+        let now = self.now();
+        let st = self.st();
+        Self::enforce_grant_locked(&st, grant_id, now);
+    }
+
+    pub fn enforce_grant_locked(st: &State, grant_id: &str, now: u64) {
+        let Some(err) = st.grants.get(grant_id).and_then(|g| g.runtime.grant.state_error(now)) else { return };
+        for (job_id, slot) in st.jobs.iter().filter(|(_, s)| s.grant_id == grant_id) {
+            if slot.stop.borrow().is_some() {
+                continue;
+            }
+            slot.stop.send_replace(Some(err));
+            if let Some(conn) = st.conns.get(&slot.owner_id) {
+                let frame = serde_json::to_string(&RelayFrame::JobCancel { job_id: job_id.clone() }).expect("serializable");
+                let _ = conn.tx.try_send(frame);
+            }
+        }
+    }
 
     pub fn record_usage(&self, grant_id: &str, entry: UsageEntry) {
         let mut st = self.st();

@@ -149,11 +149,21 @@ pub struct AgentState {
     pub grants: Vec<GrantRuntime>,
 }
 
+/// A running job. `stop` is set when the job is cut because of its grant (not because the guest left).
+struct JobEntry {
+    grant_id: String,
+    cancel: CancellationToken,
+    stop: Option<UseError>,
+}
+
 struct Inner {
     grants: HashMap<String, GrantRuntime>,
     replay: ReplayGuard,
-    jobs: HashMap<String, CancellationToken>,
+    jobs: HashMap<String, JobEntry>,
 }
+
+/// How often a running stream looks at its grant (time based expiry has no event that could wake it).
+const GRANT_WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
 
 pub struct OwnerAgent {
     cfg: OwnerAgentConfig,
@@ -210,6 +220,8 @@ impl OwnerAgent {
         if let Some(p) = update.paused {
             rt.grant.paused = p;
         }
+        // D21: a grant that is not usable any more stops the answers that are being produced for it
+        Self::stop_unusable_jobs(&mut inner, grant_id, now);
         Ok(())
     }
 
@@ -218,7 +230,19 @@ impl OwnerAgent {
         let mut inner = self.lock();
         let rt = inner.grants.get_mut(grant_id).ok_or(GrantError::Unknown)?;
         rt.grant.revoked_at.get_or_insert(now);
+        Self::stop_unusable_jobs(&mut inner, grant_id, now);
         Ok(())
+    }
+
+    /// Cuts every running job of [grant_id] if the grant cannot be used right now (revoked, expired, paused).
+    /// The upstream calls are dropped at once; each job then reports a `job_error` with the reason and books
+    /// what it had used. A job that was cut is never revived: resuming only affects later requests.
+    fn stop_unusable_jobs(inner: &mut Inner, grant_id: &str, now: u64) {
+        let Some(err) = inner.grants.get(grant_id).and_then(|rt| rt.grant.state_error(now)) else { return };
+        for job in inner.jobs.values_mut().filter(|j| j.grant_id == grant_id) {
+            job.stop.get_or_insert(err);
+            job.cancel.cancel();
+        }
     }
 
     pub fn grants(&self) -> Vec<GrantView> {
@@ -244,9 +268,25 @@ impl OwnerAgent {
 
     /// Stops a running job (the guest went away or the relay asked to cancel).
     pub fn cancel_job(&self, job_id: &str) {
-        if let Some(t) = self.lock().jobs.get(job_id) {
-            t.cancel();
+        if let Some(j) = self.lock().jobs.get(job_id) {
+            j.cancel.cancel();
         }
+    }
+
+    /// Checks the grants of the running jobs now and cuts those whose grant ended (expiry has no other
+    /// trigger). Running streams also do this themselves a few times a second.
+    pub fn enforce_grants(&self) {
+        let now = self.clock.now();
+        let mut inner = self.lock();
+        let ids: Vec<String> = inner.jobs.values().map(|j| j.grant_id.clone()).collect();
+        for id in ids {
+            Self::stop_unusable_jobs(&mut inner, &id, now);
+        }
+    }
+
+    /// Number of jobs that are running (for tests and status displays).
+    pub fn running_jobs(&self) -> usize {
+        self.lock().jobs.len()
     }
 
     fn fail(&self, job_id: &str, status: u16, code: &str, message: &str) -> OwnerFrame {
@@ -256,7 +296,7 @@ impl OwnerAgent {
     /// Serves one job. Emits `JobHead`, `JobChunk`s and `JobEnd`, or a single `JobError`.
     pub async fn handle_job(&self, job: JobFrame, out: &mpsc::Sender<OwnerFrame>) {
         let cancel = CancellationToken::new();
-        self.lock().jobs.insert(job.job_id.clone(), cancel.clone());
+        self.lock().jobs.insert(job.job_id.clone(), JobEntry { grant_id: job.grant_id.clone(), cancel: cancel.clone(), stop: None });
         let result = self.run_job(&job, out, &cancel).await;
         self.lock().jobs.remove(&job.job_id);
         if let Err(frame) = result {
@@ -327,10 +367,33 @@ impl OwnerAgent {
         };
         let upstream_body = self.prepare_body(&body, &info);
         let key_text = api_key.expose().to_string();
-        let sent = self
-            .upstream
-            .chat(UpstreamRequest { upstream_id, model: info.model.clone(), body: upstream_body, stream: info.stream, api_key })
-            .await;
+        let call = self.upstream.chat(UpstreamRequest {
+            upstream_id,
+            model: info.model.clone(),
+            body: upstream_body,
+            stream: info.stream,
+            api_key,
+        });
+        let mut watch = tokio::time::interval(GRANT_WATCH_INTERVAL);
+        tokio::pin!(call);
+        let sent = loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => break None,
+                _ = watch.tick() => self.enforce_grants(),
+                r = &mut call => break Some(r),
+            }
+        };
+        let Some(sent) = sent else {
+            // cut before the provider answered (a long wait before the first byte is the normal case for
+            // answers that are not streamed): nothing was delivered, so nothing is charged
+            self.settle(&job.grant_id, ticket, None);
+            let stopped = self.lock().jobs.get(id).and_then(|j| j.stop);
+            return Err(match stopped {
+                Some(why) => self.fail(id, why.http_status(), why.code(), why.message()),
+                None => self.fail(id, 499, "job_cancelled", "the request was cancelled"),
+            });
+        };
         let resp = match sent {
             Ok(r) => r,
             Err(_) => {
@@ -356,9 +419,13 @@ impl OwnerAgent {
         let mut ok =
             out.send(OwnerFrame::JobHead { job_id: id.to_string(), status: resp.status, content_type: resp.content_type }).await.is_ok();
         let mut failed = false;
+        let mut watch = tokio::time::interval(GRANT_WATCH_INTERVAL);
         while ok {
+            // `biased`: once a job was cut nothing more of the provider's answer is passed on
             tokio::select! {
+                biased;
                 _ = cancel.cancelled() => { ok = false; }
+                _ = watch.tick() => self.enforce_grants(),
                 next = body_stream.next() => match next {
                     Some(Ok(chunk)) => {
                         tracker.feed(&chunk);
@@ -369,9 +436,15 @@ impl OwnerAgent {
                 }
             }
         }
+        // the upstream call ends here, whatever the reason (dropping the body closes the provider connection)
+        drop(body_stream);
         let usage = tracker.finish(body.len());
         self.settle(&job.grant_id, ticket, Some(&usage));
-        if failed {
+        let stopped = self.lock().jobs.get(id).and_then(|j| j.stop);
+        if let Some(why) = stopped {
+            // The grant ended while the answer was running: the guest side gets a clear end, not silence.
+            let _ = out.send(self.fail(id, why.http_status(), why.code(), why.message())).await;
+        } else if failed {
             let _ = out.send(self.fail(id, 502, "upstream_interrupted", "the owner's provider stopped answering")).await;
         } else if ok {
             let _ = out.send(OwnerFrame::JobEnd { job_id: id.to_string(), usage }).await;

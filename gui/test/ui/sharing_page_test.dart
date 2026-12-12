@@ -1,3 +1,4 @@
+import 'package:arce_ai_base/collab.dart' show approvalDefaultBudgetTokens, approvalDefaultConcurrency, approvalDefaultRequestsPerMinute, approvalDefaultTtlSecs, defaultTtlSecs;
 import 'package:arce_ai/ui/app_scope.dart';
 import 'package:arce_ai/ui/arce_text_field.dart';
 import 'package:arce_ai/ui/settings_pages.dart';
@@ -364,6 +365,44 @@ void main() {
       expect(find.textContaining('共有できるモデルがありません'), findsWidgets);
       expect(tester.widget<TextButton>(find.byKey(const ValueKey('scope-confirm'))).onPressed, isNull);
       expect(sharing.calls, isEmpty);
+    });
+
+    page('approval starts from 400,000 tokens (per 24 h), 60 a minute, 4 at once, 7 days, no tools and no model chosen', (tester) async {
+      final sharing = FakeOwnerSharing(_full())
+        ..form = const ApprovalForm(
+          who: 'Ren',
+          models: [ShareableModel(id: 'flash', providerLabel: 'Gemini'), ShareableModel(id: 'pro', providerLabel: 'Gemini')],
+          initial: ScopeInput(
+            models: [],
+            budgetTokens: approvalDefaultBudgetTokens,
+            periodSecs: defaultTtlSecs,
+            requestsPerMinute: approvalDefaultRequestsPerMinute,
+            maxConcurrency: approvalDefaultConcurrency,
+            ttlSecs: approvalDefaultTtlSecs,
+          ),
+        );
+      await pumpPage(tester, sharing, size: const Size(600, 3000));
+      await tester.tap(find.byKey(const ValueKey('share-approve-p1')));
+      await tester.pumpAndSettle();
+      String text(String key) => tester.widget<ArceTextField>(find.byKey(ValueKey(key))).controller.text;
+      expect(text('scope-budget'), '400000');
+      expect(text('scope-rpm'), '60');
+      expect(text('scope-concurrency'), '4');
+      expect(find.textContaining('上限 5,000,000'), findsOneWidget, reason: 'the ceilings are the same as before');
+      expect(find.textContaining('上限 120'), findsOneWidget);
+      expect(find.textContaining('上限 4'), findsOneWidget);
+      expect(find.text('7 日'), findsWidgets);
+      expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('scope-tools'))).value, isFalse);
+      for (final id in ['flash', 'pro']) {
+        expect(tester.widget<CheckboxListTile>(find.byKey(ValueKey('scope-model-$id'))).value, isFalse, reason: 'the owner chooses');
+      }
+      expect(tester.widget<TextButton>(find.byKey(const ValueKey('scope-confirm'))).onPressed, isNull, reason: 'no model, no approval');
+
+      await tester.tap(find.byKey(const ValueKey('scope-model-flash')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('scope-confirm')));
+      await tester.pumpAndSettle();
+      expect(sharing.calls, ['approveWith:p1|flash|400000|86400|60|604800|false']);
     });
 
     page('deny and block reach the controller; pause, change and revoke work on a grant', (tester) async {

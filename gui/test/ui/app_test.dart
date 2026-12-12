@@ -74,7 +74,7 @@ void main() {
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    expect(find.text('ARCE.AI へようこそ'), findsOneWidget);
+    expect(find.text('AInum へようこそ'), findsOneWidget);
     expect(find.text('生成物'), findsOneWidget, reason: 'bottom navigation');
     expect(find.text('ダークモード'), findsNothing, reason: 'no sidebar on a phone');
 
@@ -927,7 +927,7 @@ void main() {
 
     expect(find.text('こんにちは'), findsWidgets);
     expect(find.text('General Chat'), findsNothing, reason: 'the role of the agent is not written above a reply');
-    expect(find.text('ARCE.AI'), findsWidgets, reason: 'only the app bar carries the name');
+    expect(find.text('AInum'), findsWidgets, reason: 'only the app bar carries the name');
     expect(find.byTooltip('モデル管理'), findsNothing, reason: 'the model button of the input row is gone');
   });
 

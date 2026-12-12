@@ -81,5 +81,5 @@ cargo test -p ainum-relay
 ```
 
 The integration tests start the relay on an ephemeral port with a fake owner agent over a real WebSocket and a fake provider, and run
-request, approval, streamed chat, revoke, expiry, budget, owner-offline and restart scenarios. They also check that the fake API key
+request, approval, streamed chat, revoke, expiry, budget, owner-offline and restart scenarios, and the cut of an answer that is already streaming when the owner revokes or pauses (`tests/stream_stop.rs`). They also check that the fake API key
 never appears in anything the relay receives, stores, logs or answers.

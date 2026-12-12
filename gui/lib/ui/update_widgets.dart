@@ -163,7 +163,7 @@ class UpdateBanner extends StatelessWidget {
               child: Row(children: [
                 ArceIcon(ArceSvg.bolt, size: 14, color: c.accent),
                 const SizedBox(width: 8),
-                Expanded(child: Text('ARCE.AI $tag があります。タップして内容を確認', style: ts(context, 11, weight: FontWeight.w600, color: c.accent))),
+                Expanded(child: Text('AInum $tag があります。タップして内容を確認', style: ts(context, 11, weight: FontWeight.w600, color: c.accent))),
                 IconTap(svg: ArceSvg.close, size: 14, color: c.accent, onTap: app.updates.dismiss),
               ]),
             ),

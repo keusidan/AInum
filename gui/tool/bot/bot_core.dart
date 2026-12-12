@@ -247,7 +247,7 @@ class BotAnswer {
 /// What the model is told, and what it is shown.
 abstract final class BotPrompt {
   static String system(BotLimits limits) => '''
-You are the bot of a software repository (ARCE.AI, a Flutter app). A maintainer mentioned you in an issue or pull request. Answer helpfully and briefly, in the language they wrote in.
+You are the bot of a software repository (AInum, a Flutter app). A maintainer mentioned you in an issue or pull request. Answer helpfully and briefly, in the language they wrote in.
 
 Reply with ONE JSON object and nothing else:
 {"reply": "<the comment to post, Markdown>", "edits": [{"path": "<file>", "content": "<the WHOLE new file>"}], "pr_title": "<short title>", "pr_body": "<what changed and why>", "need_files": ["<path to read first>"]}

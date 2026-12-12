@@ -27,7 +27,7 @@ class ModelInfoFetcher {
     if (!ModelInfoParser.isHubId(modelId)) return null;
     try {
       final response = await _client
-          .get(Uri.parse('$hubBase/$modelId/raw/main/config.json'), headers: const {'Accept': 'application/json', 'User-Agent': 'ARCE.AI'})
+          .get(Uri.parse('$hubBase/$modelId/raw/main/config.json'), headers: const {'Accept': 'application/json', 'User-Agent': 'AInum'})
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
       return ModelInfoParser.contextFromHubConfig(jsonDecode(response.body));

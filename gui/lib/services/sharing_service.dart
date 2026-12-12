@@ -14,7 +14,7 @@ import 'sharing_owner.dart';
 import 'sharing_secrets.dart';
 import 'sharing_store.dart';
 
-export 'sharing_guest.dart' show isSharedProviderId, sharedProviderPrefix;
+export 'sharing_guest.dart' show isSharedProviderId, sharedNoCheckReason, sharedProviderPrefix;
 
 /// The real controller of the 共有 page: sharing a provider with another person without ever handing over the key.
 ///

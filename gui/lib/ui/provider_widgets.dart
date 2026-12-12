@@ -14,6 +14,7 @@ import '../ai/responses_provider.dart';
 import '../ai/thinking_config.dart';
 import '../services/app_controller.dart';
 import '../services/provider_store.dart';
+import '../services/sharing_guest.dart' show isSharedProviderId;
 import 'arce_text_field.dart';
 import 'model_tree_view.dart';
 import 'provider_visibility.dart';
@@ -140,10 +141,14 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     text: widget.existing?.baseUrl ?? '',
   );
   late final TextEditingController _key = TextEditingController(
-    text: widget.existing == null
+    // a shared provider's key is the grant token: it is not even put in a field
+    text: widget.existing == null || _shared
         ? ''
         : widget.store.keyOf(widget.existing!.id),
   );
+
+  /// A provider that someone else shares with this device: the address and the key are the owner's.
+  late final bool _shared = widget.existing != null && isSharedProviderId(widget.existing!.id);
 
   /// The kind of address: any OpenAI-compatible one, or Cloudflare AI Gateway (made from the account ID).
   late final bool _savedAsCloudflare = widget.existing != null && CloudflareGateway.isGateway(widget.existing!.baseUrl);
@@ -210,8 +215,8 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       body: body,
       models: _cloudflare && base.models.isEmpty && first.isNotEmpty ? [ModelConfig(id: first, name: first)] : null,
       supportsTools: _tools,
-      // Cloudflare's API has no model list to read
-      autoFetchModels: _cloudflare ? false : _autoFetch,
+      // Cloudflare's API has no model list to read; a shared provider's list is what the grant says
+      autoFetchModels: _cloudflare || _shared ? false : _autoFetch,
       promptCache: _promptCache,
       promptCacheField: _cacheField.text.trim().isEmpty ? ProviderConfig.defaultPromptCacheField : _cacheField.text.trim(),
       api: _cloudflare ? ProviderApi.chatCompletions : _api,
@@ -239,6 +244,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   }
 
   Future<void> _check() async {
+    if (_shared) return; // the owner's budget is not spent on a check
     final config = _configOrExplain();
     if (config == null) return;
     final model = config.defaultModel;
@@ -296,6 +302,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   /// Saves what the JSON says: new providers (one or several), or the one being edited (its id, its model list
   /// and, when the JSON has none, its models and key stay).
   Future<void> _saveJson() async {
+    if (_shared) return;
     final existing = widget.existing;
     final List<ImportedProvider> read;
     try {
@@ -345,13 +352,14 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       return;
     }
     await widget.store.save(config);
-    await widget.store.setKey(config.id, _key.text);
+    // the key of a shared provider is the grant token: saving the (empty) field must not erase it
+    if (!_shared) await widget.store.setKey(config.id, _key.text);
     if (!mounted) return;
     final app = widget.app;
     Navigator.of(context).pop();
     app.showToast('${config.label} を保存しました');
     // the address or the key may be new: read the model list now (nothing is shown if it fails)
-    if (_autoFetch) unawaited(app.autoReadModelLists(only: config.id, force: true));
+    if (_autoFetch && !_shared) unawaited(app.autoReadModelLists(only: config.id, force: true));
   }
 
   @override
@@ -375,7 +383,17 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               style: ts(context, 14, weight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
-            Wrap(
+            if (_shared)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  '共有されたプロバイダです。アドレスとキーはオーナーのもので、ここでは変えられません。'
+                  '接続の確認もしません（オーナーの予算を使うため）。',
+                  key: const ValueKey('provider-shared-note'),
+                  style: ts(context, 9.5, color: c.muted, height: 1.5),
+                ),
+              ),
+            if (!_shared) Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
@@ -452,9 +470,9 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               if (widget.existing?.models.isEmpty ?? true)
                 _field('最初のモデル（任意。あとで「モデル」から足せます）', _firstModel, CloudflareGateway.exampleModels.join(' / ')),
             ] else ...[
-              _field('Base URL', _baseUrl, 'https://api.openai.com/v1'),
-              ListenableBuilder(listenable: _baseUrl, builder: (context, _) => ClearTextWarning(url: _baseUrl.text, what: 'APIキー')),
-              _field('APIキー', _key, 'sk-…（端末の安全な領域に保存します）', obscure: true),
+              _field('Base URL', _baseUrl, 'https://api.openai.com/v1', readOnly: _shared),
+              if (!_shared) ListenableBuilder(listenable: _baseUrl, builder: (context, _) => ClearTextWarning(url: _baseUrl.text, what: 'APIキー')),
+              if (!_shared) _field('APIキー', _key, 'sk-…（端末の安全な領域に保存します）', obscure: true),
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text('通信方式', style: ts(context, 10, color: c.muted)),
@@ -508,7 +526,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                 style: ts(context, 9.5, color: c.muted),
               ),
             ),
-            if (!_cloudflare) SwitchListTile(
+            if (!_cloudflare && !_shared) SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: _autoFetch,
@@ -559,12 +577,14 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             const SizedBox(height: 14),
             Row(
               children: [
-                SoftButton(
-                  label: '接続を確認',
-                  svg: ArceSvg.shield,
-                  onTap: _busy || _json ? null : _check,
-                ),
-                const SizedBox(width: 8),
+                if (!_shared) ...[
+                  SoftButton(
+                    label: '接続を確認',
+                    svg: ArceSvg.shield,
+                    onTap: _busy || _json ? null : _check,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 PrimaryButton(label: '保存', onTap: _busy ? null : _save),
               ],
             ),
@@ -580,11 +600,13 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     String hint, {
     bool obscure = false,
     int maxLines = 1,
+    bool readOnly = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: ArceTextField(
       controller: controller,
       obscure: obscure,
+      readOnly: readOnly,
       maxLines: maxLines,
       style: ts(context, 12),
       decoration: InputDecoration(

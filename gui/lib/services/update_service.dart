@@ -232,7 +232,7 @@ class UpdateService extends ChangeNotifier {
 
   Map<String, String> _headers(String accept, {required bool withToken}) => {
         'Accept': accept,
-        'User-Agent': 'ARCE.AI/${currentVersion ?? '0'}',
+        'User-Agent': 'AInum/${currentVersion ?? '0'}',
         'X-GitHub-Api-Version': '2022-11-28',
         if (withToken && _settings.githubToken.isNotEmpty) 'Authorization': 'Bearer ${_settings.githubToken}',
       };
@@ -431,7 +431,7 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
-  /// The `0.5.0` of `ARCE.AI-v0.5.0-android.apk.part`, when the file name has one.
+  /// The `0.5.0` of `…-v0.5.0-android.apk.part`, when the file name has one.
   static Version? _versionIn(String path) {
     final name = path.split(Platform.pathSeparator).last;
     final match = RegExp(r'(\d+\.\d+\.\d+)').firstMatch(name);
@@ -443,7 +443,7 @@ class UpdateService extends ChangeNotifier {
     return await _system.invokeMethod<bool>('canInstall') ?? false;
   }
 
-  /// Opens the system screen where the user allows ARCE.AI to install apps (first time only).
+  /// Opens the system screen where the user allows AInum to install apps (first time only).
   Future<void> requestInstallPermission() => _system.invokeMethod<void>('requestInstall');
 
   Future<void> install() async {

@@ -239,7 +239,7 @@ class ErrorReporter extends ChangeNotifier {
   /// Sends a report that says it is a test, to find out whether the token and the repository work.
   Future<ReportOutcome> test({Map<String, String> facts = const {}}) {
     final at = _now();
-    return report(ErrorReport.of(kind: 'test', message: 'Test report from ARCE.AI (${at.toUtc().toIso8601String()}). Nothing is wrong.', facts: facts, at: at));
+    return report(ErrorReport.of(kind: 'test', message: 'Test report from AInum (${at.toUtc().toIso8601String()}). Nothing is wrong.', facts: facts, at: at, appName: 'AInum'));
   }
 
   Future<http.Response> _post(ErrorReportConfig c, String path, Map<String, Object?> body) {
@@ -250,7 +250,7 @@ class ErrorReporter extends ChangeNotifier {
             'Authorization': 'Bearer ${c.token.trim()}',
             'Accept': 'application/vnd.github+json',
             'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'ARCE.AI',
+            'User-Agent': 'AInum',
             'Content-Type': 'application/json; charset=utf-8',
           },
           body: jsonEncode(body),

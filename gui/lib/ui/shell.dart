@@ -92,7 +92,7 @@ class _NarrowLayout extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('ARCE.AI', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .56, height: 1.1)),
+                      Text('AInum', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .56, height: 1.1)),
                       const SizedBox(height: 1),
                       Text('Local AI · Chat & Coding', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 9, color: c.muted, letterSpacing: .2)),
                     ]),
@@ -308,11 +308,11 @@ class _Sidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
             child: Row(children: [
-              ArceIcon(ArceSvg.brand, size: 36, color: Colors.white),
+              const AinumMark(size: 36),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('ARCE.AI', maxLines: 1, style: ts(context, 17, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white)),
+                  Text('AInum', maxLines: 1, style: ts(context, 17, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white)),
                   Text('Local AI Chat & Coding', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10, color: c.navMuted)),
                 ]),
               ),
@@ -395,7 +395,7 @@ class _Sidebar extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: ListenableBuilder(
                   listenable: app.updates,
-                  builder: (context, _) => Text('ARCE.AI v${app.updates.currentVersion ?? '—'}', style: ts(context, 10, color: c.navMuted)),
+                  builder: (context, _) => Text('AInum v${app.updates.currentVersion ?? '—'}', style: ts(context, 10, color: c.navMuted)),
                 ),
               ),
             ]),
@@ -430,9 +430,9 @@ class _MenuDrawer extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
               child: Row(children: [
-                ArceIcon(ArceSvg.brand, size: 32, color: Colors.white),
+                const AinumMark(size: 32),
                 const SizedBox(width: 10),
-                Flexible(child: Text('ARCE.AI', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white))),
+                Flexible(child: Text('AInum', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 16, weight: FontWeight.w800, letterSpacing: .8, color: Colors.white))),
               ]),
             ),
             Padding(

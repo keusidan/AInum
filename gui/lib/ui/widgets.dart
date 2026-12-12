@@ -25,6 +25,25 @@ class ArceIcon extends StatelessWidget {
   }
 }
 
+/// The AInum mark (assets/brand/ainum-mark.png), [size] tall; it keeps its own proportions (narrow and tall).
+class AinumMark extends StatelessWidget {
+  const AinumMark({super.key, this.size = 32});
+  final double size;
+
+  static const asset = 'assets/brand/ainum-mark.png';
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+        asset,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: 'AInum',
+        // the mark is only decoration: without the file the name next to it still says what this is
+        errorBuilder: (_, _, _) => SizedBox(height: size),
+      );
+}
+
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 34});
   final double size;
@@ -35,7 +54,7 @@ class BrandMark extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(color: context.c.nav, borderRadius: BorderRadius.circular(ArceColors.radius * 2), border: Border.all(color: context.c.line)),
         alignment: Alignment.center,
-        child: ArceIcon(ArceSvg.brand, size: size * .7, color: Colors.white),
+        child: AinumMark(size: size * .7),
       );
 }
 

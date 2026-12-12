@@ -2,7 +2,7 @@
 //! by the library's scope validation against the owner's own ceilings. A value above a ceiling is
 //! REJECTED with the reason, never lowered to fit; only models the owner has ENABLED can be offered.
 
-use arce_base::collab::scope::{self, Budget, DEFAULT_TTL_SECS, Scope, ScopeError, ScopeLimits};
+use arce_base::collab::scope::{self, APPROVAL_DEFAULT_TTL_SECS, Budget, Scope, ScopeError, ScopeLimits};
 
 use crate::settings::ShareSettings;
 
@@ -167,10 +167,11 @@ pub fn limits_for(settings: &ShareSettings, enabled: &[String]) -> ScopeLimits {
     }
 }
 
-/// The starting point offered to an owner: the library's conservative scope (one model, 50 000 tokens
-/// a day, 10 requests a minute, concurrency 1, chat only, tools off, 24 hours), lowered to the owner's
-/// own ceilings so that the template itself is always acceptable. This is the only place a value is
-/// lowered: it is a suggestion that is shown, not something a guest or the relay asked for.
+/// The starting point offered to an owner on an approval: the library's approval default (one model, 400 000
+/// tokens a day, 60 requests a minute, concurrency 4, tools off, 7 days), lowered to the owner's own
+/// ceilings so that the template itself is always acceptable. This is the only place a value is lowered:
+/// it is a suggestion that is shown, not something a guest or the relay asked for. With the shipped ceilings
+/// (1 000 000 tokens, 60, 4, 7 days) nothing is lowered.
 pub fn template(settings: &ShareSettings, enabled: &[String], first_model: Option<&str>) -> (Scope, u64) {
     let models: Vec<String> = first_model
         .filter(|m| enabled.iter().any(|e| e == m))
@@ -178,11 +179,11 @@ pub fn template(settings: &ShareSettings, enabled: &[String], first_model: Optio
         .into_iter()
         .map(String::from)
         .collect();
-    let mut s = Scope::conservative(models);
+    let mut s = Scope::approval_default(models);
     s.budget = Budget { tokens: s.budget.tokens.min(settings.cap_budget_tokens), period_secs: s.budget.period_secs };
     s.requests_per_minute = s.requests_per_minute.min(settings.cap_requests_per_minute);
     s.max_concurrency = s.max_concurrency.min(settings.cap_concurrency);
-    (s, DEFAULT_TTL_SECS.min(settings.cap_ttl_secs))
+    (s, APPROVAL_DEFAULT_TTL_SECS.min(settings.cap_ttl_secs))
 }
 
 /// Validates with the library; the first failing check is the answer, in Japanese.
@@ -289,6 +290,20 @@ mod tests {
         assert!(ApprovalForm::parse_line("rpm").is_err());
         assert!(ApprovalForm::parse_line("nope=1").is_err());
         assert!(ApprovalForm::parse_line("tools=maybe").is_err());
+    }
+
+    #[test]
+    fn the_template_with_the_shipped_ceilings_is_the_owners_default_and_not_lowered() {
+        let s = ShareSettings::default();
+        let (scope, ttl) = template(&s, &enabled(), None);
+        assert_eq!(
+            (scope.budget.tokens, scope.budget.period_secs, scope.requests_per_minute, scope.max_concurrency, scope.allow_tools, ttl),
+            (400_000, Some(86_400), 60, 4, false, 7 * 86_400)
+        );
+        assert!(scope.budget.tokens <= s.cap_budget_tokens && s.cap_budget_tokens == 1_000_000, "the ceiling stays where it was");
+        validate(&scope, ttl, &limits_for(&s, &enabled()), &s).unwrap();
+        // the line shown to the owner says so too
+        assert!(form_line(&scope, ttl).contains("budget=400000/1d"), "{}", form_line(&scope, ttl));
     }
 
     #[test]

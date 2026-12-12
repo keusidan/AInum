@@ -24,6 +24,7 @@ class ArceTextField extends StatelessWidget {
     this.style,
     this.decoration,
     this.textAlign = TextAlign.start,
+    this.readOnly = false,
   });
 
   final TextEditingController controller;
@@ -41,6 +42,9 @@ class ArceTextField extends StatelessWidget {
   final InputDecoration? decoration;
   final TextAlign textAlign;
 
+  /// Shown and selectable, but not editable (an address that someone else decides).
+  final bool readOnly;
+
   @override
   Widget build(BuildContext context) {
     return TextField(
@@ -53,6 +57,7 @@ class ArceTextField extends StatelessWidget {
       maxLines: obscure ? 1 : maxLines,
       maxLength: maxLength,
       autofocus: autofocus,
+      readOnly: readOnly,
       autocorrect: !obscure,
       enableSuggestions: !obscure,
       enableIMEPersonalizedLearning: !obscure,

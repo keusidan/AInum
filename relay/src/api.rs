@@ -191,6 +191,11 @@ pub async fn deregister_owner(
     for g in st.grants.values_mut().filter(|g| g.runtime.grant.owner_id == owner.owner_id) {
         g.runtime.grant.revoked_at.get_or_insert(now);
     }
+    let ids: Vec<String> =
+        st.grants.values().filter(|g| g.runtime.grant.owner_id == owner.owner_id).map(|g| g.runtime.grant.grant_id.clone()).collect();
+    for id in ids {
+        Relay::enforce_grant_locked(&st, &id, now);
+    }
     for r in st.requests.values_mut().filter(|r| r.owner_id == owner.owner_id && r.status == RequestStatus::Pending) {
         r.status = RequestStatus::Cancelled;
     }
@@ -511,6 +516,8 @@ pub async fn update_grant(
         g.runtime.grant.paused = p;
     }
     let view = g.view(now);
+    // pausing (or an expiry set to the past by a short ttl) cuts the answers that are running for the grant
+    Relay::enforce_grant_locked(&st, &id, now);
     drop(st);
     app.log(&format!("grant {id} updated"));
     Ok(reply(200, &view))
@@ -536,6 +543,7 @@ pub async fn revoke_grant(
         .ok_or_else(|| ApiError::not_found("unknown_grant", "unknown grant"))?;
     g.runtime.grant.revoked_at.get_or_insert(now);
     let view = g.view(now);
+    Relay::enforce_grant_locked(&st, &id, now);
     drop(st);
     app.log(&format!("grant {id} revoked"));
     Ok(reply(200, &view))

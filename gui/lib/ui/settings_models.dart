@@ -8,12 +8,15 @@ import '../core/coding_plan.dart';
 import '../core/engine.dart' show KvCacheType;
 import '../services/app_controller.dart';
 import '../services/settings.dart';
+import '../services/sharing_guest.dart' show isSharedProviderId;
+import '../services/sharing_messages.dart' show formatTokens, formatWhen;
 import 'app_scope.dart';
 import 'arce_text_field.dart';
 import 'model_detail_page.dart';
 import 'provider_visibility.dart';
 import 'provider_widgets.dart';
 import 'settings_kit.dart';
+import 'sharing_state.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -245,6 +248,7 @@ class _ModelList extends StatelessWidget {
                       detail: store.modelOf(providers[i].id)?.id ?? 'モデル未追加',
                       dot: _dot(context, providers[i]),
                       inUse: store.activeId == providers[i].id,
+                      shared: isSharedProviderId(providers[i].id),
                       off: !providerEnabled(s, providers[i].id),
                       selected: selected == 'p:${providers[i].id}',
                       onTap: () => onOpen('p:${providers[i].id}'),
@@ -266,7 +270,8 @@ class _ModelList extends StatelessWidget {
                     key: const ValueKey('providers-check-configured'),
                     label: providers.any((p) => app.isProbing(p.id)) ? '確かめています…' : '使えるか確かめる',
                     svg: ArceSvg.shield,
-                    onTap: providers.isEmpty ? null : () async => app.showToast(await app.checkConfiguredModels()),
+                    // a shared provider is never asked (it would spend the owner's budget), so with only those there is nothing to check
+                    onTap: providers.every((p) => isSharedProviderId(p.id)) ? null : () async => app.showToast(await app.checkConfiguredModels()),
                   ),
                 ]),
               ),
@@ -385,6 +390,7 @@ class _ProviderTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.inUse = false,
+    this.shared = false,
     this.off = false,
     this.last = false,
   });
@@ -394,6 +400,9 @@ class _ProviderTile extends StatelessWidget {
   final Color? dot;
   final bool selected;
   final bool inUse;
+
+  /// A provider that someone else shares with this device: it carries the badge 共有.
+  final bool shared;
   final bool off;
   final bool last;
   final VoidCallback onTap;
@@ -417,6 +426,7 @@ class _ProviderTile extends StatelessWidget {
                 Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10.5, color: c.muted)),
               ]),
             ),
+            if (shared) ...[const SizedBox(width: 6), const StatusLabel('共有', key: ValueKey('provider-shared-badge'))],
             if (off) ...[const SizedBox(width: 6), const StatusLabel('オフ')],
             if (inUse) ...[const SizedBox(width: 6), StatusLabel('使用中', color: c.accent, background: c.accentSoft)],
             const SizedBox(width: 4),
@@ -686,6 +696,9 @@ class _ProviderPaneState extends State<_ProviderPane> {
   AppController get app => widget.app;
   ProviderConfig get config => app.providers.byId(widget.config.id) ?? widget.config;
 
+  /// A provider that someone else shares: its address and key are the owner's, and it is never tested or listed by the app.
+  bool get _shared => isSharedProviderId(widget.config.id);
+
   @override
   void initState() {
     super.initState();
@@ -708,6 +721,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
   }
 
   Future<void> _saveUrl() async {
+    if (_shared) return;
     final text = _url.text.trim();
     if (text == config.baseUrl) return;
     await app.providers.save(config.copyWith(baseUrl: text));
@@ -720,6 +734,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
   }
 
   Future<void> _saveKey() async {
+    if (_shared) return;
     final text = _key.text.trim();
     if (text.isEmpty) return;
     await app.providers.setKey(config.id, text);
@@ -729,6 +744,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
 
   /// "Saving does not verify": reads the model list with what is typed, and says how long it took, or why not.
   Future<void> _test() async {
+    if (_shared) return; // the owner's budget is not spent on a test
     await _saveUrl();
     await _saveKey();
     final id = config.id;
@@ -793,6 +809,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
   }
 
   Future<void> _fetch() async {
+    if (_shared) return;
     setState(() => _note = 'モデル一覧を読み込んでいます…');
     final message = await app.refreshModelList(config.id);
     if (mounted) setState(() => _note = message);
@@ -829,8 +846,10 @@ class _ProviderPaneState extends State<_ProviderPane> {
     final store = app.providers;
     final check = widget.checks[config.id];
     final on = providerEnabled(s, config.id);
+    final shared = _shared;
     final hasKey = store.hasKey(config.id);
-    final key = store.keyOf(config.id).trim();
+    // a shared provider's key is the grant token: its end is not shown either
+    final key = shared ? '' : store.keyOf(config.id).trim();
     final last4 = key.length >= 4 ? key.substring(key.length - 4) : '';
     return SettingsAnchor(
       section: ModelsAnchor.provider,
@@ -848,27 +867,32 @@ class _ProviderPaneState extends State<_ProviderPane> {
               _UseRow(inUse: store.activeId == config.id, onUse: () => app.setActiveProvider(config.id)),
               _CommitRow(
                 title: 'Base URL',
-                info: '/chat/completions より前までです。例: https://api.openai.com/v1',
                 controller: _url,
                 focus: _urlFocus,
                 hint: 'https://api.openai.com/v1',
                 onCommit: _saveUrl,
-                below: ListenableBuilder(listenable: _url, builder: (context, _) => ClearTextWarning(url: _url.text, what: 'APIキー')),
+                readOnly: shared,
+                info: shared ? 'オーナーが決めたリレーのアドレスです。ここでは変えられません。' : '/chat/completions より前までです。例: https://api.openai.com/v1',
+                below: shared ? null : ListenableBuilder(listenable: _url, builder: (context, _) => ClearTextWarning(url: _url.text, what: 'APIキー')),
               ),
-              _CommitRow(
-                title: 'APIキー',
-                info: 'この端末の安全な領域に保存します。入力したあとは表示されません（末尾 4 文字だけ確かめられます）。',
-                controller: _key,
-                hint: hasKey ? '保存済み${last4.isEmpty ? '' : '（末尾 $last4）'}' : 'sk-…',
-                obscure: true,
-                onCommit: _saveKey,
-                actionLabel: '保存',
-              ),
+              if (!shared)
+                _CommitRow(
+                  title: 'APIキー',
+                  info: 'この端末の安全な領域に保存します。入力したあとは表示されません（末尾 4 文字だけ確かめられます）。',
+                  controller: _key,
+                  hint: hasKey ? '保存済み${last4.isEmpty ? '' : '（末尾 $last4）'}' : 'sk-…',
+                  obscure: true,
+                  onCommit: _saveKey,
+                  actionLabel: '保存',
+                ),
+              if (shared) _SharedStanding(providerId: config.id),
               SettingRow(
                 title: '接続テスト',
-                info: '保存しただけでは確かめません。テストは、モデル一覧を読んで、つながったか・かかった時間を見ます。',
+                info: shared
+                    ? '共有されたプロバイダは、確かめません。テストの 1 回ごとに、オーナーの予算を使うためです。つながるかは、チャットで話してみると分かります。'
+                    : '保存しただけでは確かめません。テストは、モデル一覧を読んで、つながったか・かかった時間を見ます。',
                 last: true,
-                trailing: SoftButton(key: const ValueKey('provider-test'), label: _testing ? '確認中…' : 'テスト', height: 32, onTap: _testing ? null : _test),
+                trailing: SoftButton(key: const ValueKey('provider-test'), label: _testing ? '確認中…' : 'テスト', height: 32, onTap: _testing || shared ? null : _test),
               ),
               if (check != null)
                 Padding(
@@ -955,7 +979,8 @@ class _ProviderPaneState extends State<_ProviderPane> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(children: [
-              SoftButton(label: reading ? '読み込み中…' : '一覧を取得', svg: ArceSvg.retry, height: 36, onTap: reading ? null : _fetch),
+              // the list of a shared provider is what the grant says: reading it again would use the owner's budget
+              SoftButton(key: const ValueKey('provider-fetch-models'), label: reading ? '読み込み中…' : '一覧を取得', svg: ArceSvg.retry, height: 36, onTap: reading || _shared ? null : _fetch),
               const SizedBox(width: 8),
               SoftButton(label: '追加', svg: ArceSvg.plus, height: 36, onTap: _addModel),
               const Spacer(),
@@ -1057,10 +1082,14 @@ class _CommitRow extends StatelessWidget {
     this.obscure = false,
     this.actionLabel,
     this.below,
+    this.readOnly = false,
   });
 
   final String title;
   final String? info;
+
+  /// The value is shown but cannot be changed.
+  final bool readOnly;
   final TextEditingController controller;
   final FocusNode? focus;
   final String hint;
@@ -1086,6 +1115,7 @@ class _CommitRow extends StatelessWidget {
               controller: controller,
               focusNode: focus,
               obscure: obscure,
+              readOnly: readOnly,
               onSubmitted: (_) => onCommit(),
               style: ts(context, 12),
               decoration: InputDecoration(
@@ -1109,6 +1139,60 @@ class _CommitRow extends StatelessWidget {
         ?below,
         const SizedBox(height: 4),
       ]),
+    );
+  }
+}
+
+/// What the owner gave a shared provider, from what the sharing page already knows (nothing is asked of the network):
+/// what is left of the budget and when the access ends.
+class _SharedStanding extends StatelessWidget {
+  const _SharedStanding({required this.providerId});
+
+  final String providerId;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return ValueListenableBuilder<SharingController>(
+      valueListenable: SharingBackend.listenable,
+      builder: (context, controller, _) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          SharedProvider? grant;
+          for (final p in controller.state.sharedWithMe) {
+            if (p.providerId == providerId) grant = p;
+          }
+          Widget value(String text, Key key) => ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
+                child: Text(text, key: key, textAlign: TextAlign.right, style: ts(context, 11.5, weight: FontWeight.w600, color: c.ink)),
+              );
+          final left = grant?.remainingTokens;
+          final budget = grant?.budgetTokens;
+          final budgetText = grant == null
+              ? '分かりません'
+              : left == null || budget == null
+                  ? 'まだ分かりません'
+                  : '${formatTokens(left)} / ${formatTokens(budget)}';
+          final expires = grant?.expiresAt;
+          return Column(children: [
+            SettingRow(
+              title: 'オーナー',
+              info: 'この provider を共有している人です。モデルと予算は、その人が決めています。',
+              trailing: value(grant == null || grant.ownerName.isEmpty ? '—' : grant.ownerName, const ValueKey('shared-owner')),
+            ),
+            SettingRow(
+              title: '残りの予算',
+              info: '今の期間に、あと使えるトークンの数と、全体の予算です。共有ページで最新にできます（ここでは問い合わせません）。',
+              trailing: value(budgetText, const ValueKey('shared-remaining')),
+            ),
+            SettingRow(
+              title: '期限',
+              info: '共有が終わる日時です。それまでの間、オーナーの予算の中で使えます。',
+              trailing: value(grant == null ? '分かりません' : (expires == null ? 'なし' : formatWhen(expires)), const ValueKey('shared-expires')),
+            ),
+          ]);
+        },
+      ),
     );
   }
 }

@@ -57,6 +57,39 @@ pub fn estimated_cost(body_len: usize, info: &ChatInfo, assumed_max_tokens: u64)
     estimate_tokens(body_len).saturating_add(completion)
 }
 
+/// The `job_error` codes that mean "the grant (or its budget) ended while the answer was running". After a
+/// `job_head` such an error ends the guest's stream in an orderly way (see [`sse_error_tail`]) instead of
+/// aborting the connection. Same strings as the refusals of [`super::meter::UseError`].
+pub fn is_stream_stop_code(code: &str) -> bool {
+    matches!(code, "grant_revoked" | "grant_paused" | "grant_expired" | "budget_exceeded")
+}
+
+/// What the guest of a server-sent-events answer is sent when the answer is cut for a reason the owner
+/// chose: an OpenAI-style error event, then the usual `[DONE]`, so that a stream reader ends cleanly and
+/// can show the reason. `code` and `message` are put into a JSON string, never into the framing.
+pub fn sse_error_tail(code: &str, message: &str) -> Vec<u8> {
+    format!("data: {}\n\ndata: [DONE]\n\n", super::protocol::error_json(code, message)).into_bytes()
+}
+
+/// Length of the longest prefix of an SSE byte stream that ends on an event boundary (an empty line), 0 if
+/// there is none. Bytes after it are the start of an event that is not complete yet.
+pub fn sse_complete_prefix(buf: &[u8]) -> usize {
+    let mut end = 0;
+    let mut i = 0;
+    while i < buf.len() {
+        if buf[i..].starts_with(b"\r\n\r\n") {
+            i += 4;
+            end = i;
+        } else if buf[i..].starts_with(b"\n\n") || buf[i..].starts_with(b"\r\r") {
+            i += 2;
+            end = i;
+        } else {
+            i += 1;
+        }
+    }
+    end
+}
+
 /// Collects the token usage of a response while its bytes stream by (without keeping the text).
 #[derive(Debug)]
 pub struct UsageTracker {
@@ -215,6 +248,27 @@ mod tests {
         let mut t = UsageTracker::new(true);
         t.feed(b"data: {\"choices\":[{\"delta\":{\"content\":\"abcdef\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"abc\"}}]}\n\n");
         assert_eq!(t.finish(9), Usage { prompt_tokens: 3, completion_tokens: 3 });
+    }
+
+    #[test]
+    fn stream_stop_tail_is_a_complete_event_pair() {
+        let t = String::from_utf8(sse_error_tail("grant_revoked", "this access was \"revoked\"\ndata: x")).unwrap();
+        assert!(t.ends_with("\n\ndata: [DONE]\n\n"), "{t}");
+        let first = t.split("\n\n").next().unwrap();
+        let json: Value = serde_json::from_str(first.strip_prefix("data: ").unwrap()).unwrap();
+        assert_eq!((json["error"]["code"].as_str(), json["error"]["type"].as_str()), (Some("grant_revoked"), Some("ainum_error")));
+        assert_eq!(t.matches("\n\n").count(), 2, "a newline in the message must not add an event");
+        assert!(is_stream_stop_code("grant_paused") && !is_stream_stop_code("upstream_interrupted"));
+    }
+
+    #[test]
+    fn complete_prefix_stops_at_the_last_event_boundary() {
+        assert_eq!(sse_complete_prefix(b""), 0);
+        assert_eq!(sse_complete_prefix(b"data: {\"a\"}"), 0);
+        assert_eq!(sse_complete_prefix(b"data: 1\n\ndata: 2"), 9);
+        assert_eq!(sse_complete_prefix(b"data: 1\n\ndata: 2\n\n"), 18);
+        assert_eq!(sse_complete_prefix(b"data: 1\r\n\r\ndata: 2\r\n"), 11);
+        assert_eq!(sse_complete_prefix(b"data: 1\n"), 0);
     }
 
     #[test]

@@ -493,8 +493,6 @@ class OwnerSide implements OwnerSocketListener {
     final r = pending[requestId];
     if (r == null) return null;
     final available = [for (final m in shareable) if (m.available) m.id];
-    final requested = [for (final m in r.requested?.models ?? const <String>[]) if (available.contains(m)) m];
-    final models = requested.isNotEmpty ? requested : (available.isEmpty ? <String>[] : [available.first]);
     return ApprovalForm(
       who: r.guestName,
       fingerprint: r.guestFingerprint,
@@ -503,13 +501,17 @@ class OwnerSide implements OwnerSocketListener {
       requestedModels: r.requested?.models ?? const [],
       caps: ownerCaps,
       blocker: available.isEmpty ? '共有できるモデルがありません。モデル設定で、キーのあるプロバイダとモデルを用意してください' : '',
+      // what the form starts from: the owner chooses the models, so none is pre-selected (the guest's wish is shown in
+      // requestedModels); the limits are inside the caps
       initial: ScopeInput(
-        models: models,
-        budgetTokens: 50000,
+        models: const [],
+        // the numbers are the shared ones (arce_ai_base), so the GUI and the CLI start from the same scope: 400,000
+        // tokens per 24 h, 60 requests a minute, 4 at once, for 7 days, tools off; all inside [ownerCaps]
+        budgetTokens: approvalDefaultBudgetTokens,
         periodSecs: defaultTtlSecs,
-        requestsPerMinute: 10,
-        maxConcurrency: 1,
-        ttlSecs: defaultTtlSecs,
+        requestsPerMinute: approvalDefaultRequestsPerMinute,
+        maxConcurrency: approvalDefaultConcurrency,
+        ttlSecs: approvalDefaultTtlSecs,
       ),
     );
   }

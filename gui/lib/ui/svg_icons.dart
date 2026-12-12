@@ -1,4 +1,4 @@
-// Generated from the inline SVG icons of the ARCE.AI MVP (assets/index.html); recolored at runtime.
+// Inline SVG icons, recolored at runtime.
 // ignore_for_file: lines_longer_than_80_chars
 
 abstract final class ArceSvg {

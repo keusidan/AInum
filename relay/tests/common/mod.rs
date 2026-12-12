@@ -107,6 +107,10 @@ pub struct Script {
     /// When set, the stream stops after the first chunk until the notify fires.
     pub gate: Option<Arc<Notify>>,
     pub echo_key: bool,
+    /// When set, the provider does not answer at all (not even the status line) until the notify fires.
+    pub head_gate: Option<Arc<Notify>>,
+    /// Overrides the content type of a 200 answer (default `text/event-stream`).
+    pub content_type: Option<String>,
 }
 
 pub struct FakeUpstream {
@@ -133,6 +137,9 @@ impl Upstream for FakeUpstream {
             self.calls.lock().unwrap().push(req.body.clone());
             self.keys_seen.lock().unwrap().push(req.api_key.expose().to_string());
             let s = self.script.lock().unwrap().clone();
+            if let Some(h) = s.head_gate.clone() {
+                h.notified().await;
+            }
             let mut chunks = s.chunks.clone();
             if s.echo_key {
                 chunks.push(format!("bad key {FAKE_KEY} / {}", base64::engine::general_purpose::STANDARD.encode(FAKE_KEY)));
@@ -149,7 +156,11 @@ impl Upstream for FakeUpstream {
             .flatten();
             Ok(UpstreamResponse {
                 status: s.status,
-                content_type: Some(if s.status == 200 { "text/event-stream".into() } else { "application/json".into() }),
+                content_type: Some(match (&s.content_type, s.status) {
+                    (Some(c), 200) => c.clone(),
+                    (_, 200) => "text/event-stream".into(),
+                    _ => "application/json".into(),
+                }),
                 body: Box::pin(stream::iter(first).chain(tail)),
             })
         })

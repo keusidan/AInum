@@ -569,14 +569,14 @@ class _Welcome extends StatelessWidget {
             boxShadow: const [BoxShadow(color: Color(0x14192132), blurRadius: 30, offset: Offset(0, 10))],
           ),
           child: Stack(alignment: Alignment.center, children: [
-            ArceIcon(ArceSvg.brand, size: 36, color: c.accent),
+            const AinumMark(size: 38),
             // drawn, not typed: the bundled font has no star, and a device without a symbol font showed a box
             Positioned(right: 5, top: 7, child: CustomPaint(size: const Size(11, 11), painter: _SparklePainter(c.accent))),
             Positioned(right: 15, top: 2, child: CustomPaint(size: const Size(8, 8), painter: _SparklePainter(c.accent))),
           ]),
         ),
         const SizedBox(height: 15),
-        Text('ARCE.AI へようこそ', style: ts(context, 20, weight: FontWeight.w700)),
+        Text('AInum へようこそ', style: ts(context, 20, weight: FontWeight.w700)),
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),
