@@ -112,7 +112,7 @@ jobs:
           foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             Copy-Item "$env:WINDIR/System32/$dll" $release
           }
-          $name = "ARCE.AI-v${{ needs.prepare.outputs.version }}-windows-x64.zip"
+          $name = "AInum-v${{ needs.prepare.outputs.version }}-windows-x64.zip"
           New-Item -ItemType Directory -Force dist | Out-Null
           # the contents of the Release folder, with the executable at the top (the updater relies on it)
           Compress-Archive -Path "$release/*" -DestinationPath "dist/$name"
@@ -129,5 +129,5 @@ jobs:
         with:
           tag: ${{ needs.prepare.outputs.tag }}
           dir: gui/dist
-          title: ARCE.AI v${{ needs.prepare.outputs.version }} (Windows)
+          title: AInum v${{ needs.prepare.outputs.version }} (Windows)
           latest: "false" # only the Android release is "latest": the earlier native app reads /releases/latest

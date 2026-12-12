@@ -89,7 +89,7 @@ jobs:
           --build-number ${{ needs.prepare.outputs.build_number }}
       - name: Collect
         run: |
-          name="ARCE.AI-v${{ needs.prepare.outputs.version }}-ios-unsigned.ipa"
+          name="AInum-v${{ needs.prepare.outputs.version }}-ios-unsigned.ipa"
           mkdir -p dist work/Payload
           cp -R build/ios/iphoneos/Runner.app work/Payload/
           (cd work && zip -qry "../dist/$name" Payload)
@@ -105,5 +105,5 @@ jobs:
         with:
           tag: ${{ needs.prepare.outputs.tag }}
           dir: gui/dist
-          title: ARCE.AI v${{ needs.prepare.outputs.version }} (iOS)
+          title: AInum v${{ needs.prepare.outputs.version }} (iOS)
           latest: "false" # only the Android release is "latest": the earlier native app reads /releases/latest

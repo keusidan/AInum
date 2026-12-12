@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir apks
           for v in "$OLD" "$NEW"; do
-            gh release download "v$v" --pattern "ARCE.AI-v$v-android.apk" --dir apks
+            gh release download "v$v" --pattern "AInum-v$v-android.apk" --dir apks
           done
           ls -l apks
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -50,7 +50,7 @@ jobs:
           import os, zipfile, bsdiff4
 
           old, new = os.environ["OLD"], os.environ["NEW"]
-          path = lambda v: f"apks/ARCE.AI-v{v}-android.apk"
+          path = lambda v: f"apks/AInum-v{v}-android.apk"
           mb = lambda n: f"{n / 1048576:.1f} MB"
 
           def repack(src, dst):

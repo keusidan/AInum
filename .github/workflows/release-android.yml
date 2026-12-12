@@ -4,7 +4,7 @@
 # WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
 # dev, a pull request): the old "any branch" trigger would publish the existing version from a work branch.
 #   - push to `main` that changes gui/pubspec.yaml (e.g. raise it to 0.5.0+1)
-#       -> ARCE.AI-v0.5.0-android.apk is built and added to release v0.5.0 (created if missing).
+#       -> AInum-v0.5.0-android.apk is built and added to release v0.5.0 (created if missing).
 #          Skipped when that release already has an APK.
 #   - push of the tag v0.5.0 (it must point at a commit that main already contains) -> the same, for that tag
 #   - Actions tab -> "Release Android" -> Run workflow -> the same, for a version you type. It publishes only
@@ -256,7 +256,7 @@ jobs:
 
       - name: Collect
         run: |
-          name="ARCE.AI-v${{ needs.prepare.outputs.version }}-android.apk"
+          name="AInum-v${{ needs.prepare.outputs.version }}-android.apk"
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/$name"
           (cd dist && sha256sum "$name" > "$name.sha256")
@@ -307,12 +307,12 @@ jobs:
           REUSE_RUN: ${{ inputs.reuse_run }}
         run: |
           # an APK of another version must not end up in this version's release
-          if [ ! -f "dist/ARCE.AI-v$VERSION-android.apk" ] || [ ! -f "dist/ARCE.AI-v$VERSION-android.apk.sha256" ]; then
-            echo "::error::dist/ has no ARCE.AI-v$VERSION-android.apk(.sha256); is reuse_run the run of version $VERSION?"
+          if [ ! -f "dist/AInum-v$VERSION-android.apk" ] || [ ! -f "dist/AInum-v$VERSION-android.apk.sha256" ]; then
+            echo "::error::dist/ has no AInum-v$VERSION-android.apk(.sha256); is reuse_run the run of version $VERSION?"
             ls -l dist
             exit 1
           fi
-          (cd dist && sha256sum --check "ARCE.AI-v$VERSION-android.apk.sha256")
+          (cd dist && sha256sum --check "AInum-v$VERSION-android.apk.sha256")
           if [ -n "$REUSE_RUN" ]; then
             [[ "$REUSE_RUN" =~ ^[0-9]+$ ]] || { echo "::error::reuse_run must be a run id"; exit 1; }
             sha="$(gh run view "$REUSE_RUN" --json headSha --jq .headSha)"
@@ -326,7 +326,7 @@ jobs:
       - uses: ./.github/actions/publish
         with:
           tag: ${{ needs.prepare.outputs.tag }}
-          title: ARCE.AI ${{ needs.prepare.outputs.tag }}
+          title: AInum ${{ needs.prepare.outputs.tag }}
           latest: "true"
           sha: ${{ steps.src.outputs.sha }}
 
@@ -365,7 +365,7 @@ jobs:
         run: |
           python3 -m venv /tmp/bsdiff-venv
           /tmp/bsdiff-venv/bin/pip install --quiet bsdiff4
-          new="dist/ARCE.AI-v$VERSION-android.apk"
+          new="dist/AInum-v$VERSION-android.apk"
           new_size="$(stat -c %s "$new")"
           mkdir -p old patches
           # Android tags are plain vX.Y.Z; take the newest ones that are older than this version
@@ -376,18 +376,18 @@ jobs:
           # one patch; a failure of it is its own (the others still go on)
           make_patch() {
             old_version="$1"
-            gh release download "v$old_version" --pattern "ARCE.AI-v$old_version-android.apk" --dir old --clobber \
+            gh release download "v$old_version" --pattern "AInum-v$old_version-android.apk" --dir old --clobber \
               || { echo "no APK in v$old_version"; return 0; }
             # made outside patches/ and moved in only when whole, so a failure leaves no half file to upload
             made="old/from-$old_version.patch"
             /tmp/bsdiff-venv/bin/python -c "import bsdiff4,sys; bsdiff4.file_diff(sys.argv[1], sys.argv[2], sys.argv[3])" \
-              "old/ARCE.AI-v$old_version-android.apk" "$new" "$made" || { echo "diff from $old_version failed"; return 0; }
+              "old/AInum-v$old_version-android.apk" "$new" "$made" || { echo "diff from $old_version failed"; return 0; }
             # a patch that is not much smaller than the file is not worth offering
             if [ "$(( $(stat -c %s "$made") * 2 ))" -gt "$new_size" ]; then
               echo "patch from $old_version is too large; skipped"
             else
-              mv "$made" "patches/ARCE.AI-v$VERSION-android.apk.from-$old_version.patch"
-              echo "patch from $old_version: $(stat -c %s "patches/ARCE.AI-v$VERSION-android.apk.from-$old_version.patch") bytes (APK $new_size)"
+              mv "$made" "patches/AInum-v$VERSION-android.apk.from-$old_version.patch"
+              echo "patch from $old_version: $(stat -c %s "patches/AInum-v$VERSION-android.apk.from-$old_version.patch") bytes (APK $new_size)"
             fi
           }
           # the diffs are single-threaded and independent: all at once
@@ -401,6 +401,6 @@ jobs:
         uses: ./.github/actions/publish
         with:
           tag: ${{ needs.prepare.outputs.tag }}
-          title: ARCE.AI ${{ needs.prepare.outputs.tag }}
+          title: AInum ${{ needs.prepare.outputs.tag }}
           latest: "true"
           dir: patches

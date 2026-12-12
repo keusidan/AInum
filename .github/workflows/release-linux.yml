@@ -90,7 +90,7 @@ jobs:
           --build-number ${{ needs.prepare.outputs.build_number }}
       - name: Collect
         run: |
-          name="ARCE.AI-v${{ needs.prepare.outputs.version }}-linux-x64.tar.gz"
+          name="AInum-v${{ needs.prepare.outputs.version }}-linux-x64.tar.gz"
           mkdir -p dist
           # the contents of the bundle folder, with the executable at the top (the updater relies on it)
           tar -C build/linux/x64/release/bundle -czf "dist/$name" .
@@ -106,5 +106,5 @@ jobs:
         with:
           tag: ${{ needs.prepare.outputs.tag }}
           dir: gui/dist
-          title: ARCE.AI v${{ needs.prepare.outputs.version }} (Linux)
+          title: AInum v${{ needs.prepare.outputs.version }} (Linux)
           latest: "false" # only the Android release is "latest": the earlier native app reads /releases/latest
