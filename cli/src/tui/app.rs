@@ -413,7 +413,7 @@ impl App {
         if self.queue.is_empty() {
             return;
         }
-        let mut text = self.queue.drain(..).collect::<Vec<_>>().join("\n");
+        let mut text = std::mem::take(&mut self.queue).join("\n");
         if !self.ed.is_empty() {
             text = format!("{text}\n{}", self.ed.text());
         }

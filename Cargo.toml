@@ -2,11 +2,6 @@
 resolver = "3"
 members = ["rust", "cli", "ainum", "relay"]
 
-[workspace.package]
-edition = "2024"
-rust-version = "1.85"
-license = "MIT"
-
 [profile.release]
 lto = "thin"
 codegen-units = 1
