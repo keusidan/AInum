@@ -5,6 +5,10 @@
 # GitHub's Ubuntu runners). The app writes "AInum: ready" to the browser console once it has started (its
 # database in IndexedDB included), or "AInum: could not start: ..." when it has not. Chrome copies the console
 # to its log, and the check reads that.
+#
+# The job ainum-web does the same through `ainum web` (built here from ainum/): the page must find the server
+# ("AInum: served by ainum web") and start, and the server must refuse what has no token or another Host and
+# pass a request on to another site.
 name: CI web
 
 on:
@@ -14,11 +18,21 @@ on:
     paths:
       - gui/**
       - dart/**
+      - ainum/**
+      - cli/**
+      - rust/**
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/ci-web.yml
   pull_request:
     paths:
       - gui/**
       - dart/**
+      - ainum/**
+      - cli/**
+      - rust/**
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/ci-web.yml
 
 permissions:
@@ -53,6 +67,12 @@ jobs:
       # the files the page needs (CanvasKit included) are served with it, not from a CDN
       - run: flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-build
+          path: gui/build/web/
+          retention-days: 1
+
       - name: Start it in Chrome
         run: |
           python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web > server.log 2>&1 &
@@ -76,3 +96,58 @@ jobs:
           grep -q 'AInum: ready' chrome.log || { echo "::error::No 'AInum: ready' in the browser console within 90 s"; tail -50 chrome.log; exit 1; }
           if grep -E 'CONSOLE.*(Uncaught|Error:)' chrome.log; then echo "::error::Errors in the browser console"; exit 1; fi
           echo "the browser version started"
+
+  ainum-web:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-build
+          path: web-build
+      - run: cargo build -p ainum
+
+      - name: Start it through ainum web
+        run: |
+          export ARCE_HOME="$(mktemp -d)"
+          ./target/debug/ainum web --dir web-build --no-open --port 37511 > ainum.log 2>&1 &
+          server=$!
+          for _ in $(seq 1 30); do grep -q '?t=' ainum.log && break; sleep 1; done
+          cat ainum.log
+          url="$(grep -o 'http://127.0.0.1:37511/?t=[0-9a-f]*' ainum.log | head -1)"
+          [ -n "$url" ] || { echo "::error::ainum web printed no address"; exit 1; }
+          token="${url##*t=}"
+          base=http://127.0.0.1:37511
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(code "$base/")" = 200 ] || { echo "::error::the page is not served"; exit 1; }
+          [ "$(code "$base/__ainum/info")" = 403 ] || { echo "::error::no token was accepted"; exit 1; }
+          [ "$(code -H "X-Ainum-Token: $token" -H 'Host: evil.example' "$base/__ainum/info")" = 403 ] \
+            || { echo "::error::another Host was accepted"; exit 1; }
+          curl -sf -H "X-Ainum-Token: $token" "$base/__ainum/info" | grep -q '"app":"ainum"' \
+            || { echo "::error::/__ainum/info"; exit 1; }
+          curl -sf -H "X-Ainum-Token: $token" -H 'X-Ainum-Url: https://example.com/' "$base/__ainum/fetch" \
+            | grep -q 'Example Domain' || { echo "::error::a request was not passed on"; exit 1; }
+          profile="$(mktemp -d)"
+          set +e
+          timeout 90 google-chrome --headless=new --no-first-run --user-data-dir="$profile" \
+            --enable-logging=stderr --v=0 --window-size=1280,800 "$url" > chrome.out 2> chrome.log &
+          chrome=$!
+          for _ in $(seq 1 90); do
+            grep -q 'AInum: ready' chrome.log && break
+            grep -q 'AInum: could not start' chrome.log && break
+            sleep 1
+          done
+          kill "$chrome" "$server" 2>/dev/null
+          wait "$chrome" 2>/dev/null
+          set -e
+          echo "--- the browser console"
+          grep 'CONSOLE' chrome.log || true
+          grep -q 'AInum: served by ainum web' chrome.log || { echo "::error::The page did not find ainum web"; exit 1; }
+          if grep -q 'AInum: could not start' chrome.log; then echo "::error::The browser version did not start"; exit 1; fi
+          grep -q 'AInum: ready' chrome.log || { echo "::error::No 'AInum: ready' within 90 s"; tail -50 chrome.log; exit 1; }
+          if grep -E 'CONSOLE.*(Uncaught|Error:)' chrome.log; then echo "::error::Errors in the browser console"; exit 1; fi
+          echo "the browser version started through ainum web"
