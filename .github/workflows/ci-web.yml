@@ -1,0 +1,78 @@
+# Builds the browser version of the app (gui/ for the web) and starts it in a real browser on every push and
+# pull request. Read-only: it publishes nothing and has no secrets.
+#
+# The start check: the built site is served on localhost and opened in headless Google Chrome (installed on
+# GitHub's Ubuntu runners). The app writes "AInum: ready" to the browser console once it has started (its
+# database in IndexedDB included), or "AInum: could not start: ..." when it has not. Chrome copies the console
+# to its log, and the check reads that.
+name: CI web
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+    paths:
+      - gui/**
+      - dart/**
+      - .github/workflows/ci-web.yml
+  pull_request:
+    paths:
+      - gui/**
+      - dart/**
+      - .github/workflows/ci-web.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.6"
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
+
+      - run: flutter pub get
+
+      # the files the page needs (CanvasKit included) are served with it, not from a CDN
+      - run: flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+
+      - name: Start it in Chrome
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web > server.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          profile="$(mktemp -d)"
+          set +e
+          timeout 90 google-chrome --headless=new --no-first-run --user-data-dir="$profile" \
+            --enable-logging=stderr --v=0 --window-size=1280,800 http://127.0.0.1:8080/ > chrome.out 2> chrome.log &
+          chrome=$!
+          for _ in $(seq 1 90); do
+            grep -q 'AInum: ready' chrome.log && break
+            grep -q 'AInum: could not start' chrome.log && break
+            sleep 1
+          done
+          kill "$chrome" 2>/dev/null
+          wait "$chrome" 2>/dev/null
+          set -e
+          echo "--- the browser console"
+          grep 'CONSOLE' chrome.log || true
+          if grep -q 'AInum: could not start' chrome.log; then echo "::error::The browser version did not start"; exit 1; fi
+          grep -q 'AInum: ready' chrome.log || { echo "::error::No 'AInum: ready' in the browser console within 90 s"; tail -50 chrome.log; exit 1; }
+          if grep -E 'CONSOLE.*(Uncaught|Error:)' chrome.log; then echo "::error::Errors in the browser console"; exit 1; fi
+          echo "the browser version started"
