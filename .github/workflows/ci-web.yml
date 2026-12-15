@@ -124,7 +124,7 @@ jobs:
           base=http://127.0.0.1:37511
           code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
           [ "$(code "$base/")" = 200 ] || { echo "::error::the page is not served"; exit 1; }
-          [ "$(code "$base/__ainum/info")" = 403 ] || { echo "::error::no token was accepted"; exit 1; }
+          [ "$(code "$base/__ainum/info")" = 401 ] || { echo "::error::no token was accepted"; exit 1; }
           [ "$(code -H "X-Ainum-Token: $token" -H 'Host: evil.example' "$base/__ainum/info")" = 403 ] \
             || { echo "::error::another Host was accepted"; exit 1; }
           curl -sf -H "X-Ainum-Token: $token" "$base/__ainum/info" | grep -q '"app":"ainum"' \
