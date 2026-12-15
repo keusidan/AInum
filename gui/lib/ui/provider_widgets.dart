@@ -12,6 +12,7 @@ import '../ai/provider_config.dart';
 import '../ai/provider_import.dart';
 import '../ai/responses_provider.dart';
 import '../ai/thinking_config.dart';
+import '../ai/thinking_inference.dart';
 import '../services/app_controller.dart';
 import '../services/provider_store.dart';
 import '../services/sharing_guest.dart' show isSharedProviderId;
@@ -760,23 +761,24 @@ class _ModelEditorState extends State<ModelEditor> {
     }
   }
 
-  /// The thinking format that suits this model's name (a suggestion; nothing is sent until saved).
+  /// The thinking format guessed for this model (the address, models.dev, the name); a suggestion, kept
+  /// only when saved.
   void _suggestThinking() {
     final family = ModelHints.familyOf(widget.model.id);
-    final format = ThinkingRequest.suggestedFormat(
-      widget.model.id,
-      deepseek: family == ModelFamily.deepseek,
-      glm: family == ModelFamily.glm,
-    );
+    final guess = widget.app.providers.thinkingGuess(widget.provider, widget.model);
+    final format = guess?.format ?? ThinkingFormat.none;
     setState(() {
-      _thinking = _thinking.copyWith(
-        format: format,
-        // the GLM-5.3 card: "for chat scenarios, explicitly pass clear_thinking=true"
-        clearThinking: family == ModelFamily.glm ? true : null,
-      );
-      _note = format == ThinkingFormat.none
-          ? 'このモデルには、おすすめの送り方がありません'
-          : '「${_formatLabel(format)}」を選びました。提供元のドキュメントで、この名前の項目を確かめてください。保存すると反映されます';
+      if (guess != null) {
+        _thinking = ThinkingRequest.withFormat(_thinking, format).copyWith(
+          // the GLM-5.3 card: "for chat scenarios, explicitly pass clear_thinking=true"
+          clearThinking: family == ModelFamily.glm ? true : null,
+        );
+      }
+      _note = guess == null
+          ? ThinkingInference.unknownMessage
+          : format == ThinkingFormat.none
+              ? 'models.dev のカタログでは、このモデルは思考しません（「送らない」にしました）'
+              : '「${_formatLabel(format)}」を選びました（${guess.sourceLabel}の推定）。保存すると反映されます';
     });
   }
 
@@ -859,8 +861,20 @@ class _ModelEditorState extends State<ModelEditor> {
         '思考の送り方',
         _thinking.format,
         {for (final f in ThinkingFormat.values) f: _formatLabel(f)},
-        (v) => setState(() => _thinking = _thinking.copyWith(format: v)),
+        (v) => setState(() => _thinking = ThinkingRequest.withFormat(_thinking, v)),
       ),
+      if (!_thinking.manual && !sent) ...[
+        Builder(builder: (context) {
+          final guess = widget.app.providers.thinkingGuess(widget.provider, widget.model);
+          final line = guess == null
+              ? ThinkingInference.unknownMessage
+              : guess.format == ThinkingFormat.none
+                  ? 'models.dev のカタログでは、このモデルは思考しません。'
+                  : 'いまは自動で「${_formatLabel(guess.format)}」と推定して送っています（${guess.sourceLabel}）。';
+          return Text(line, key: const ValueKey('model-thinking-guess'), style: ts(context, 11, color: guess == null ? c.amber : c.muted, height: 1.5));
+        }),
+        const SizedBox(height: 8),
+      ],
       if (sent) ...[
         _dropdown<ThinkingMode>(
           '思考',
@@ -885,7 +899,7 @@ class _ModelEditorState extends State<ModelEditor> {
       ),
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: SoftButton(label: 'おすすめの送り方を入れる', svg: ArceSvg.check, onTap: _suggestThinking),
+        child: SoftButton(label: '推定した送り方を入れる', svg: ArceSvg.check, onTap: _suggestThinking),
       ),
       Text('ツール', style: ts(context, 12, weight: FontWeight.w700)),
       const SizedBox(height: 4),

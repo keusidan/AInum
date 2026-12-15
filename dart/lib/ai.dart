@@ -19,5 +19,6 @@ export 'src/ai/responses_provider.dart';
 export 'src/ai/roles.dart';
 export 'src/ai/routing_engine.dart';
 export 'src/ai/thinking_config.dart';
+export 'src/ai/thinking_inference.dart';
 export 'src/ai/titles.dart';
 export 'src/ai/token_budget.dart';

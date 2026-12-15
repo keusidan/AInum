@@ -13,7 +13,7 @@ import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The settings: a list of six pages (with one search field above it), and a page of its own for the one that was
+/// The settings: a list of seven pages (with one search field above it), and a page of its own for the one that was
 /// pressed. Nothing scrolls by itself when a page is opened: it starts at its top. Back (the button in its header, or
 /// the system's back) returns to the list.
 ///
@@ -313,7 +313,7 @@ class _Results extends StatelessWidget {
   }
 }
 
-/// The six pages as a list of rows (the name, what is in it), as the phone's settings sheet lists them.
+/// The seven pages as a list of rows (the name, what is in it), as the phone's settings sheet lists them.
 class _PageList extends StatelessWidget {
   const _PageList({required this.onOpen});
 

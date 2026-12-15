@@ -441,7 +441,7 @@ class _OnDemand extends StatelessWidget {
               'モデルは、必要になった道具をそのとき探して呼びます（送る文が小さくなります）。'
               '書き込みの確認と「次から確認しない」は、呼んだ道具そのものに効きます。'
               '小さなモデルは、探してから呼ぶ手順を守れないことがあります。そのときはオフにしてください。'),
-      rows.cycle<int>('mcpOnDemandTokens', '切り替える大きさ', s.mcpOnDemandTokens, const [0, 1000, 2000, 5000, 10000], (x, v) => x.copyWith(mcpOnDemandTokens: v),
+      rows.number('mcpOnDemandTokens', '切り替える大きさ', s.mcpOnDemandTokens, const [0, 1000, 2000, 5000, 10000], (x, v) => x.copyWith(mcpOnDemandTokens: v),
           label: (v) => v == 0 ? '常に' : '$v', info: '道具の定義がこのトークン数を超えたら、探して呼ぶ方式にします。', last: true),
     ]);
   }

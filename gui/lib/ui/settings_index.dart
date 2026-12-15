@@ -1,11 +1,12 @@
 import '../core/settings_search.dart';
 
-/// The six pages of the settings and the groups on them, in words: what the search shows as the breadcrumb of a hit
+/// The seven pages of the settings and the groups on them, in words: what the search shows as the breadcrumb of a hit
 /// (「チャットと作業 › 分担モード」). The page ids are the first part of the anchors, and the titles are the ones the
 /// settings list shows (`settings_pages.dart` keeps the page list; `test/ui/settings_index_test.dart` checks the two agree).
 const settingsPageTitles = {
   'models': 'モデル設定',
   'chat': 'チャットと作業',
+  'search': '検索',
   'look': '表示と通知',
   'data': 'データと秘密',
   'share': '共有',
@@ -23,8 +24,12 @@ const settingsAnchorTitles = {
   'chat.split': '分担モード',
   'chat.commands': 'コマンド実行',
   'chat.mcp': 'MCP サーバー',
-  'chat.search': '検索',
   'chat.tools': 'ページと端末',
+  'search.common': '共通',
+  'search.order': '使う順番',
+  'search.local': 'ローカル（自分のサーバー）',
+  'search.online': 'オンライン API',
+  'search.free': 'キー不要',
   'look.theme': '見た目',
   'look.thinking': '思考',
   'look.chat': 'チャットの表示',
@@ -80,9 +85,10 @@ SettingsSearchEntry _row(String anchor, String title, List<String> keywords, {St
 /// Keep it in step with the screen: `test/ui/settings_index_test.dart` checks that every setting the chat can change
 /// has an entry, and that every key an entry names exists.
 final List<SettingsSearchEntry> settingsIndex = [
-  // ------------------------------------------------------------------ the six pages
+  // ------------------------------------------------------------------ the seven pages
   _group('models', 'プロバイダ・使うモデル・サンプリング', ['モデル', 'model', 'models', 'プロバイダ', 'provider', 'openai', 'groq', 'openrouter', 'ollama', 'api', 'キー', 'key', 'オンライン', 'online', 'ローカル', 'local', 'llama', 'gguf', 'temperature', 'サンプリング']),
-  _group('chat', '回答・分担モード・コマンド・MCP・検索', ['チャット', 'chat', '回答', '口調', 'タイトル', 'エージェント', 'agent', '分担', 'coding', 'planner', 'コマンド', 'linux', 'ubuntu', 'proot', 'shell', 'mcp', 'github', '検索', 'search', 'searxng', 'brave', 'tavily', 'スマホ', 'phone', 'show']),
+  _group('chat', '回答・分担モード・コマンド・MCP', ['チャット', 'chat', '回答', '口調', 'タイトル', 'エージェント', 'agent', '分担', 'coding', 'planner', 'コマンド', 'linux', 'ubuntu', 'proot', 'shell', 'mcp', 'github', 'スマホ', 'phone', 'show']),
+  _group('search', 'ローカル・オンライン・キー不要・使う順番', ['検索', 'search', 'web', 'searxng', 'brave', 'tavily', 'exa', 'serper', 'duckduckgo', 'ローカル', 'オンライン', '順番']),
   _group('look', 'テーマ・文字・思考・通知', ['表示', '見た目', 'appearance', 'テーマ', 'theme', 'dark', 'ダーク', 'ライト', '文字', 'フォント', 'font', '思考', 'thinking', '通知', 'notification', 'notify', 'アイコン']),
   _group('data', '保存・秘密・API 呼び出し・エラー報告', ['データ', 'data', 'プライバシー', 'privacy', '秘密', 'secret', '環境変数', 'api', 'http', 'エラー', 'error', 'issue', '報告', 'レポート', 'report', 'crash', 'token', 'トークン', '端末内']),
   _group('share', 'プロバイダを人と分け合う', ['共有', 'share', 'sharing', 'リンク', 'link', '公開', '未接続', 'リレー', 'relay', '招待', 'invite']),
@@ -139,6 +145,7 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('models.common', '追加プロンプト', ['prompt', 'system prompt', '指示', 'プロンプト', 'online', 'オンライン'], key: 'onlinePrompt', disclosure: 'models.common'),
   _row('models.common', '上限を自動で調べる', ['model info', 'コンテキスト', '文脈', '上限', '自動'], key: 'autoFetchModelInfo', disclosure: 'models.common'),
   _row('models.common', 'Hugging Face も使う', ['huggingface', 'hf', 'コンテキスト', 'プライバシー'], key: 'fetchModelInfoFromHub', disclosure: 'models.common'),
+  _row('models.common', '思考の送り方を models.dev で調べる', ['models.dev', '思考', 'thinking', 'reasoning', '推定', 'カタログ'], key: 'thinkingCatalogOnline', disclosure: 'models.common'),
   _row('models.common', '応答の待ち時間', ['timeout', 'タイムアウト', 'オンライン', '応答', 'provider'], key: 'providerTimeoutSeconds'),
   _row('models.common', 'flex の待ち時間', ['flex', 'service_tier', 'timeout', 'タイムアウト'], key: 'flexTimeoutSeconds', disclosure: 'models.common'),
   _row('models.common', '共通の最大トークン', ['max tokens', 'max_tokens', '返信の長さ', 'トークン'], key: 'maxTokens', disclosure: 'models.common'),
@@ -212,11 +219,16 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('chat.mcp', '探して呼ぶ', ['on demand', 'オンデマンド', 'mcp_find', 'mcp_call', 'mcp_describe', '事前プロンプト', 'トークン', '削減', 'ツール定義'], key: 'mcpOnDemand'),
   _row('chat.mcp', '切り替える大きさ', ['on demand', 'オンデマンド', 'mcp_find', 'しきい値', 'トークン', '常に'], key: 'mcpOnDemandTokens'),
   _row('chat.mcp', '確認しない道具', ['approved', '許可', '記憶', '承認', '次から確認しない', 'mcp'], key: 'approvedTools'),
-  _row('chat.search', 'SearXNG アドレス', ['searxng', 'search', '検索サーバー', 'url', 'アドレス'], key: 'searxngUrl'),
-  _row('chat.search', '検索結果の件数', ['search', '検索', '件数', '結果', 'web'], key: 'searchResultCount'),
-  _row('chat.search', '検索 API', ['search api', 'brave', 'tavily', 'exa', 'serper', 'api', '検索', 'キー', 'key']),
-  _row('chat.search', '検索 API を追加', ['search api', 'brave', 'tavily', 'exa', 'serper', 'ひな形', 'テンプレート', 'キー']),
-  _row('chat.search', 'この検索 API を使う', ['search api', '有効', 'enable']),
+  _row('search.common', '検索結果の件数', ['search', '検索', '件数', '結果', 'web'], key: 'searchResultCount'),
+  _row('search.common', '検索・天気の待ち', ['timeout', 'タイムアウト', '検索', '天気', 'http', '通信'], key: 'httpTimeoutSeconds'),
+  _row('search.order', '使う順番', ['順番', '優先', 'order', 'fallback', '失敗', '次', '検索']),
+  _row('search.local', 'SearXNG アドレス', ['searxng', 'search', '検索サーバー', 'url', 'アドレス', 'ローカル'], key: 'searxngUrl'),
+  _row('search.local', 'ほかのサーバー', ['searxng', 'ローカル', 'local', '検索サーバー', 'lan']),
+  _row('search.local', 'サーバーを追加', ['searxng', 'ローカル', '追加', 'ひな形']),
+  _row('search.online', '検索 API', ['search api', 'brave', 'tavily', 'exa', 'serper', 'api', '検索', 'キー', 'key', 'オンライン']),
+  _row('search.online', '検索 API を追加', ['search api', 'brave', 'tavily', 'exa', 'serper', 'ひな形', 'テンプレート', 'キー']),
+  _row('search.online', 'この検索 API を使う', ['search api', '有効', 'enable']),
+  _row('search.free', 'DuckDuckGo', ['duckduckgo', 'ddg', 'キー不要', '要約', 'instant answer', '無料'], key: 'searchDuckDuckGo'),
   _row('chat.tools', 'スマホを操作する', ['phone', 'スマホ', 'android', 'adb', 'スマホ操作', 'リモート', 'remote', 'タップ', 'スクリーンショット', 'screencap'], key: 'phoneEnabled'),
   _row('chat.tools', 'ページを表示する', ['show', '画面', 'ページ', 'html', 'ビューア', 'グラフィカル', 'ポート', 'port'], key: 'showEnabled'),
   _row('chat.tools', 'ページを自動で開く', ['auto', '自動', 'ページ', 'html', 'show', 'webview'], key: 'autoShowPages', disclosure: 'chat.tools'),
@@ -265,7 +277,6 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('adv.limits', '試作ページの保存数', ['preview', 'プレビュー', 'html', '試作', 'ページ'], key: 'previewMaxPages', disclosure: 'adv.limits.show'),
   _row('adv.limits', 'show の文字数', ['show', 'ページ', 'html', '文字数', '上限'], key: 'showMaxChars', disclosure: 'adv.limits.show'),
   _row('adv.limits', 'show の配布サイズ', ['show', 'ファイル', 'workspace', '上限', 'mb'], key: 'showMaxFileMb', disclosure: 'adv.limits.show'),
-  _row('adv.limits', '検索・天気の待ち', ['timeout', 'タイムアウト', '検索', '天気', 'http', '通信'], key: 'httpTimeoutSeconds', disclosure: 'adv.limits.net'),
   _row('adv.limits', 'MCP の待ち時間', ['mcp', 'timeout', 'タイムアウト', '道具'], key: 'mcpTimeoutSeconds', disclosure: 'adv.limits.net'),
   _row('adv.limits', 'MCP の再接続', ['mcp', 'retry', '再接続', '再試行', 'つながらない'], key: 'mcpRetrySeconds', disclosure: 'adv.limits.net'),
   _row('adv.limits', 'MCP の結果上限', ['mcp', '結果', '文字数', '上限'], key: 'mcpResultMaxChars', disclosure: 'adv.limits.net'),
@@ -279,7 +290,7 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('adv.limits', '同時接続数', ['download', 'ダウンロード', '接続', '並列', '速度'], key: 'downloadConnections', disclosure: 'adv.limits.download'),
   _row('adv.limits', '起動時に続ける', ['download', 'ダウンロード', '再開', 'resume', 'モデル', 'モバイル回線'], key: 'resumeDownloadsOnStart', disclosure: 'adv.limits.download'),
 
-  // ------------------------------------------------------------------ rows that are new in the six pages
+  // ------------------------------------------------------------------ rows that are new in the seven pages
   _row('models.provider', '有効', ['enable', 'on', 'off', 'オン', 'オフ', '使う', '無効', 'provider', 'プロバイダ']),
   _row('models.provider', '答えに使う', ['use', '使う', '切り替え', '使用中', 'active', 'provider']),
   _row('models.provider', '接続テスト', ['test', 'テスト', '接続', 'つながる', '確認', 'latency', '遅延', 'ping', 'ms']),

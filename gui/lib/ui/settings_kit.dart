@@ -92,6 +92,52 @@ class SettingsRows {
         ),
       );
 
+  /// A whole number typed freely, with the values that suit most people under it as chips (a tap puts one in)
+  /// and a line that names their range. [values] are those guide values. Only a value that would break something is
+  /// corrected: below [min] (by default 0 when 0 is one of the guide values, which then means "none" or "auto", and 1
+  /// otherwise) or above [max]. Any other value is kept, and the line says that it is outside the guide.
+  Widget number(
+    String key,
+    String title,
+    int value,
+    List<int> values,
+    AppSettings Function(AppSettings, int) apply, {
+    String Function(int)? label,
+    String subtitle = '',
+    String? info,
+    bool last = false,
+    String unit = '',
+    int? min,
+    int max = 1 << 31,
+  }) {
+    final floor = min ?? (values.contains(0) ? 0 : 1);
+    final name = label ?? (v) => '$v';
+    return SettingRow(
+      title: title,
+      subtitle: subtitle,
+      info: info,
+      last: last,
+      modified: modified(key),
+      onReset: () => reset(key),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        InlineField(
+          fieldKey: ValueKey('field-$key'),
+          value: '$value',
+          hint: name(_defaults[key] is int ? _defaults[key]! as int : values.first),
+          width: 96,
+          keyboardType: TextInputType.number,
+          onChanged: (v) {
+            final parsed = int.tryParse(v.trim());
+            if (parsed == null) return;
+            set((x) => apply(x, parsed.clamp(floor, max)));
+          },
+        ),
+        if (unit.trim().isNotEmpty) Builder(builder: (context) => Padding(padding: const EdgeInsets.only(left: 4), child: Text(unit.trim(), style: ts(context, 12, color: context.c.muted)))),
+      ]),
+      below: NumberGuide(key: ValueKey('guide-$key'), value: value, values: values, label: name, unit: unit, onPick: (v) => set((x) => apply(x, v))),
+    );
+  }
+
   /// A choice among a few named values.
   Widget choice<T>(
     String key,
@@ -247,6 +293,92 @@ class SettingsCycle<T> extends StatelessWidget {
     return ValuePill(
       label(value),
       onTap: () => onChanged(values[(i + 1) % values.length]),
+    );
+  }
+}
+
+/// The guide under a number: "目安 300〜3000 文字・0 は制限なし" and the guide values as chips, the one in use lit.
+/// A value outside the guide is kept; the line then says so.
+class NumberGuide extends StatelessWidget {
+  const NumberGuide({super.key, required this.value, required this.values, required this.label, required this.onPick, this.unit = ''});
+
+  final int value;
+  final List<int> values;
+  final String Function(int) label;
+  final String unit;
+  final ValueChanged<int> onPick;
+
+  /// "目安 300〜3000 文字・0 は制限なし".
+  static String line(List<int> values, String Function(int) label, String unit) {
+    final plain = [for (final v in values) if (v != 0 || label(0) == '0') v]..sort();
+    final parts = <String>[];
+    if (plain.isNotEmpty) {
+      parts.add(plain.length == 1 ? '目安 ${plain.first}$unit' : '目安 ${plain.first}〜${plain.last}$unit');
+    }
+    if (values.contains(0) && label(0) != '0') parts.add('0 は${label(0)}');
+    return parts.join('・');
+  }
+
+  /// Whether [value] is outside the guide (0 with a meaning of its own is inside).
+  static bool outside(int value, List<int> values) {
+    if (values.contains(value)) return false;
+    final plain = [for (final v in values) if (v != 0) v];
+    if (plain.isEmpty) return false;
+    final lo = plain.reduce((a, b) => a < b ? a : b);
+    final hi = plain.reduce((a, b) => a > b ? a : b);
+    return value < lo || value > hi;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final away = outside(value, values);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+        away ? '${line(values, label, unit)}（いまは目安の外）' : line(values, label, unit),
+        style: ts(context, 11, color: away ? c.amber : c.faint, height: 1.4),
+      ),
+      const SizedBox(height: 4),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final v in values)
+          _GuideChip(
+            key: ValueKey('chip-$v'),
+            text: label(v) == '$v' ? '$v${unit.trim().isEmpty ? '' : unit}' : label(v),
+            on: v == value,
+            onTap: () => onPick(v),
+          ),
+      ]),
+    ]);
+  }
+}
+
+class _GuideChip extends StatelessWidget {
+  const _GuideChip({super.key, required this.text, required this.on, required this.onTap});
+  final String text;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: Material(
+        color: on ? c.accent.withValues(alpha: .16) : c.surface2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.radius), side: BorderSide(color: on ? c.accent : c.line)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(ArceColors.radius),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: context.touch(28)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              child: Center(widthFactor: 1, heightFactor: 1, child: Text(text, style: ts(context, 11, weight: on ? FontWeight.w700 : FontWeight.w500, color: on ? c.accent : c.muted))),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

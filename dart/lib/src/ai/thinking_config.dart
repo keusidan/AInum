@@ -55,6 +55,7 @@ class ThinkingConfig {
     this.effort = '',
     this.clearThinking,
     this.replay = ReasoningReplay.auto,
+    this.manual = false,
   });
 
   static const none = ThinkingConfig();
@@ -74,12 +75,17 @@ class ThinkingConfig {
   /// Whether earlier thinking is sent back with the conversation (see [ReasoningReplay]).
   final ReasoningReplay replay;
 
+  /// Whether the user chose [format] (even [ThinkingFormat.none]); while not, the app guesses it
+  /// (see `ThinkingInference`).
+  final bool manual;
+
   bool get isDefault =>
       mode == ThinkingMode.auto &&
       format == ThinkingFormat.none &&
       effort.isEmpty &&
       clearThinking == null &&
-      replay == ReasoningReplay.auto;
+      replay == ReasoningReplay.auto &&
+      !manual;
 
   ThinkingConfig copyWith({
     ThinkingMode? mode,
@@ -87,6 +93,7 @@ class ThinkingConfig {
     String? effort,
     Object? clearThinking = _keep,
     ReasoningReplay? replay,
+    bool? manual,
   }) => ThinkingConfig(
     mode: mode ?? this.mode,
     format: format ?? this.format,
@@ -95,6 +102,7 @@ class ThinkingConfig {
         ? this.clearThinking
         : clearThinking as bool?,
     replay: replay ?? this.replay,
+    manual: manual ?? this.manual,
   );
 
   static const _keep = Object();
@@ -105,6 +113,7 @@ class ThinkingConfig {
     if (effort.isNotEmpty) 'effort': effort,
     if (clearThinking != null) 'clearThinking': clearThinking,
     if (replay != ReasoningReplay.auto) 'replay': replay.name,
+    if (manual) 'manual': true,
   };
 
   factory ThinkingConfig.fromJson(Object? json) {
@@ -130,6 +139,7 @@ class ThinkingConfig {
         json['replay'],
         ReasoningReplay.auto,
       ),
+      manual: json['manual'] == true,
     );
   }
 }
@@ -267,7 +277,7 @@ abstract final class ThinkingRequest {
         _ => config.copyWith(mode: ThinkingMode.on, effort: choice),
       };
 
-  /// [config] changed to [format]: an effort that the new format does not name (`medium` for
+  /// [config] changed to [format], as the user's own choice (no longer guessed): an effort that the new format does not name (`medium` for
   /// DeepSeek's API) is dropped, so the request never carries a word the provider does not know.
   static ThinkingConfig withFormat(
     ThinkingConfig config,
@@ -280,6 +290,7 @@ abstract final class ThinkingRequest {
     final cleared = !keep || format == ThinkingFormat.none;
     return config.copyWith(
       format: format,
+      manual: true,
       effort: cleared ? '' : config.effort,
       mode: cleared && config.mode == ThinkingMode.on
           ? ThinkingMode.auto

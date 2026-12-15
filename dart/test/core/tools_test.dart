@@ -228,7 +228,7 @@ void main() {
           isNull,
           reason: entry.key,
         );
-        expect(config.needsKey, isTrue, reason: '${entry.key} takes a key');
+        expect(config.needsKey, entry.key != 'SearXNG', reason: '${entry.key} takes a key, but a SearXNG of your own does not');
         expect(
           SearchApiConfig.parseHeaders(jsonEncode(config.headers)),
           config.headers,

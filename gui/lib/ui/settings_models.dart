@@ -510,7 +510,7 @@ class _LocalPane extends StatelessWidget {
                   info: '選ぶ言葉の範囲です（0〜1）。空欄はアプリの既定値です。'),
               rows.whole('localMaxTokens', '最大トークン', s.localMaxTokens, '${s.maxTokens}', 32768, (x, v) => x.copyWith(localMaxTokens: v),
                   info: '1回の返信の長さの基準です。空欄は共通の値（${s.maxTokens}）を使います。'),
-              rows.cycle<int>('contextLength', 'コンテキスト長', s.contextLength, const [2048, 4096, 8192, 16384], (x, v) => x.copyWith(contextLength: v),
+              rows.number('contextLength', 'コンテキスト長', s.contextLength, const [2048, 4096, 8192, 16384], (x, v) => x.copyWith(contextLength: v),
                   info: 'モデルが一度に扱う長さです。大きいほどメモリを使います。次にモデルを読み込むときに反映されます。既定：4096', last: true),
               ArceDisclosure(
                 id: 'models.local',
@@ -522,7 +522,7 @@ class _LocalPane extends StatelessWidget {
                       info: '大きいほど、同じ言い回しの繰り返しを避けます。0 でオフです。'),
                   rows.text('localPrompt', '追加プロンプト', s.localPrompt, '例: 簡潔に答えてください', (x, v) => x.copyWith(localPrompt: v),
                       maxLines: 3, info: 'ローカルモデルにだけ送る指示です（2000文字まで）。'),
-                  rows.cycle<int>('threads', 'CPU Threads', s.threads, const [0, 1, 2, 4, 8], (x, v) => x.copyWith(threads: v),
+                  rows.number('threads', 'CPU Threads', s.threads, const [0, 1, 2, 4, 8], (x, v) => x.copyWith(threads: v),
                       label: (v) => v == 0 ? 'Auto' : '$v', info: 'Auto は端末のコア数から決めます。次にモデルを読み込むときに反映されます。'),
                   rows.toggle('hyperLoad', 'HyperLoad', s.hyperLoad, (x, v) => x.copyWith(hyperLoad: v),
                       info: 'CPU を使い切って高速化します。発熱と消費電力が増えます。'),
@@ -541,9 +541,9 @@ class _LocalPane extends StatelessWidget {
                         if (!v) app.clearKvSnapshots();
                       }),
                   if (s.kvSnapshotEnabled) ...[
-                    rows.cycle<int>('kvSnapshotMaxMb', '保存の上限', s.kvSnapshotMaxMb, const [256, 512, 1024, 2048, 4096], (x, v) => x.copyWith(kvSnapshotMaxMb: v),
+                    rows.number('kvSnapshotMaxMb', '保存の上限', s.kvSnapshotMaxMb, const [256, 512, 1024, 2048, 4096], (x, v) => x.copyWith(kvSnapshotMaxMb: v),
                         unit: ' MB', info: '合計がこれを超えたら、いちばん長く使っていない会話の分から消します。'),
-                    rows.cycle<int>('kvSnapshotMinTokens', '保存する最小の長さ', s.kvSnapshotMinTokens, const [256, 512, 1024, 2048], (x, v) => x.copyWith(kvSnapshotMinTokens: v),
+                    rows.number('kvSnapshotMinTokens', '保存する最小の長さ', s.kvSnapshotMinTokens, const [256, 512, 1024, 2048], (x, v) => x.copyWith(kvSnapshotMinTokens: v),
                         label: (v) => '$v トークン', info: 'これより短いプロンプトは、計算し直すほうが速いので保存しません。'),
                     SettingRow(
                       title: '保存済みのキャッシュ',
@@ -590,13 +590,13 @@ class _CommonPane extends StatelessWidget {
               rows.decimal('onlineTopP', 'top_p', s.onlineTopP, '0.95', 1, (x, v) => x.copyWith(onlineTopP: v), info: '選ぶ言葉の範囲です（0〜1）。'),
               rows.whole('onlineMaxTokens', '最大トークン', s.onlineMaxTokens, '${s.maxTokens}', 1048576, (x, v) => x.copyWith(onlineMaxTokens: v),
                   info: '1回の返信の長さの基準です（思考の分も含みます）。空欄は、モデルの推奨か共通の値（${s.maxTokens}）を使います。'),
-              rows.cycle<int>('providerTimeoutSeconds', '応答の待ち時間', s.providerTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(providerTimeoutSeconds: v),
+              rows.number('providerTimeoutSeconds', '応答の待ち時間', s.providerTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(providerTimeoutSeconds: v),
                   unit: ' 秒', info: '最初の応答までに待つ時間です。この時間を過ぎると、通信をあきらめます。既定：120 秒', last: true),
               ArceDisclosure(
                 id: 'models.common',
                 hint: '共通の長さ・一覧・切り替え・チェック',
                 children: [
-                  rows.cycle<int>('maxTokens', '共通の最大トークン', s.maxTokens, const [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144], (x, v) => x.copyWith(maxTokens: v),
+                  rows.number('maxTokens', '共通の最大トークン', s.maxTokens, const [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144], (x, v) => x.copyWith(maxTokens: v),
                       info: '1回の返信の長さの目安です（思考の分も含みます）。ローカル・オンラインで別に決めたとき、'
                           'また DeepSeek V4・GLM-5 のように公式の推奨があるモデルでは、そちらが先です。'),
                   rows.text('onlinePrompt', '追加プロンプト', s.onlinePrompt, '例: 回答は必ず日本語で', (x, v) => x.copyWith(onlinePrompt: v),
@@ -607,9 +607,11 @@ class _CommonPane extends StatelessWidget {
                       info: '使い始めたモデルのコンテキスト長・最大出力・画像対応を、提供元のモデル一覧から調べて保存します。'),
                   rows.toggle('fetchModelInfoFromHub', 'Hugging Face も使う', s.fetchModelInfoFromHub, (x, v) => x.copyWith(fetchModelInfoFromHub: v),
                       info: '提供元が上限を返さないとき、モデル名（owner/name）だけを huggingface.co に送って、コンテキスト長を読みます。既定：オフ'),
-                  rows.cycle<int>('flexTimeoutSeconds', 'flex の待ち時間', s.flexTimeoutSeconds, const [300, 600, 900, 1800, 3600], (x, v) => x.copyWith(flexTimeoutSeconds: v),
+                  rows.toggle('thinkingCatalogOnline', '思考の送り方を models.dev で調べる', s.thinkingCatalogOnline, (x, v) => x.copyWith(thinkingCatalogOnline: v),
+                      info: '起動時（1日1回まで）に公開カタログ models.dev を読み、思考の送り方が決まっていないモデルの送り方を推定します。読むだけで、何も送りません。既定：オン'),
+                  rows.number('flexTimeoutSeconds', 'flex の待ち時間', s.flexTimeoutSeconds, const [300, 600, 900, 1800, 3600], (x, v) => x.copyWith(flexTimeoutSeconds: v),
                       unit: ' 秒', info: 'service_tier を flex にしたモデル（安くて遅い処理）を待つ時間です。'),
-                  rows.cycle<int>('retryLimit', '書き直しの回数', s.retryLimit, const [0, 1, 2, 3], (x, v) => x.copyWith(retryLimit: v),
+                  rows.number('retryLimit', '書き直しの回数', s.retryLimit, const [0, 1, 2, 3], (x, v) => x.copyWith(retryLimit: v),
                       info: '途中で切れたツール呼び出しを書き直す回数です。空の返信も、この回数まで同じ依頼をやり直します。既定：2'),
                   ModelDetailBody(app: app),
                 ],

@@ -802,6 +802,8 @@ class AppController extends ChangeNotifier {
     _applyEngineSettings();
     // what the settings screen shows about the Linux environment (its size, whether it is there)
     unawaited(refreshLinux());
+    // the catalog that tells how a model takes thinking (models.dev), once a day at most
+    if (settings.value.thinkingCatalogOnline) unawaited(providers.refreshThinkingCatalog());
     // the model lists that are missing or old are read in the background
     unawaited(autoReadModelLists().catchError((Object e) => debugPrint('could not read the model lists: $e')));
     try {
@@ -1983,18 +1985,28 @@ class _SettingsToolRuntime implements ToolRuntime {
   Future<ToolOutcome> run(call) {
     if (call is McpCall) return _mcp().run(call);
     final s = _settings.value;
+    // the sources in the order the user set (a failure moves on to the next)
+    final apis = {for (final api in s.searchApis) if (api.enabled) api.id: api};
+    final order = SearchOrder.resolve(
+      s.searchOrder,
+      searxngSet: s.searxngUrl.trim().isNotEmpty,
+      apiIds: apis.keys.toList(),
+      duckDuckGo: s.searchDuckDuckGo,
+    );
     final providers = <SearchProvider>[
-      if (s.searxngUrl.trim().isNotEmpty)
-        SearXngProvider(s.searxngUrl.trim(), _http),
-      for (final api in s.searchApis)
-        if (api.enabled) ConfiguredSearchProvider(api, _settings.searchKeyOf(api.id), _http, post: _httpPost),
-      DuckDuckGoInstantProvider(_http),
+      for (final id in order)
+        if (id == SearchOrder.searxng)
+          SearXngProvider(s.searxngUrl.trim(), _http)
+        else if (id == SearchOrder.duckDuckGo)
+          DuckDuckGoInstantProvider(_http)
+        else if (apis[id.substring(SearchOrder.apiPrefix.length)] case final api?)
+          ConfiguredSearchProvider(api, _settings.searchKeyOf(api.id), _http, post: _httpPost),
     ];
     // without a search server or a search API, only DuckDuckGo's summaries are left, which answer few questions
-    final onlySummaries = s.searxngUrl.trim().isEmpty && !s.searchApis.any((a) => a.enabled);
+    final onlySummaries = s.searxngUrl.trim().isEmpty && apis.isEmpty;
     return DefaultToolRuntime(
       searchHint: onlySummaries
-          ? '検索の設定がありません。設定の「検索 API」か「SearXNG のアドレス」を入れると、普通の検索ができます'
+          ? '検索の設定がありません。設定の「検索」ページで、自分の検索サーバー（SearXNG）か検索 API を入れると、普通の検索ができます'
           : null,
       search: s.searchEnabled
           ? SearchService(

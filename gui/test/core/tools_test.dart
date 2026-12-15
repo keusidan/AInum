@@ -175,7 +175,7 @@ void main() {
       for (final entry in SearchApiConfig.presets.entries) {
         final config = entry.value.copyWith(name: entry.key);
         expect(SearchApiConfig.fromJson({...config.toJson(), 'id': 'x'}).problem, isNull, reason: entry.key);
-        expect(config.needsKey, isTrue, reason: '${entry.key} takes a key');
+        expect(config.needsKey, entry.key != 'SearXNG', reason: '${entry.key} takes a key, but a SearXNG of your own does not');
         expect(SearchApiConfig.parseHeaders(jsonEncode(config.headers)), config.headers, reason: entry.key);
       }
       expect(SearchApiConfig.presets.length, greaterThanOrEqualTo(12));

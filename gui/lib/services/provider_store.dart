@@ -13,6 +13,7 @@ import '../ai/openai_compatible.dart';
 import '../ai/provider.dart';
 import '../ai/provider_config.dart';
 import '../ai/responses_provider.dart';
+import '../ai/thinking_inference.dart';
 import 'cli_keys.dart';
 import 'cli_settings_file.dart';
 
@@ -49,6 +50,10 @@ class ProviderStore extends ChangeNotifier {
   static const _chosenKey = 'providers.chosen';
   static const _fallbackKey = 'providers.fallback.v1';
   static const _recentKey = 'providers.recent';
+
+  /// The copy of the models.dev catalog that tells how a model takes thinking, and when it was read.
+  static const _thinkingCatalogKey = 'thinking.catalog.v1';
+  static const _thinkingCatalogAtKey = 'thinking.catalog.at';
 
   /// Set once the providers the app had before it shared them were added to the command line's
   /// file; from then on a provider that is not in the file is gone.
@@ -158,6 +163,8 @@ class ProviderStore extends ChangeNotifier {
       // a damaged list of rules only means no fallback until the user sets it again
     }
     store._recent = store._prefs.getStringList(_recentKey) ?? const [];
+    final catalog = store._prefs.getString(_thinkingCatalogKey);
+    if (catalog != null) store._thinkingCatalog = ModelsDevCatalog.parse(catalog);
     await store._syncFromCli(force: true);
     // a provider that was removed must not stay selected
     if (store.byId(store._active) == null) store._active = ProviderList.localId;
@@ -582,6 +589,49 @@ class ProviderStore extends ChangeNotifier {
   /// Makes the HTTP client of a provider that is built without one (tests give a scripted one).
   http.Client Function()? clientFactory;
 
+  ModelsDevCatalog? _thinkingCatalog;
+
+  /// The models.dev catalog as last read (see [refreshThinkingCatalog]); null before the first read.
+  ModelsDevCatalog? get thinkingCatalog => _thinkingCatalog;
+
+  /// When [thinkingCatalog] was read.
+  DateTime? get thinkingCatalogAt {
+    final ms = _prefs.getInt(_thinkingCatalogAtKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// How [model] at [config] sends thinking: the user's own choice, or the guess (see [ThinkingInference]).
+  ThinkingGuess? thinkingGuess(ProviderConfig config, ModelConfig model) =>
+      ThinkingInference.infer(baseUrl: config.baseUrl, modelId: model.id, catalog: _thinkingCatalog);
+
+  /// Reads the models.dev catalog again when the copy is older than [maxAge] (or [force]); keeps only
+  /// what tells how thinking is sent. Only a GET of the public catalog; nothing about the user is sent.
+  /// Returns whether a new copy was kept.
+  Future<bool> refreshThinkingCatalog({http.Client? client, bool force = false, Duration maxAge = const Duration(days: 1)}) async {
+    final at = thinkingCatalogAt;
+    if (!force && _thinkingCatalog != null && at != null && DateTime.now().difference(at) < maxAge) return false;
+    final owned = client == null && clientFactory == null;
+    final c = client ?? clientFactory?.call() ?? http.Client();
+    try {
+      final response = await c
+          .get(Uri.parse(ModelsDevCatalog.url), headers: const {'Accept': 'application/json', 'User-Agent': 'AInum'})
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) return false;
+      final parsed = ModelsDevCatalog.parse(utf8.decode(response.bodyBytes));
+      if (parsed == null || parsed.isEmpty) return false;
+      _thinkingCatalog = parsed;
+      await _prefs.setString(_thinkingCatalogKey, parsed.compact());
+      await _prefs.setInt(_thinkingCatalogAtKey, DateTime.now().millisecondsSinceEpoch);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('could not read the models.dev catalog: $e');
+      return false;
+    } finally {
+      if (owned) c.close();
+    }
+  }
+
   /// Told something the user should read that happened outside any screen (the app turned a provider's
   /// cache switch off because the server refused it). The app shows it as a toast. A notice from
   /// before it was set (the command line's file could not be read at start) is told when it is set.
@@ -631,7 +681,9 @@ class ProviderStore extends ChangeNotifier {
     ModelConfig? model,
     http.Client? client,
   }) {
-    final chosen = model ?? config.defaultModel;
+    final picked = model ?? config.defaultModel;
+    // a model whose way of sending thinking the user has not chosen gets the guessed one
+    final chosen = picked == null ? null : ThinkingInference.resolve(picked, baseUrl: config.baseUrl, catalog: _thinkingCatalog);
     final effectiveTimeout =
         (chosen?.isFlex ?? false) ||
                 (config.api == ProviderApi.responses && config.background)

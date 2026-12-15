@@ -8,7 +8,7 @@ import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// 設定 on a phone: a sheet from below with the dark-mode switch and the six pages as rows (the name, a line
+/// 設定 on a phone: a sheet from below with the dark-mode switch and the seven pages as rows (the name, a line
 /// about what is in it, a chevron). A row goes to that page of the settings screen, which is the same screen a
 /// wide window opens straight from 設定.
 Future<void> showSettingsSheet(BuildContext context, AppController app) {

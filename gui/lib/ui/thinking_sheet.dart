@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../ai/model_hints.dart';
 import '../ai/provider_config.dart';
 import '../ai/thinking_config.dart';
+import '../ai/thinking_inference.dart';
 import '../services/app_controller.dart';
 import '../services/settings.dart';
 import 'model_detail_page.dart';
@@ -137,12 +137,13 @@ class ThinkingSheet extends StatelessWidget {
   List<Widget> _online(BuildContext context, ProviderConfig provider, ModelConfig model) {
     final c = context.c;
     final thinking = model.thinking;
-    final sent = thinking.format != ThinkingFormat.none;
+    final chosen = thinking.manual || thinking.format != ThinkingFormat.none;
+    // the way the request goes out: the one chosen by hand, or the guess
+    final guess = chosen ? null : app.providers.thinkingGuess(provider, model);
+    final format = chosen ? thinking.format : (guess?.format ?? ThinkingFormat.none);
+    final sent = format != ThinkingFormat.none;
     final picked = ThinkingRequest.choiceOf(thinking);
-    final family = ModelHints.familyOf(model.id);
-    final suggestion = ThinkingRequest.suggestedFormatForHost(provider.baseUrl) ??
-        ThinkingRequest.suggestedFormat(model.id, deepseek: family == ModelFamily.deepseek, glm: family == ModelFamily.glm);
-    final choices = ['off', 'auto', ...ThinkingRequest.levelsFor(thinking.format)];
+    final choices = ['off', 'auto', ...ThinkingRequest.levelsFor(format)];
     return [
       Text('考える量', style: ts(context, 11, weight: FontWeight.w700)),
       const SizedBox(height: 6),
@@ -157,29 +158,106 @@ class ThinkingSheet extends StatelessWidget {
           picked == 'auto' || picked == 'on' ? '「自動」は、チャットの思考スイッチと速度⇔精度に従います。' : '選んだ量を、チャットの思考スイッチより優先して送ります。',
           style: ts(context, 11, color: c.muted, height: 1.5),
         ),
-      ] else
+      ] else if (chosen)
+        Text('「送らない」を選んでいます。提供元の既定で動き、ここでの量は届きません。', style: ts(context, 12, color: c.muted, height: 1.55))
+      else if (guess != null)
         Text(
-          'このモデルには、思考の送り方がまだ決まっていません。決めるまでは、提供元の既定で動き、ここでの量は届きません。',
-          style: ts(context, 12, color: c.amber, height: 1.55),
-        ),
+          'models.dev のカタログでは、このモデルは思考しません。思考するモデルなら、下で送り方を選んでください。',
+          key: const ValueKey('thinking-guess-plain'),
+          style: ts(context, 12, color: c.muted, height: 1.55),
+        )
+      else
+        Text(ThinkingInference.unknownMessage, key: const ValueKey('thinking-guess-unknown'), style: ts(context, 12, color: c.amber, height: 1.55)),
       const SizedBox(height: 14),
       Text('送り方', style: ts(context, 11, weight: FontWeight.w700)),
       const SizedBox(height: 6),
       Wrap(spacing: 7, runSpacing: 7, children: [
-        for (final format in ThinkingFormat.values)
-          _Pick(label: formatLabel(format), selected: thinking.format == format, onTap: () => _save(provider, model, ThinkingRequest.withFormat(thinking, format))),
+        for (final f in ThinkingFormat.values)
+          _Pick(
+            label: formatLabel(f),
+            selected: (chosen || guess != null) && format == f,
+            onTap: () => _save(provider, model, ThinkingRequest.withFormat(thinking, f)),
+          ),
       ]),
-      if (!sent && suggestion != ThinkingFormat.none) ...[
-        const SizedBox(height: 8),
-        SoftButton(
-          label: '「${formatLabel(suggestion)}」にする（この提供元・モデル名からの推測）',
-          svg: ArceSvg.thinking,
-          onTap: () => _save(provider, model, ThinkingRequest.withFormat(thinking, suggestion)),
+      const SizedBox(height: 6),
+      if (chosen)
+        Text('手動で選んだ送り方です。', style: ts(context, 11, color: c.muted, height: 1.5))
+      else if (guess != null && sent)
+        Text(
+          '自動で推定しています（${guess.sourceLabel}）。違うときは、送り方を押して手動で決めてください。',
+          key: const ValueKey('thinking-guess-line'),
+          style: ts(context, 11, color: c.muted, height: 1.5),
         ),
-        const SizedBox(height: 4),
-        Text('推測です。提供元のドキュメントで、項目の名前を確かめてください。', style: ts(context, 11, color: c.muted, height: 1.5)),
-      ],
+      const SizedBox(height: 8),
+      ThinkingProbeButton(app: app, provider: provider, model: model, first: sent ? format : null),
     ];
+  }
+}
+
+/// 「試して判定」: sends a short question to the model in each way (the guess first) and keeps the first
+/// way that comes back with thinking. Only on the press: every try is a real request on the user's key.
+class ThinkingProbeButton extends StatefulWidget {
+  const ThinkingProbeButton({super.key, required this.app, required this.provider, required this.model, this.first});
+
+  final AppController app;
+  final ProviderConfig provider;
+  final ModelConfig model;
+  final ThinkingFormat? first;
+
+  @override
+  State<ThinkingProbeButton> createState() => _ThinkingProbeButtonState();
+}
+
+class _ThinkingProbeButtonState extends State<ThinkingProbeButton> {
+  bool _running = false;
+  String _line = '';
+  bool _failed = false;
+
+  Future<void> _run() async {
+    setState(() {
+      _running = true;
+      _failed = false;
+      _line = '';
+    });
+    final provider = widget.app.providers.build(widget.provider, model: widget.model);
+    final found = await ThinkingProbe.run(
+      provider,
+      order: ThinkingProbe.candidates(first: widget.first),
+      onTry: (f) {
+        if (mounted) setState(() => _line = '「${ThinkingSheet.formatLabel(f)}」で試しています…');
+      },
+    );
+    if (!mounted) return;
+    if (found != null) {
+      await ThinkingSheet.saveThinking(widget.app, widget.provider, widget.model, ThinkingRequest.withFormat(widget.model.thinking, found));
+      if (!mounted) return;
+    }
+    setState(() {
+      _running = false;
+      _failed = found == null;
+      _line = found == null
+          ? 'どの送り方でも思考が返りませんでした。${ThinkingInference.unknownMessage}'
+          : '「${ThinkingSheet.formatLabel(found)}」で思考が返ったので、この送り方にしました。';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SoftButton(
+        key: const ValueKey('thinking-probe'),
+        label: _running ? '試しています…' : '試して判定',
+        svg: ArceSvg.thinking,
+        onTap: _running ? null : _run,
+      ),
+      const SizedBox(height: 4),
+      Text(
+        _line.isEmpty ? '短い質問を送り方ごとに送り、思考が返った送り方を選びます。送るたびにAPIの利用分になります。' : _line,
+        key: const ValueKey('thinking-probe-line'),
+        style: ts(context, 11, color: _failed ? c.amber : c.muted, height: 1.5),
+      ),
+    ]);
   }
 }
 

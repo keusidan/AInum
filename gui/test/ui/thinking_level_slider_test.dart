@@ -1,7 +1,9 @@
 import 'package:arce_ai/ai/provider_config.dart';
 import 'package:arce_ai/ai/thinking_config.dart';
+import 'package:arce_ai/ai/thinking_inference.dart';
 import 'package:arce_ai/app.dart';
 import 'package:arce_ai/ui/thinking_level_slider.dart';
+import 'package:arce_ai/ui/thinking_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,6 +94,52 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('考える量'), findsOneWidget, reason: 'the menu, where the format is chosen');
     expect(app.providers.byId('gem')!.models.single.thinking.format, ThinkingFormat.none);
+  });
+
+  testWidgets('nothing tells how thinking is sent: the menu says to choose by hand', (tester) async {
+    setSize(tester, const Size(411, 860));
+    final app = await makeApp(tester);
+    await app.providers.save(provider(ThinkingFormat.none));
+    await app.providers.setActive('gem');
+    await open(tester, app);
+    await tester.tap(find.byType(ThinkingLevelSlider));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('thinking-guess-unknown')), findsOneWidget);
+    expect(find.text(ThinkingInference.unknownMessage), findsOneWidget);
+    expect(find.byKey(const ValueKey('thinking-probe')), findsOneWidget, reason: 'the 試して判定 button, sent only on a press');
+  });
+
+  testWidgets('a known address: the way is guessed, the slider moves, and choosing by hand is kept', (tester) async {
+    setSize(tester, const Size(411, 860));
+    final app = await makeApp(tester);
+    await app.providers.save(ProviderConfig(
+      id: 'or',
+      label: 'OpenRouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      models: const [ModelConfig(id: 'qwen/qwen3-8b', name: 'qwen')],
+    ));
+    await app.providers.setActive('or');
+    await open(tester, app);
+    final slider = tester.widget<Slider>(find.descendant(of: find.byType(ThinkingLevelSlider), matching: find.byType(Slider)));
+    expect(slider.onChanged, isNotNull, reason: 'the guessed way names the levels');
+    expect(slider.divisions, 4);
+    // what is sent: the guess, while the saved setting stays unchosen
+    expect(app.providers.buildActive()!.modelConfig!.thinking.format, ThinkingFormat.openRouter);
+    expect(app.providers.byId('or')!.models.single.thinking.format, ThinkingFormat.none);
+
+    showThinkingSheet(tester.element(find.byType(ThinkingLevelSlider)), app).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const ValueKey('thinking-guess-line')), findsOneWidget);
+    expect(find.text('送らない'), findsOneWidget);
+    await tester.ensureVisible(find.text('送らない'));
+    await tester.pump();
+    await tester.tap(find.text('送らない'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 300));
+    final saved = app.providers.byId('or')!.models.single.thinking;
+    expect((saved.format, saved.manual), (ThinkingFormat.none, true));
+    expect(app.providers.buildActive()!.modelConfig!.thinking.format, ThinkingFormat.none, reason: 'a hand-chosen 送らない is not guessed over');
   });
 
   testWidgets('the device model: the slider is 速度⇔精度, and the fast end says オフ', (tester) async {

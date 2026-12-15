@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ai/provider_config.dart';
 import '../ai/thinking_config.dart';
+import '../ai/thinking_inference.dart';
 import '../services/app_controller.dart';
 import 'theme.dart';
 import 'thinking_sheet.dart';
@@ -29,7 +30,8 @@ class ThinkingLevelSlider extends StatefulWidget {
     final model = app.providers.activeModel;
     if (provider != null && model != null) {
       final thinking = model.thinking;
-      if (thinking.format == ThinkingFormat.none || ThinkingRequest.levelsFor(thinking.format).isEmpty) return (name: '未設定', on: false);
+      final format = effectiveFormat(app, provider, model);
+      if (format == ThinkingFormat.none || ThinkingRequest.levelsFor(format).isEmpty) return (name: '未設定', on: false);
       final picked = ThinkingRequest.choiceOf(thinking);
       final name = picked == 'on' ? 'オン' : ThinkingSheet.levelLabel(picked);
       return (name: name, on: picked != 'off');
@@ -38,6 +40,13 @@ class ThinkingLevelSlider extends StatefulWidget {
     final value = s.speedAccuracy.clamp(0.0, 1.0);
     final off = !s.thinking || value < 0.25;
     return (name: off ? 'オフ' : '${(value * 100).round()}%', on: !off);
+  }
+
+  /// The way [model]'s thinking goes out: the one chosen by hand, or the guess (see [ThinkingInference]).
+  static ThinkingFormat effectiveFormat(AppController app, ProviderConfig provider, ModelConfig model) {
+    final thinking = model.thinking;
+    if (thinking.manual || thinking.format != ThinkingFormat.none) return thinking.format;
+    return app.providers.thinkingGuess(provider, model)?.format ?? ThinkingFormat.none;
   }
 
   @override
@@ -85,13 +94,15 @@ class _ThinkingLevelSliderState extends State<ThinkingLevelSlider> {
 
   Widget _online(BuildContext context, ProviderConfig provider, ModelConfig model) {
     final thinking = model.thinking;
-    final levels = ThinkingRequest.levelsFor(thinking.format);
-    if (thinking.format == ThinkingFormat.none || levels.isEmpty) {
+    final format = ThinkingLevelSlider.effectiveFormat(widget.app, provider, model);
+    final levels = ThinkingRequest.levelsFor(format);
+    if (format == ThinkingFormat.none || levels.isEmpty) {
+      final unknown = ThinkingInference.needsManual(model, baseUrl: provider.baseUrl, catalog: widget.app.providers.thinkingCatalog);
       return _frame(
         context,
         slider: _slider(context, value: 0, divisions: 1, onChanged: null, onEnd: null),
         label: '未設定',
-        tooltip: 'このモデルには、思考の送り方がまだ決まっていません。押すと、決める画面を開きます',
+        tooltip: unknown ? '${ThinkingInference.unknownMessage}押すと、決める画面を開きます' : 'このモデルには、思考を送りません。押すと、送り方を選ぶ画面を開きます',
         onTap: () => showThinkingSheet(context, widget.app),
       );
     }

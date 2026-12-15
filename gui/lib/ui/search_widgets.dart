@@ -11,9 +11,27 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// The search services the user set up (address, headers, key and where the results are in the
-/// answer). They are tried in this order after the SearXNG server.
+/// answer). [local] shows only the ones on this device or network (true) or only the ones on the internet
+/// (false); null shows all. The order they are tried in is set on the search page.
 class SearchApiSection extends StatelessWidget {
-  const SearchApiSection({super.key});
+  const SearchApiSection({
+    super.key,
+    this.local,
+    this.title = '検索 API',
+    this.info = 'JSON を返すサービスに対応します（GET と POST）。{query} が検索語、{count} が件数、{key} が API キーに入れ替わります'
+        '（URL・ヘッダー・本文のどこでも。キーは端末の安全な領域に保存）。'
+        'Brave・Tavily・Exa・Serper などはひな形があります。',
+    this.addLabel = '検索 API を追加',
+    this.preset,
+  });
+
+  final bool? local;
+  final String title;
+  final String info;
+  final String addLabel;
+
+  /// The template a new entry starts from (a key of [SearchApiConfig.presets]).
+  final String? preset;
 
   @override
   Widget build(BuildContext context) {
@@ -21,20 +39,18 @@ class SearchApiSection extends StatelessWidget {
     return ListenableBuilder(
       listenable: app.settings,
       builder: (context, _) {
-        final apis = app.settings.value.searchApis;
+        final apis = [
+          for (final api in app.settings.value.searchApis)
+            if (local == null || api.isLocal == local) api,
+        ];
         return ArceCard(
           child: Column(
             children: [
               Align(
                 alignment: Alignment.centerLeft,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('検索 API', style: ts(context, 12, weight: FontWeight.w700)),
-                  const InfoButton(
-                    'JSON を返すサービスに対応します（GET と POST）。{query} が検索語、{count} が件数、{key} が API キーに入れ替わります'
-                    '（URL・ヘッダー・本文のどこでも。キーは端末の安全な領域に保存）。'
-                    'Brave・Tavily・Exa・Serper などはひな形があります。SearXNG のあとに、この順で試します。',
-                    label: '検索 API の説明',
-                  ),
+                  Flexible(child: Text(title, style: ts(context, 12, weight: FontWeight.w700))),
+                  InfoButton(info, label: '$titleの説明'),
                 ]),
               ),
               if (apis.isEmpty)
@@ -45,7 +61,7 @@ class SearchApiSection extends StatelessWidget {
               for (var i = 0; i < apis.length; i++) _ApiRow(app: app, api: apis[i], last: i == apis.length - 1),
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Row(children: [SoftButton(label: '検索 API を追加', svg: ArceSvg.plus, onTap: () => _edit(context, app, null))]),
+                child: Row(children: [SoftButton(label: addLabel, svg: ArceSvg.plus, onTap: () => _edit(context, app, null, preset: preset))]),
               ),
             ],
           ),
@@ -54,11 +70,11 @@ class SearchApiSection extends StatelessWidget {
     );
   }
 
-  static Future<void> _edit(BuildContext context, AppController app, SearchApiConfig? existing) {
+  static Future<void> _edit(BuildContext context, AppController app, SearchApiConfig? existing, {String? preset}) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => _ApiEditor(app: app, existing: existing),
+      builder: (context) => _ApiEditor(app: app, existing: existing, preset: existing == null ? SearchApiConfig.presets[preset] : null),
     );
   }
 }
@@ -140,10 +156,11 @@ class _ApiRow extends StatelessWidget {
 }
 
 class _ApiEditor extends StatefulWidget {
-  const _ApiEditor({required this.app, this.existing});
+  const _ApiEditor({required this.app, this.existing, this.preset});
 
   final AppController app;
   final SearchApiConfig? existing;
+  final SearchApiConfig? preset;
 
   @override
   State<_ApiEditor> createState() => _ApiEditorState();
@@ -169,6 +186,13 @@ class _ApiEditorState extends State<_ApiEditor> {
       headers.isEmpty ? '' : jsonEncode(headers);
 
   @override
+  void initState() {
+    super.initState();
+    final preset = widget.preset;
+    if (preset != null) _fill(preset);
+  }
+
+  @override
   void dispose() {
     for (final controller in [_name, _url, _headers, _key, _results, _title, _link, _snippet, _body, _maxCount]) {
       controller.dispose();
@@ -176,7 +200,9 @@ class _ApiEditorState extends State<_ApiEditor> {
     super.dispose();
   }
 
-  void _usePreset(SearchApiConfig preset) => setState(() {
+  void _usePreset(SearchApiConfig preset) => setState(() => _fill(preset));
+
+  void _fill(SearchApiConfig preset) {
         _name.text = preset.name;
         _url.text = preset.url;
         _headers.text = _showHeaders(preset.headers);
@@ -187,7 +213,7 @@ class _ApiEditorState extends State<_ApiEditor> {
         _method = preset.method;
         _body.text = preset.body;
         _maxCount.text = '${preset.maxCount}';
-      });
+  }
 
   /// The config the fields describe, or null (with the reason shown) when the headers are wrong.
   SearchApiConfig? _config() {

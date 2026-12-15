@@ -331,9 +331,13 @@ class SettingRow extends StatelessWidget {
     this.modified = false,
     this.onReset,
     this.dynamicNote = false,
+    this.below,
   });
 
   final String title;
+
+  /// What sits under the title and the control, over the row's whole width (the guide values of a number).
+  final Widget? below;
 
   /// One line, at most 28 characters, no period. Empty for most rows.
   final String subtitle;
@@ -385,10 +389,7 @@ class SettingRow extends StatelessWidget {
         ? IconTap(key: const ValueKey('row-reset'), svg: ArceSvg.retry, size: 15, tooltip: '既定に戻す', onTap: onReset)
         : null;
     final control = Row(mainAxisSize: MainAxisSize.min, children: [?reset, trailing]);
-    return SettingsRowFrame(
-      title: title,
-      last: last,
-      child: stacked
+    final Widget main = stacked
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -404,7 +405,13 @@ class SettingRow extends StatelessWidget {
                 const SizedBox(width: 8),
                 control,
               ],
-            ),
+            );
+    return SettingsRowFrame(
+      title: title,
+      last: last,
+      child: below == null
+          ? main
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [main, const SizedBox(height: 6), below!]),
     );
   }
 }

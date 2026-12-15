@@ -109,6 +109,12 @@ class SearchApiConfig {
 
   bool get isPost => method.toUpperCase() == 'POST';
 
+  /// Whether the address is on this device or this network (a server of one's own), not a service on the
+  /// internet: localhost, a private address (10.x, 172.16–31.x, 192.168.x, fc00::/7, and 100.64–127.x that
+  /// private VPNs give out), `.local`, `.lan`,
+  /// `.home.arpa` or a name with no dot.
+  bool get isLocal => SearchOrder.isLocalAddress(url.replaceAll(RegExp(r'\{\w+\}'), 'x'));
+
   String get keyRef => 'search_key_$id';
 
   /// True when a key has to be set for the service to work.
@@ -225,6 +231,16 @@ class SearchApiConfig {
   /// checked against the service's own page, so run 「試す」 with a key before relying on them. Every
   /// field can be changed afterwards.
   static const presets = <String, SearchApiConfig>{
+    // a SearXNG server of one's own, as a template (its JSON API): more than one server can be listed this way
+    'SearXNG': SearchApiConfig(
+      id: '',
+      name: 'SearXNG',
+      url: 'http://localhost:8080/search?q={query}&format=json',
+      resultsPath: 'results',
+      titleField: 'title',
+      urlField: 'url',
+      snippetField: 'content',
+    ),
     'Brave Search': SearchApiConfig(
       id: '',
       name: 'Brave Search',
@@ -632,5 +648,58 @@ class SearchService {
     var u = url.toLowerCase();
     if (u.endsWith('/')) u = u.substring(0, u.length - 1);
     return u.replaceFirst(RegExp(r'^https?://(www\.)?'), '');
+  }
+}
+
+/// The order the search sources are tried in (a failure moves on to the next): the SearXNG address of the
+/// settings, each search API, and DuckDuckGo's summaries, by id. A source that is not in the saved order
+/// comes after the ones that are, in the default order (the SearXNG address, the APIs as listed, DuckDuckGo).
+abstract final class SearchOrder {
+  static const searxng = 'searxng';
+  static const duckDuckGo = 'duckduckgo';
+  static const apiPrefix = 'api:';
+
+  static String apiId(String id) => '$apiPrefix$id';
+
+  /// The ids in the order they are tried. [searxngSet] and [duckDuckGo] say whether those two are in use;
+  /// [apiIds] are the enabled APIs as listed.
+  static List<String> resolve(List<String> saved, {required bool searxngSet, required List<String> apiIds, required bool duckDuckGo}) {
+    final available = [
+      if (searxngSet) searxng,
+      for (final id in apiIds) apiId(id),
+      if (duckDuckGo) SearchOrder.duckDuckGo,
+    ];
+    final out = <String>[];
+    for (final id in [...saved, ...available]) {
+      if (available.contains(id) && !out.contains(id)) out.add(id);
+    }
+    return out;
+  }
+
+  /// [order] with [id] moved by [by] places (-1 up, 1 down); unchanged at the ends.
+  static List<String> move(List<String> order, String id, int by) {
+    final i = order.indexOf(id);
+    final j = i + by;
+    if (i < 0 || j < 0 || j >= order.length) return order;
+    final out = [...order];
+    out[i] = order[j];
+    out[j] = id;
+    return out;
+  }
+
+  /// Whether [url] points at this device or this network.
+  static bool isLocalAddress(String url) {
+    final host = (Uri.tryParse(url.trim())?.host ?? '').toLowerCase();
+    if (host.isEmpty) return false;
+    if (host == 'localhost' || host.endsWith('.localhost') || host == '::1' || host == '[::1]') return true;
+    if (host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa') || host.endsWith('.internal')) return true;
+    final parts = host.split('.');
+    if (parts.length == 4 && parts.every((p) => int.tryParse(p) != null)) {
+      final a = int.parse(parts[0]);
+      final b = int.parse(parts[1]);
+      return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127);
+    }
+    if (host.contains(':')) return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80');
+    return !host.contains('.');
   }
 }

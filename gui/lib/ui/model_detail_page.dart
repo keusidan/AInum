@@ -160,7 +160,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
       ),
       rows.toggle('modelListAutoFetch', '自動で取得する', s.modelListAutoFetch, (x, v) => x.copyWith(modelListAutoFetch: v),
           info: 'オフにすると、「更新」を押したときだけ読み込みます。既定：オン'),
-      rows.cycle<int>('modelListRefreshHours', '取り直す間隔', s.modelListRefreshHours, const [1, 6, 12, 24, 72, 168], (x, v) => x.copyWith(modelListRefreshHours: v),
+      rows.number('modelListRefreshHours', '取り直す間隔', s.modelListRefreshHours, const [1, 6, 12, 24, 72, 168], (x, v) => x.copyWith(modelListRefreshHours: v),
           unit: ' 時間', info: '一覧がこの時間より古いとき、起動したときに読み直します。', last: providers.isEmpty),
       for (var i = 0; i < providers.length; i++) _providerRow(context, c, providers[i], last: i == providers.length - 1),
     ];
@@ -202,7 +202,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
     final recent = app.providers.recentRefs;
     return [
       const SectionTitle('最近使った'),
-      rows.cycle<int>('recentModelCount', '覚える数', rows.s.recentModelCount, const [0, 4, 8, 12, 20, 30], (x, v) => x.copyWith(recentModelCount: v),
+      rows.number('recentModelCount', '覚える数', rows.s.recentModelCount, const [0, 4, 8, 12, 20, 30], (x, v) => x.copyWith(recentModelCount: v),
           info: 'モデルの一覧と、分担モードの選択画面の先頭に、最近使った順で出します。0 でなしです。', last: recent.isEmpty),
       if (recent.isNotEmpty) ...[
         for (final ref in recent)
@@ -242,11 +242,11 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
           info: 'オフ（既定）では、モデル一覧だけで判断します（回数を使いません）。オンにすると、無料枠で使えないモデルまで分かります（確かめるたびに、回数を 1 回ずつ使います）。'),
       rows.toggle('markBlockedModels', '送信で分かったら印', s.markBlockedModels, (x, v) => x.copyWith(markBlockedModels: v),
           info: '「このキー（プラン）では使えない」という答えが返ったモデルに、印を付けます。'),
-      rows.cycle<int>('modelAvailabilityTrustDays', '印を信じる日数', s.modelAvailabilityTrustDays, const [1, 3, 7, 14, 30, 90], (x, v) => x.copyWith(modelAvailabilityTrustDays: v),
+      rows.number('modelAvailabilityTrustDays', '印を信じる日数', s.modelAvailabilityTrustDays, const [1, 3, 7, 14, 30, 90], (x, v) => x.copyWith(modelAvailabilityTrustDays: v),
           unit: ' 日', info: 'この日数が過ぎた印は外します（プランは変わるため）。'),
-      rows.cycle<int>('modelProbeConcurrency', '確かめる同時数', s.modelProbeConcurrency, const [1, 2, 3, 5, 8], (x, v) => x.copyWith(modelProbeConcurrency: v),
+      rows.number('modelProbeConcurrency', '確かめる同時数', s.modelProbeConcurrency, const [1, 2, 3, 5, 8], (x, v) => x.copyWith(modelProbeConcurrency: v),
           info: '「設定中のモデルを確かめる」が、同時に問い合わせるモデルの数です。'),
-      rows.cycle<int>('modelProbeTimeoutSeconds', '確かめる待ち時間', s.modelProbeTimeoutSeconds, const [10, 20, 30, 60, 120], (x, v) => x.copyWith(modelProbeTimeoutSeconds: v),
+      rows.number('modelProbeTimeoutSeconds', '確かめる待ち時間', s.modelProbeTimeoutSeconds, const [10, 20, 30, 60, 120], (x, v) => x.copyWith(modelProbeTimeoutSeconds: v),
           unit: ' 秒', info: '1 つのモデルの返事を待つ時間です。過ぎたら一時的な失敗として扱い、印は付けません。'),
       SettingRow(
         title: '印をすべて消す',
@@ -317,8 +317,8 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
       rows.toggle('tokenPrecheck', '送る前に確かめる', s.tokenPrecheck, (x, v) => x.copyWith(tokenPrecheck: v),
           subtitle: active?.contextTokens == null ? '文脈の長さが未設定です' : '文脈: ${active!.contextTokens} トークン',
           info: '使用中のモデルの文脈の長さは、モデルの編集の「上限を取得」で調べられます。'),
-      rows.cycle<int>('tokenOverheadPercent', '指示の割合の上限', s.tokenOverheadPercent, const [40, 50, 60, 70, 80, 90, 100], (x, v) => x.copyWith(tokenOverheadPercent: v),
-          unit: '%', info: '指示とツール定義に使ってよい割合です。これを超えると、送らずにエラーにします。'),
+      rows.number('tokenOverheadPercent', '指示の割合の上限', s.tokenOverheadPercent, const [40, 50, 60, 70, 80, 90, 100], (x, v) => x.copyWith(tokenOverheadPercent: v),
+          unit: '%', max: 100, info: '指示とツール定義に使ってよい割合です。これを超えると、送らずにエラーにします。'),
       SettingRow(
         title: 'ツール定義の大きさ',
         subtitle: _mcpNote == null ? '' : '',

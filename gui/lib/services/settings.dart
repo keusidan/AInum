@@ -52,6 +52,8 @@ class AppSettings {
     this.autoInstallUpdate = true,
     this.mcpServers = const [],
     this.searchApis = const [],
+    this.searchOrder = const [],
+    this.searchDuckDuckGo = true,
     this.updateIntervalHours = 12,
     this.localTemperature = -1,
     this.localTopP = -1,
@@ -139,6 +141,7 @@ class AppSettings {
     this.sharingRelayUrl = '',
     this.autoFetchModelInfo = true,
     this.fetchModelInfoFromHub = true,
+    this.thinkingCatalogOnline = true,
     this.shellEnabled = true,
     this.shellConfirm = false,
     this.shellConfirmAfterExternal = true,
@@ -479,6 +482,10 @@ class AppSettings {
   /// (only the model's name is sent).
   final bool fetchModelInfoFromHub;
 
+  /// Read the public catalog models.dev when the app starts (at most once a day), to tell how a model
+  /// whose way of sending thinking is not chosen takes it. Only a GET of the catalog; nothing is sent.
+  final bool thinkingCatalogOnline;
+
   // ---- the Linux environment (Android only) ----
 
   /// Offer `run_command` to the model at all. Off hides the tool and refuses to run one.
@@ -630,6 +637,12 @@ class AppSettings {
   /// Search services the user set up (their keys are in the secure storage, not here).
   final List<SearchApiConfig> searchApis;
 
+  /// The order the search sources are tried in, by id (see [SearchOrder]); a source left out comes after.
+  final List<String> searchOrder;
+
+  /// Use DuckDuckGo's Instant Answer summaries (no key) when the other sources fail or there are none.
+  final bool searchDuckDuckGo;
+
   AppSettings copyWith({
     bool? thinking,
     bool? searchEnabled,
@@ -658,6 +671,8 @@ class AppSettings {
     int? updateIntervalHours,
     List<McpServerConfig>? mcpServers,
     List<SearchApiConfig>? searchApis,
+    List<String>? searchOrder,
+    bool? searchDuckDuckGo,
     double? localTemperature,
     double? localTopP,
     int? localTopK,
@@ -744,6 +759,7 @@ class AppSettings {
     String? sharingRelayUrl,
     bool? autoFetchModelInfo,
     bool? fetchModelInfoFromHub,
+    bool? thinkingCatalogOnline,
     bool? shellEnabled,
     bool? shellConfirm,
     bool? shellConfirmAfterExternal,
@@ -814,6 +830,8 @@ class AppSettings {
     updateIntervalHours: updateIntervalHours ?? this.updateIntervalHours,
     mcpServers: mcpServers ?? this.mcpServers,
     searchApis: searchApis ?? this.searchApis,
+    searchOrder: searchOrder ?? this.searchOrder,
+    searchDuckDuckGo: searchDuckDuckGo ?? this.searchDuckDuckGo,
     localTemperature: localTemperature ?? this.localTemperature,
     localTopP: localTopP ?? this.localTopP,
     localTopK: localTopK ?? this.localTopK,
@@ -900,6 +918,7 @@ class AppSettings {
     sharingRelayUrl: sharingRelayUrl ?? this.sharingRelayUrl,
     autoFetchModelInfo: autoFetchModelInfo ?? this.autoFetchModelInfo,
     fetchModelInfoFromHub: fetchModelInfoFromHub ?? this.fetchModelInfoFromHub,
+    thinkingCatalogOnline: thinkingCatalogOnline ?? this.thinkingCatalogOnline,
     shellEnabled: shellEnabled ?? this.shellEnabled,
     shellConfirm: shellConfirm ?? this.shellConfirm,
     shellConfirmAfterExternal: shellConfirmAfterExternal ?? this.shellConfirmAfterExternal,
@@ -972,6 +991,8 @@ class AppSettings {
     'updateIntervalHours': updateIntervalHours,
     'mcpServers': [for (final server in mcpServers) server.toJson()],
     'searchApis': [for (final api in searchApis) api.toJson()],
+    'searchOrder': searchOrder,
+    'searchDuckDuckGo': searchDuckDuckGo,
     'localTemperature': localTemperature,
     'localTopP': localTopP,
     'localTopK': localTopK,
@@ -1058,6 +1079,7 @@ class AppSettings {
     'sharingRelayUrl': sharingRelayUrl,
     'autoFetchModelInfo': autoFetchModelInfo,
     'fetchModelInfoFromHub': fetchModelInfoFromHub,
+    'thinkingCatalogOnline': thinkingCatalogOnline,
     'shellEnabled': shellEnabled,
     'shellConfirm': shellConfirm,
     'shellConfirmAlways': shellConfirm,
@@ -1250,6 +1272,7 @@ class AppSettings {
       sharingRelayUrl: text('sharingRelayUrl', d.sharingRelayUrl).trim(),
       autoFetchModelInfo: flag('autoFetchModelInfo', d.autoFetchModelInfo),
       fetchModelInfoFromHub: flag('fetchModelInfoFromHub', d.fetchModelInfoFromHub),
+      thinkingCatalogOnline: flag('thinkingCatalogOnline', d.thinkingCatalogOnline),
       shellEnabled: flag('shellEnabled', d.shellEnabled),
       // 0.12.1 saved its own default (true) with every settings write; that was never a choice, and the
       // user asked for commands inside the environment to run without asking
@@ -1315,6 +1338,12 @@ class AppSettings {
       mcpOnDemand: flag('mcpOnDemand', d.mcpOnDemand),
       mcpOnDemandTokens: whole('mcpOnDemandTokens', d.mcpOnDemandTokens),
       searchApis: SearchApis.decode(json['searchApis']),
+      searchOrder: [
+        if (json['searchOrder'] is List)
+          for (final t in json['searchOrder'] as List)
+            if (t is String && t.isNotEmpty) t,
+      ],
+      searchDuckDuckGo: flag('searchDuckDuckGo', d.searchDuckDuckGo),
       // a save from before multiple servers keeps its one endpoint
       mcpServers: (() {
         final parsed = McpServers.decode(json['mcpServers']);

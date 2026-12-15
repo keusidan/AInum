@@ -5,7 +5,7 @@ import 'package:arce_ai/app.dart';
 import 'package:arce_ai/services/app_controller.dart';
 import 'package:arce_ai/ui/app_scope.dart';
 import 'package:arce_ai/ui/arce_text_field.dart';
-import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure, NumberGuide;
 import 'package:arce_ai/ui/settings_pages.dart';
 import 'package:arce_ai/ui/sharing_state.dart';
 import 'package:arce_ai/ui/theme.dart';
@@ -93,6 +93,7 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
+  _numberGuide();
   setUp(ArceDisclosure.memory.clear);
 
   group('Models page', () {
@@ -281,7 +282,20 @@ void main() {
     });
   });
 
-  test('the six pages are the six the settings are sorted into', () {
-    expect([for (final p in settingsPages) p.id], ['models', 'chat', 'look', 'data', 'share', 'adv']);
+  test('the seven pages are the seven the settings are sorted into', () {
+    expect([for (final p in settingsPages) p.id], ['models', 'chat', 'search', 'look', 'data', 'share', 'adv']);
+  });
+}
+
+void _numberGuide() {
+  test('number guide: the range of the guide values, what 0 means, and whether a value is outside', () {
+    String limit(int v) => v == 0 ? '制限なし' : '$v';
+    expect(NumberGuide.line(const [0, 300, 800, 1500, 3000], limit, ' 文字'), '目安 300〜3000 文字・0 は制限なし');
+    expect(NumberGuide.line(const [1, 3, 5, 10, 20], (v) => '$v', ''), '目安 1〜20');
+    expect(NumberGuide.line(const [0, 1, 2, 3], (v) => '$v', ''), '目安 0〜3', reason: '0 without a meaning of its own is one of the numbers');
+    expect(NumberGuide.outside(0, const [0, 300, 3000]), isFalse);
+    expect(NumberGuide.outside(500, const [0, 300, 3000]), isFalse, reason: 'between two guide values is inside');
+    expect(NumberGuide.outside(5000, const [0, 300, 3000]), isTrue);
+    expect(NumberGuide.outside(100, const [0, 300, 3000]), isTrue);
   });
 }

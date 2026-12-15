@@ -353,6 +353,7 @@ class CliSettings {
         effort: effort is String ? effort.trim() : '',
         clearThinking: clear is bool ? clear : null,
         replay: base?.thinking.replay ?? ReasoningReplay.auto,
+        manual: t['manual'] == true,
       ),
       toolStyle: keepToolStyle && base != null ? base.toolStyle : toolStyle,
       serviceTier: base?.serviceTier ?? '',
@@ -428,7 +429,8 @@ class CliSettings {
         t.mode == ThinkingMode.auto &&
         t.format == ThinkingFormat.none &&
         t.effort.isEmpty &&
-        t.clearThinking == null;
+        t.clearThinking == null &&
+        !t.manual;
     if (plain && out['thinking'] is! Map) {
       out.remove('thinking');
     } else {
@@ -442,6 +444,12 @@ class CliSettings {
         thinking.remove('clear_thinking');
       } else {
         thinking['clear_thinking'] = t.clearThinking;
+      }
+      // the user chose the way by hand (even "none"): the app does not guess it again
+      if (t.manual) {
+        thinking['manual'] = true;
+      } else {
+        thinking.remove('manual');
       }
       out['thinking'] = thinking;
     }

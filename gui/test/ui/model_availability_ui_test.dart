@@ -339,15 +339,15 @@ void main() {
       expect(find.text('使えるか'), findsOneWidget);
       expect(find.text('使えないものを隠す'), findsOneWidget);
       expect(find.text('送信で分かったら印'), findsOneWidget);
-      expect(find.text('7 日'), findsOneWidget);
-      expect(find.text('30 秒'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('guide-modelAvailabilityTrustDays')), matching: find.text('7 日')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('guide-modelProbeTimeoutSeconds')), matching: find.text('30 秒')), findsOneWidget);
       expect(app.settings.value.hideUnusableModels, isFalse);
-      await tester.tap(find.text('7 日'));
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('guide-modelAvailabilityTrustDays')), matching: find.text('14 日')));
       await tester.pump();
       expect(app.settings.value.modelAvailabilityTrustDays, 14);
-      await tester.tap(find.text('30 秒'));
+      await tester.enterText(find.byKey(const ValueKey('field-modelProbeTimeoutSeconds')), '45');
       await tester.pump();
-      expect(app.settings.value.modelProbeTimeoutSeconds, 60);
+      expect(app.settings.value.modelProbeTimeoutSeconds, 45, reason: 'any number can be typed, not only the guide values');
 
       expect(find.text('1 件'), findsOneWidget);
       await tester.tap(find.text('消す'));

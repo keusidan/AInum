@@ -12,7 +12,7 @@ import '../services/settings.dart';
 import 'app_scope.dart';
 import 'mcp_widgets.dart';
 import 'proot_check_card.dart';
-import 'search_widgets.dart';
+import 'search_settings_page.dart';
 import 'secrets_widgets.dart';
 import 'settings_kit.dart';
 import 'sharing_page.dart';
@@ -28,7 +28,7 @@ export 'sharing_page.dart' show SharingSettings;
 class SettingsPageDef {
   const SettingsPageDef(this.id, this.section, this.icon, this.title, this.hint);
 
-  /// `models`, `chat`, `look`, `data`, `share`, `adv`: the first part of the anchors of its groups.
+  /// `models`, `chat`, `search`, `look`, `data`, `share`, `adv`: the first part of the anchors of its groups.
   final String id;
 
   /// The link that opens the page at its top (the desktop sidebar, `AppController.openSettings`).
@@ -40,10 +40,11 @@ class SettingsPageDef {
   final String hint;
 }
 
-/// The six pages of the settings, in the order the settings screen and the desktop sidebar show them.
+/// The seven pages of the settings, in the order the settings screen and the desktop sidebar show them.
 const settingsPages = [
   SettingsPageDef('models', SettingsSection.providers, ArceSvg.cube, 'モデル設定', 'プロバイダ・使うモデル・サンプリング'),
-  SettingsPageDef('chat', SettingsSection.basic, ArceSvg.chat, 'チャットと作業', '回答・分担モード・コマンド・MCP・検索'),
+  SettingsPageDef('chat', SettingsSection.basic, ArceSvg.chat, 'チャットと作業', '回答・分担モード・コマンド・MCP'),
+  SettingsPageDef('search', SettingsSection.search, ArceSvg.search, '検索', 'ローカル・オンライン・キー不要・使う順番'),
   SettingsPageDef('look', SettingsSection.display, ArceSvg.moon, '表示と通知', 'テーマ・文字・思考・通知'),
   SettingsPageDef('data', SettingsSection.data, ArceSvg.shieldMinus, 'データと秘密', '保存・秘密・API 呼び出し・エラー報告'),
   SettingsPageDef('share', SettingsSection.sharing, ArceSvg.send, '共有', 'プロバイダを人と分け合う'),
@@ -65,7 +66,7 @@ String settingsAnchorOf(SettingsSection section) => switch (section) {
       SettingsSection.limits => 'adv.limits',
       SettingsSection.mcp => 'chat.mcp',
       SettingsSection.basic => 'chat.answer',
-      SettingsSection.search => 'chat.search',
+      SettingsSection.search => 'search.common',
       SettingsSection.display => 'look.theme',
       SettingsSection.update => 'adv.update',
       SettingsSection.reports => 'data.reports',
@@ -89,6 +90,7 @@ class SettingsPageBody extends StatelessWidget {
         final rows = SettingsRows(app.settings.value, (f) => unawaited(app.settings.update(f)));
         return switch (page) {
           'chat' => ChatSettings(app: app, rows: rows),
+          'search' => SearchSettings(app: app, rows: rows),
           'look' => LookSettings(app: app, rows: rows),
           'data' => DataSettings(app: app, rows: rows),
           'share' => const SharingSettings(),
@@ -144,10 +146,10 @@ class _ChatSettingsState extends State<ChatSettings> {
                   (x, v) => x.copyWith(agentOverride: v), info: '用途に合わせた役割です。自動のときは、内容から選びます。'),
               rows.toggle('aiAgentSelection', 'AI が役割を選ぶ', s.aiAgentSelection, (x, v) => x.copyWith(aiAgentSelection: v),
                   info: '判断に迷うときだけ、読み込み済みのモデルに役割を選ばせます。'),
-              rows.cycle<int>('maxChars', '返信の最大文字数', s.maxChars, const [0, 300, 800, 1500, 3000], (x, v) => x.copyWith(maxChars: v),
+              rows.number('maxChars', '返信の最大文字数', s.maxChars, const [0, 300, 800, 1500, 3000], (x, v) => x.copyWith(maxChars: v),
                   label: (v) => v == 0 ? '制限なし' : '$v', info: '0 は制限なしです。', last: false),
               ArceDisclosure(id: 'chat.answer', hint: 'ツール呼び出しの上限', children: [
-                rows.cycle<int>('maxToolRounds', 'ツールの回数上限', s.maxToolRounds, const [2, 6, 10, 20, 30, 100, 0], (x, v) => x.copyWith(maxToolRounds: v),
+                rows.number('maxToolRounds', 'ツールの回数上限', s.maxToolRounds, const [2, 6, 10, 20, 30, 100, 0], (x, v) => x.copyWith(maxToolRounds: v),
                     label: (v) => v == 0 ? 'なし' : '$v', info: '1回の返信の中で使えるツールの回数の上限です。引数が違う呼び出し（別の言葉での検索など）は、繰り返しとはみなしません。'),
                 rows.whole('toolRepeatLimit', '繰り返しで止める', s.toolRepeatLimit, '2〜10', 10, (x, v) => x.copyWith(toolRepeatLimit: v.clamp(2, 10)),
                     min: 0,
@@ -167,7 +169,7 @@ class _ChatSettingsState extends State<ChatSettings> {
             ),
             SettingsCard(children: [
               rows.toggle('autoTitle', 'タイトルを考える', s.autoTitle, (x, v) => x.copyWith(autoTitle: v), info: 'オフにすると、最初の質問がそのままタイトルになります。'),
-              rows.cycle<int>('titleMaxChars', 'タイトルの長さ', s.titleMaxChars, const [15, 20, 30, 40, 60], (x, v) => x.copyWith(titleMaxChars: v),
+              rows.number('titleMaxChars', 'タイトルの長さ', s.titleMaxChars, const [15, 20, 30, 40, 60], (x, v) => x.copyWith(titleMaxChars: v),
                   unit: ' 文字', info: '長いタイトルは、この長さで切ります。', last: true),
             ]),
           ]),
@@ -198,18 +200,18 @@ class _ChatSettingsState extends State<ChatSettings> {
               ),
               rows.toggle('codingInvestigateFirst', '先に調べる', coding.investigateFirst, (x, v) => x.copyWith(codingInvestigateFirst: v),
                   info: 'オンのとき、coding が担当を調べてレポートを返し、全部そろったら plan がまとめてあなたに見せます。OK が出るまで実装しません。オフのときは、すぐに実装します。'),
-              rows.cycle<int>('codingReviewRounds', 'レビューの回数', coding.reviewRounds, const [0, 1, 2, 3], (x, v) => x.copyWith(codingReviewRounds: v),
+              rows.number('codingReviewRounds', 'レビューの回数', coding.reviewRounds, const [0, 1, 2, 3], (x, v) => x.copyWith(codingReviewRounds: v),
                   info: 'plan が直しを指示してよい回数です（plan への指示に書きます）。0 なら直させません。'),
               ArceDisclosure(id: 'chat.split', hint: '数と長さの上限', children: [
-                rows.cycle<int>('codingMaxTasks', 'タスクの最大数', coding.maxTasks, const [1, 2, 3, 4, 6, 8, 12, 16], (x, v) => x.copyWith(codingMaxTasks: v),
+                rows.number('codingMaxTasks', 'タスクの最大数', coding.maxTasks, const [1, 2, 3, 4, 6, 8, 12, 16], (x, v) => x.copyWith(codingMaxTasks: v),
                     info: 'plan が 1 回の依頼に入れてよい仕事の数です（超えた分は断ります）。'),
-                rows.cycle<int>('codingParallel', '同時に走らせる数', coding.parallel, const [1, 2, 3, 4, 6, 8], (x, v) => x.copyWith(codingParallel: v),
+                rows.number('codingParallel', '同時に走らせる数', coding.parallel, const [1, 2, 3, 4, 6, 8], (x, v) => x.copyWith(codingParallel: v),
                     info: '1 つの coding が、何個の仕事を同時に受けるかです（ローカルモデルは常に1）。coding が複数あれば、その合計だけ同時に走ります。'),
-                rows.cycle<int>('codingMaxWorkers', '分担数の上限', coding.maxWorkers, const [1, 2, 3, 4, 6, 8, 12, 16], (x, v) => x.copyWith(codingMaxWorkers: v),
+                rows.number('codingMaxWorkers', '分担数の上限', coding.maxWorkers, const [1, 2, 3, 4, 6, 8, 12, 16], (x, v) => x.copyWith(codingMaxWorkers: v),
                     info: '同時に動く担当の数の上限です。plan はこの中で分担数を決め、足りなければ増やす提案をします。'),
-                rows.cycle<int>('codingResultChars', 'plan が読む長さ', coding.resultChars, const [3000, 6000, 12000, 24000, 50000], (x, v) => x.copyWith(codingResultChars: v),
+                rows.number('codingResultChars', 'plan が読む長さ', coding.resultChars, const [3000, 6000, 12000, 24000, 50000], (x, v) => x.copyWith(codingResultChars: v),
                     info: 'coding の結果を、plan に渡す文字数です（1 件ごと。あなたには全部見せます）。'),
-                rows.cycle<int>('codingDeveloperMaxTokens', 'coding の長さ', coding.developerMaxTokens, const [0, 8192, 16384, 32768, 65536, 131072, 262144],
+                rows.number('codingDeveloperMaxTokens', 'coding の長さ', coding.developerMaxTokens, const [0, 8192, 16384, 32768, 65536, 131072, 262144],
                     (x, v) => x.copyWith(codingDeveloperMaxTokens: v),
                     label: (v) => v == 0 ? '自動' : '$v',
                     info: '1つのタスクのコードの最大トークンです（思考の分も含みます）。自動は、モデルの推奨と上限に合わせます。', last: true),
@@ -237,19 +239,6 @@ class _ChatSettingsState extends State<ChatSettings> {
               info: '外部の道具（GitHub など）をつなぎます。Streamable HTTP の入口を登録します（例：https://api.githubcopilot.com/mcp/）。トークンは端末の安全な領域に保存します。',
             ),
             const McpSection(),
-          ]),
-        ),
-        SettingsAnchor(
-          section: 'chat.search',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SectionTitle('検索', info: '自分の検索サーバー（SearXNG）を先に使い、なければ下の検索 API を、この順で試します。'),
-            SettingsCard(children: [
-              rows.text('searxngUrl', 'SearXNG アドレス', s.searxngUrl, 'http://192.168.0.10:8080', (x, v) => x.copyWith(searxngUrl: v), info: '自分の検索サーバーのアドレスです。先に使います。'),
-              rows.cycle<int>('searchResultCount', '検索結果の件数', s.searchResultCount, const [3, 5, 8, 10, 15], (x, v) => x.copyWith(searchResultCount: v),
-                  info: 'Web検索で使う結果の数です。', last: true),
-            ]),
-            const SizedBox(height: 10),
-            const SearchApiSection(),
           ]),
         ),
         SettingsAnchor(
@@ -330,11 +319,11 @@ class _ChatSettingsState extends State<ChatSettings> {
           rows.toggle('shellConfirm', '毎回確認する', s.shellConfirm, (x, v) => x.copyWith(shellConfirm: v),
               info: 'すべてのコマンドを、実行前に確認します。オフ（既定）では、サンドボックス（/workspace と Ubuntu 内）に収まるコマンドを自動実行し、端末の外に触れるコマンドだけ確認します。'),
           _afterExternal(),
-          rows.cycle<int>('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
+          rows.number('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
               unit: ' 秒', info: 'モデルが時間を指定しなかったときに使う秒数です。'),
           ArceDisclosure(id: 'chat.commands', hint: '上限・セッション・互換', children: [
             ..._limits(),
-            rows.cycle<int>('workspaceLimitMb', 'ワークスペース上限', s.workspaceLimitMb, const [512, 1024, 2048, 4096, 8192], (x, v) => x.copyWith(workspaceLimitMb: v),
+            rows.number('workspaceLimitMb', 'ワークスペース上限', s.workspaceLimitMb, const [512, 1024, 2048, 4096, 8192], (x, v) => x.copyWith(workspaceLimitMb: v),
                 unit: ' MB', info: '全チャット共通の /workspace が、この大きさを超えて増えたらコマンドを止めます（rm で減らすコマンドは通ります）。'),
             rows.toggle('shellCompatMode', '互換モード', s.shellCompatMode, (x, v) => x.copyWith(shellCompatMode: v),
                 info: 'seccomp を切ります（PROOT_NO_SECCOMP=1）。この端末で proot が起動できないときだけ使います。'),
@@ -353,11 +342,11 @@ class _ChatSettingsState extends State<ChatSettings> {
   List<Widget> _limits() {
     final s = rows.s;
     Widget session(String key, String title, int value, List<int> values, AppSettings Function(AppSettings, int) apply, {String unit = '', String? info}) =>
-        rows.cycle<int>(key, title, value, values, apply, unit: unit, info: info);
+        rows.number(key, title, value, values, apply, unit: unit, info: info);
     return [
-      rows.cycle<int>('shellMaxTimeoutSeconds', '待ち時間の上限', s.shellMaxTimeoutSeconds, const [120, 300, 600, 1200, 3600], (x, v) => x.copyWith(shellMaxTimeoutSeconds: v),
+      rows.number('shellMaxTimeoutSeconds', '待ち時間の上限', s.shellMaxTimeoutSeconds, const [120, 300, 600, 1200, 3600], (x, v) => x.copyWith(shellMaxTimeoutSeconds: v),
           unit: ' 秒', info: 'モデルが timeout_seconds で伸ばせる最大の秒数です。'),
-      rows.cycle<int>('shellMaxOutputChars', '出力の上限', s.shellMaxOutputChars, const [5000, 10000, 20000, 50000, 100000], (x, v) => x.copyWith(shellMaxOutputChars: v),
+      rows.number('shellMaxOutputChars', '出力の上限', s.shellMaxOutputChars, const [5000, 10000, 20000, 50000, 100000], (x, v) => x.copyWith(shellMaxOutputChars: v),
           unit: ' 文字', info: 'コマンドの出力を、モデルに渡す文字数です（超えた分は初めと終わりを残します）。'),
       session('shellSessionMax', 'セッション数', s.shellSessionMax, const [1, 2, 3, 5, 8], (x, v) => x.copyWith(shellSessionMax: v),
           info: '対話セッション（opencode などの、入力を待つプログラム。モデルは `shell_session` で、画面を見ながら入力します）を、同時に動かせる数です。'),
@@ -419,12 +408,12 @@ class _ChatSettingsState extends State<ChatSettings> {
           ),
         ),
       _afterExternal(),
-      rows.cycle<int>('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
+      rows.number('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
           unit: ' 秒', info: 'モデルが時間を指定しなかったときに使う秒数です。'),
       ArceDisclosure(id: 'chat.commands', hint: '上限・コンテナ・危険な操作', children: [
-        rows.cycle<int>('shellMaxTimeoutSeconds', '待ち時間の上限', s.shellMaxTimeoutSeconds, const [120, 300, 600, 1200, 3600], (x, v) => x.copyWith(shellMaxTimeoutSeconds: v),
+        rows.number('shellMaxTimeoutSeconds', '待ち時間の上限', s.shellMaxTimeoutSeconds, const [120, 300, 600, 1200, 3600], (x, v) => x.copyWith(shellMaxTimeoutSeconds: v),
             unit: ' 秒', info: 'モデルが timeout_seconds で伸ばせる最大の秒数です。'),
-        rows.cycle<int>('shellMaxOutputChars', '出力の上限', s.shellMaxOutputChars, const [5000, 10000, 20000, 50000, 100000], (x, v) => x.copyWith(shellMaxOutputChars: v),
+        rows.number('shellMaxOutputChars', '出力の上限', s.shellMaxOutputChars, const [5000, 10000, 20000, 50000, 100000], (x, v) => x.copyWith(shellMaxOutputChars: v),
             unit: ' 文字', info: 'コマンドの出力を、モデルに渡す文字数です（超えた分は初めと終わりを残します）。'),
         if (sandbox) ...[
           rows.choice<String>('desktopContainerEngine', 'コンテナのソフト', s.desktopContainerEngine, const {'auto': '自動', 'docker': 'Docker', 'podman': 'Podman'},
@@ -648,10 +637,10 @@ class LookSettings extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('チャットの表示'),
             SettingsCard(children: [
-              rows.cycle<int>('codeFoldLines', 'コードを折りたたむ', s.codeFoldLines, const [0, 20, 40, 80, 150], (x, v) => x.copyWith(codeFoldLines: v),
+              rows.number('codeFoldLines', 'コードを折りたたむ', s.codeFoldLines, const [0, 20, 40, 80, 150], (x, v) => x.copyWith(codeFoldLines: v),
                   label: (v) => v == 0 ? 'なし' : '$v 行',
                   info: 'この行数より長いコードは、最初は折りたたみます（見出しをタップで開け閉めできます）。0 なら折りたたみません。'),
-              rows.cycle<int>('inlinePreviewHeight', 'HTML・SVG の高さ', s.inlinePreviewHeight, const [0, 240, 360, 480, 640], (x, v) => x.copyWith(inlinePreviewHeight: v),
+              rows.number('inlinePreviewHeight', 'HTML・SVG の高さ', s.inlinePreviewHeight, const [0, 240, 360, 480, 640], (x, v) => x.copyWith(inlinePreviewHeight: v),
                   label: (v) => v == 0 ? 'なし' : '$v px',
                   info: 'HTML と SVG のコードブロックに「表示」のボタンを出し、押すと、この高さでチャットの中に表示します。0 ならボタンを出しません。', last: true),
             ]),
@@ -854,9 +843,9 @@ class _DataSettingsState extends State<DataSettings> {
                     trailing: SoftButton(label: _testing ? '送っています…' : '送る', svg: ArceSvg.send, height: 32, onTap: _testing || config.problem != null ? null : _test),
                   ),
                   ArceDisclosure(id: 'data.reports', hint: '間隔・件数・最近の報告', children: [
-                    rows.cycle<int>('errorReportMinHours', 'コメントの間隔', s.errorReportMinHours, const [1, 3, 6, 12, 24, 72], (x, v) => x.copyWith(errorReportMinHours: v),
+                    rows.number('errorReportMinHours', 'コメントの間隔', s.errorReportMinHours, const [1, 3, 6, 12, 24, 72], (x, v) => x.copyWith(errorReportMinHours: v),
                         unit: ' 時間', info: 'この間は、同じ問題は数えるだけで送りません。'),
-                    rows.cycle<int>('errorReportMaxPerHour', '1 時間の件数上限', s.errorReportMaxPerHour, const [1, 3, 5, 10, 20], (x, v) => x.copyWith(errorReportMaxPerHour: v),
+                    rows.number('errorReportMaxPerHour', '1 時間の件数上限', s.errorReportMaxPerHour, const [1, 3, 5, 10, 20], (x, v) => x.copyWith(errorReportMaxPerHour: v),
                         unit: ' 件', info: 'すべての報告の合計です。多すぎるときは送りません。', last: recent.isEmpty),
                     if (recent.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -911,7 +900,7 @@ class AdvancedSettings extends StatelessWidget {
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: UpdateCard()),
               rows.toggle('autoUpdateCheck', '自動で確認する', s.autoUpdateCheck, (x, v) => x.copyWith(autoUpdateCheck: v), info: '起動時と、起動中は一定時間ごとに確認します。'),
               rows.toggle('autoInstallUpdate', '自動で更新する', s.autoInstallUpdate, (x, v) => x.copyWith(autoInstallUpdate: v), info: '見つけたら、ダウンロードとインストールまで自動で進めます。'),
-              rows.cycle<int>('updateIntervalHours', '確認の間隔', s.updateIntervalHours, const [1, 6, 12, 24, 72], (x, v) => x.copyWith(updateIntervalHours: v),
+              rows.number('updateIntervalHours', '確認の間隔', s.updateIntervalHours, const [1, 6, 12, 24, 72], (x, v) => x.copyWith(updateIntervalHours: v),
                   unit: ' 時間', info: '自動で確認する間隔です。'),
               ArceDisclosure(id: 'adv.update', hint: '差分・リポジトリ・トークン', children: [
                 rows.toggle('updateUseDelta', '差分だけ取る', s.updateUseDelta, (x, v) => x.copyWith(updateUseDelta: v),
@@ -941,50 +930,48 @@ class AdvancedSettings extends StatelessWidget {
             ),
             SettingsCard(children: [
               ArceDisclosure(id: 'adv.limits.attach', label: '添付', hint: '数・文字数・画像', children: [
-                rows.cycle<int>('attachMaxFiles', '添付の数', s.attachMaxFiles, const [1, 3, 5, 10, 20], (x, v) => x.copyWith(attachMaxFiles: v), info: '1回のメッセージに付けられるファイルの数です。'),
-                rows.cycle<int>('attachCharsPerFile', '1 ファイルの文字数', s.attachCharsPerFile, const [2000, 4000, 8000, 16000, 32000], (x, v) => x.copyWith(attachCharsPerFile: v),
+                rows.number('attachMaxFiles', '添付の数', s.attachMaxFiles, const [1, 3, 5, 10, 20], (x, v) => x.copyWith(attachMaxFiles: v), info: '1回のメッセージに付けられるファイルの数です。'),
+                rows.number('attachCharsPerFile', '1 ファイルの文字数', s.attachCharsPerFile, const [2000, 4000, 8000, 16000, 32000], (x, v) => x.copyWith(attachCharsPerFile: v),
                     info: '添付 1 ファイルから読む文字数です。これを超えた分は省略されます。'),
-                rows.cycle<int>('attachTotalChars', '全体の文字数', s.attachTotalChars, const [8000, 16000, 32000, 64000, 128000], (x, v) => x.copyWith(attachTotalChars: v),
+                rows.number('attachTotalChars', '全体の文字数', s.attachTotalChars, const [8000, 16000, 32000, 64000, 128000], (x, v) => x.copyWith(attachTotalChars: v),
                     info: '添付全体で読む文字数です。コンテキストを使い切らないための上限です。'),
-                rows.cycle<int>('attachImageMb', '画像の大きさ', s.attachImageMb, const [1, 2, 4, 8, 16], (x, v) => x.copyWith(attachImageMb: v),
+                rows.number('attachImageMb', '画像の大きさ', s.attachImageMb, const [1, 2, 4, 8, 16], (x, v) => x.copyWith(attachImageMb: v),
                     unit: ' MB', info: '画像に対応するモデルへ送る 1 枚の上限です。', last: true),
               ]),
               ArceDisclosure(id: 'adv.limits.show', label: 'ページ', hint: '試作ページ・show', children: [
-                rows.cycle<int>('previewMaxPages', '試作ページの保存数', s.previewMaxPages, const [10, 25, 50, 100, 200], (x, v) => x.copyWith(previewMaxPages: v),
+                rows.number('previewMaxPages', '試作ページの保存数', s.previewMaxPages, const [10, 25, 50, 100, 200], (x, v) => x.copyWith(previewMaxPages: v),
                     info: '生成した HTML をブラウザで開く入口（アドレスは推測できない）を残す数です。これを超えると、古いものから消えます。'),
-                rows.cycle<int>('showMaxChars', 'show の文字数', s.showMaxChars, const [50000, 100000, 200000, 500000, 1000000], (x, v) => x.copyWith(showMaxChars: v),
+                rows.number('showMaxChars', 'show の文字数', s.showMaxChars, const [50000, 100000, 200000, 500000, 1000000], (x, v) => x.copyWith(showMaxChars: v),
                     info: 'モデルが道具 show に HTML・SVG を直接渡すときの最大の長さです。これより長いページは、ファイルに書いて、パスで見せます。'),
-                rows.cycle<int>('showMaxFileMb', 'show の配布サイズ', s.showMaxFileMb, const [5, 20, 50, 100, 200], (x, v) => x.copyWith(showMaxFileMb: v),
+                rows.number('showMaxFileMb', 'show の配布サイズ', s.showMaxFileMb, const [5, 20, 50, 100, 200], (x, v) => x.copyWith(showMaxFileMb: v),
                     unit: ' MB', info: 'show で表示するフォルダから配る、1 ファイルの上限です（/workspace のページの画像やスクリプトなど）。これを超えるファイルは配りません。', last: true),
               ]),
-              ArceDisclosure(id: 'adv.limits.net', label: '通信', hint: '検索・MCP', children: [
-                rows.cycle<int>('httpTimeoutSeconds', '検索・天気の待ち', s.httpTimeoutSeconds, const [10, 20, 30, 60], (x, v) => x.copyWith(httpTimeoutSeconds: v),
-                    unit: ' 秒', info: 'この秒数で通信をあきらめます。'),
-                rows.cycle<int>('mcpTimeoutSeconds', 'MCP の待ち時間', s.mcpTimeoutSeconds, const [20, 40, 60, 120], (x, v) => x.copyWith(mcpTimeoutSeconds: v),
+              ArceDisclosure(id: 'adv.limits.net', label: '通信', hint: 'MCP', children: [
+                rows.number('mcpTimeoutSeconds', 'MCP の待ち時間', s.mcpTimeoutSeconds, const [20, 40, 60, 120], (x, v) => x.copyWith(mcpTimeoutSeconds: v),
                     unit: ' 秒', info: '道具の呼び出しを待つ時間です。'),
-                rows.cycle<int>('mcpRetrySeconds', 'MCP の再接続', s.mcpRetrySeconds, const [0, 30, 60, 300], (x, v) => x.copyWith(mcpRetrySeconds: v),
+                rows.number('mcpRetrySeconds', 'MCP の再接続', s.mcpRetrySeconds, const [0, 30, 60, 300], (x, v) => x.copyWith(mcpRetrySeconds: v),
                     unit: ' 秒', info: 'つながらなかったサーバーを、この時間は試さずに進めます（0 秒は毎回試します）。'),
-                rows.cycle<int>('mcpResultMaxChars', 'MCP の結果上限', s.mcpResultMaxChars, const [5000, 15000, 30000, 100000], (x, v) => x.copyWith(mcpResultMaxChars: v),
+                rows.number('mcpResultMaxChars', 'MCP の結果上限', s.mcpResultMaxChars, const [5000, 15000, 30000, 100000], (x, v) => x.copyWith(mcpResultMaxChars: v),
                     unit: ' 文字', info: 'MCP の道具の結果を、モデルに渡す文字数です（超えた分は省きます。画像などのファイルは、中身ではなく説明を渡します）。', last: true),
               ]),
               ArceDisclosure(id: 'adv.limits.compact', label: '長い会話の要約', hint: '文脈に収める', children: [
                 rows.toggle('compactEnabled', '会話の要約', s.compactEnabled, (x, v) => x.copyWith(compactEnabled: v),
                     info: '文脈がいっぱいになる前に、古い道具の結果を切り詰め、それでも足りなければ、直近の発言より前をモデルに要約させます（新しい会話を始めなくて済みます）。'),
-                rows.cycle<int>('compactAtPercent', '要約を始める率', s.compactAtPercent, const [50, 65, 80, 90], (x, v) => x.copyWith(compactAtPercent: v),
+                rows.number('compactAtPercent', '要約を始める率', s.compactAtPercent, const [50, 65, 80, 90], (x, v) => x.copyWith(compactAtPercent: v),
                     unit: ' %', info: '文脈の使用率がこの割合を超えそうなときに、送る前に要約します（文脈の大きさが分かるモデルだけ）。'),
-                rows.cycle<int>('compactKeepTurns', '残す直近の発言', s.compactKeepTurns, const [2, 4, 6, 10], (x, v) => x.copyWith(compactKeepTurns: v),
+                rows.number('compactKeepTurns', '残す直近の発言', s.compactKeepTurns, const [2, 4, 6, 10], (x, v) => x.copyWith(compactKeepTurns: v),
                     info: 'あなたの直近の発言を、この数だけ（その後の返信も）そのまま残します。'),
-                rows.cycle<int>('compactSummaryChars', '要約の長さ', s.compactSummaryChars, const [1000, 2000, 3000, 6000], (x, v) => x.copyWith(compactSummaryChars: v),
+                rows.number('compactSummaryChars', '要約の長さ', s.compactSummaryChars, const [1000, 2000, 3000, 6000], (x, v) => x.copyWith(compactSummaryChars: v),
                     unit: ' 文字', info: '要約を、この文字数以内で書かせます。'),
-                rows.cycle<int>('compactToolResultChars', '古い結果の長さ', s.compactToolResultChars, const [500, 1500, 4000, 10000], (x, v) => x.copyWith(compactToolResultChars: v),
+                rows.number('compactToolResultChars', '古い結果の長さ', s.compactToolResultChars, const [500, 1500, 4000, 10000], (x, v) => x.copyWith(compactToolResultChars: v),
                     unit: ' 文字', info: '要約の前に、古い道具の結果をこの文字数まで切り詰めます。', last: true),
               ]),
               ArceDisclosure(id: 'adv.limits.download', label: 'ダウンロード', hint: '再試行・同時接続', children: [
-                rows.cycle<int>('updateRetryAttempts', '取り直しの回数', s.updateRetryAttempts, const [1, 3, 5, 10], (x, v) => x.copyWith(updateRetryAttempts: v),
+                rows.number('updateRetryAttempts', '取り直しの回数', s.updateRetryAttempts, const [1, 3, 5, 10], (x, v) => x.copyWith(updateRetryAttempts: v),
                     info: '通信が切れたとき、続きから取り直す回数です（モデルも更新も）。'),
-                rows.cycle<int>('updateStallSeconds', '無通信の判定', s.updateStallSeconds, const [15, 30, 60, 120], (x, v) => x.copyWith(updateStallSeconds: v),
+                rows.number('updateStallSeconds', '無通信の判定', s.updateStallSeconds, const [15, 30, 60, 120], (x, v) => x.copyWith(updateStallSeconds: v),
                     unit: ' 秒', info: 'この秒数なにも届かなければ、切れたとみなします。'),
-                rows.cycle<int>('downloadConnections', '同時接続数', s.downloadConnections, const [1, 2, 4, 8, 16], (x, v) => x.copyWith(downloadConnections: v),
+                rows.number('downloadConnections', '同時接続数', s.downloadConnections, const [1, 2, 4, 8, 16], (x, v) => x.copyWith(downloadConnections: v),
                     info: '大きなファイルを分けて同時に取ります。遅いときに増やします（1 で分けません）。'),
                 rows.toggle('resumeDownloadsOnStart', '起動時に続ける', s.resumeDownloadsOnStart, (x, v) => x.copyWith(resumeDownloadsOnStart: v),
                     info: 'アプリを閉じて止まったモデルのダウンロードを、起動したときに続きから取ります（モバイル回線でも始まります）。', last: true),

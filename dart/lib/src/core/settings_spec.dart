@@ -28,6 +28,11 @@ abstract final class AgentSettings {
       kind: SettingKind.url,
       maxLength: 300,
     ),
+    'searchDuckDuckGo': SettingSpec(
+      key: 'searchDuckDuckGo',
+      label: '検索: DuckDuckGo の要約（キー不要）',
+      kind: SettingKind.flag,
+    ),
     'tone': SettingSpec(
       key: 'tone',
       label: '口調',
@@ -706,6 +711,11 @@ abstract final class AgentSettings {
     'fetchModelInfoFromHub': SettingSpec(
       key: 'fetchModelInfoFromHub',
       label: 'オンライン: Hugging Face からも調べる',
+      kind: SettingKind.flag,
+    ),
+    'thinkingCatalogOnline': SettingSpec(
+      key: 'thinkingCatalogOnline',
+      label: 'オンライン: 思考の送り方を models.dev で調べる',
       kind: SettingKind.flag,
     ),
     // Saving the device model's KV cache to files

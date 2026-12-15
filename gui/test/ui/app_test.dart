@@ -6,6 +6,7 @@ import 'package:arce_ai/ai/thinking_config.dart';
 import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/engine.dart';
 import 'package:arce_ai/core/releases.dart';
+import 'package:arce_ai/core/search.dart';
 import 'package:arce_ai/core/reply_event.dart';
 import 'package:arce_ai/services/app_controller.dart';
 import 'package:arce_ai/services/reply_notifier.dart';
@@ -30,8 +31,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<AppController> makeApp(WidgetTester tester, {http.Client? reportClient, ReplyNotifier? notifier, Directory? workspace}) async {
   SharedPreferences.setMockInitialValues({
-    // no network in tests: skip the automatic update check
-    'settings.v1': '{"autoUpdateCheck":false,"autoCheckSelectedModel":false}',
+    // no network in tests: skip the automatic update check and the models.dev catalog
+    'settings.v1': '{"autoUpdateCheck":false,"autoCheckSelectedModel":false,"thinkingCatalogOnline":false}',
   });
   late AppController app;
   late Directory dir;
@@ -100,7 +101,7 @@ void main() {
     expect(find.text('こんにちは'), findsWidgets);
   });
 
-  testWidgets('phone: 設定 opens a sheet with the six pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
+  testWidgets('phone: 設定 opens a sheet with the seven pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
     setSize(tester, const Size(411, 900));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -114,7 +115,7 @@ void main() {
 
     final items = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('settings-sheet-'));
     expect(items, findsNWidgets(settingsPages.length), reason: 'every page, none missing, none extra');
-    expect(settingsPages, hasLength(6));
+    expect(settingsPages, hasLength(7));
     final shown = [for (final e in items.evaluate()) (e.widget.key! as ValueKey<String>).value.substring('settings-sheet-'.length)];
     expect(shown, [for (final g in settingsPages) g.id], reason: 'the order of the settings screen');
     for (final g in settingsPages) {
@@ -132,7 +133,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
 
-    for (final page in [settingsPages[0], settingsPages[1], settingsPages[3], settingsPages[5]]) {
+    for (final page in [settingsPages[0], settingsPages[1], settingsPages[2], settingsPages[4], settingsPages[6]]) {
       await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('settings-sheet-${page.id}')));
@@ -154,7 +155,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
     expect(app.page, AppPage.settings);
     for (final g in settingsPages) {
-      expect(find.byKey(ValueKey('settings-page-${g.id}')), findsOneWidget, reason: 'the list of the six pages');
+      expect(find.byKey(ValueKey('settings-page-${g.id}')), findsOneWidget, reason: 'the list of the seven pages');
     }
     await tester.tap(find.byKey(const ValueKey('nav-chat')));
     await tester.pumpAndSettle();
@@ -196,7 +197,7 @@ void main() {
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
-  testWidgets('settings page: the six pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {
+  testWidgets('settings page: the seven pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -209,7 +210,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
 
     final rows = [for (final page in settingsPages) find.byKey(ValueKey('settings-page-${page.id}'))];
-    expect(rows, hasLength(6));
+    expect(rows, hasLength(7));
     for (final row in rows) {
       expect(row, findsOneWidget);
     }
@@ -484,7 +485,9 @@ void main() {
     expect(find.text('送らない（提供元の既定）'), findsWidgets);
     expect(find.text('clear_thinking（GLM）'), findsNothing, reason: 'no format chosen yet');
 
-    await tester.tap(find.text('おすすめの送り方を入れる'));
+    // the guess is shown before it is chosen
+    expect(find.byKey(const ValueKey('model-thinking-guess')), findsOneWidget);
+    await tester.tap(find.text('推定した送り方を入れる'));
     await tester.pumpAndSettle();
     expect(find.textContaining('を選びました'), findsOneWidget);
     expect(find.text('clear_thinking（GLM）'), findsOneWidget);
@@ -515,6 +518,7 @@ void main() {
     final saved = app.providers.byId('host')!.models.single;
     expect(saved.thinking.format, ThinkingFormat.chatTemplate, reason: 'a Hugging Face name is served by a vLLM-like host');
     expect(saved.thinking.clearThinking, isTrue);
+    expect(saved.thinking.manual, isTrue, reason: 'chosen, so it is not guessed again');
     expect(saved.contextTokens, 900000);
     expect(saved.maxOutputTokens, 131072);
     expect(saved.toolStyle, ToolStyle.text);
@@ -540,15 +544,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tool-thinking-detail')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('思考の送り方がまだ決まっていません'), findsOneWidget);
-    expect(find.text('最大'), findsNothing, reason: 'no effort words until a format names them');
-
-    // the name says DeepSeek: one button takes the suggestion
-    await tester.tap(find.textContaining('「DeepSeek API」にする'));
-    await tester.pumpAndSettle();
-    ThinkingConfig stored() => app.providers.byId('host')!.models.single.thinking;
-    expect(stored().format, ThinkingFormat.deepseekApi);
+    // the name says DeepSeek: the way is guessed, said so, and the effort words of that way are offered
+    expect(find.byKey(const ValueKey('thinking-guess-line')), findsOneWidget);
+    expect(find.textContaining('モデル名から'), findsOneWidget);
     expect(find.text('最大'), findsOneWidget);
+    ThinkingConfig stored() => app.providers.byId('host')!.models.single.thinking;
+    expect(stored().format, ThinkingFormat.none, reason: 'a guess is not saved');
+    expect(app.providers.buildActive()!.modelConfig!.thinking.format, ThinkingFormat.deepseekApi, reason: 'but it is sent');
+
+    // choosing the way by hand keeps it
+    await tester.tap(find.text('DeepSeek API'));
+    await tester.pumpAndSettle();
+    expect((stored().format, stored().manual), (ThinkingFormat.deepseekApi, true));
 
     await tester.tap(find.text('高'));
     await tester.pumpAndSettle();
@@ -659,7 +666,7 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // the toast's timer
   });
 
-  testWidgets('settings page: the limits are in groups behind 詳細, and a pill steps to the next value', (tester) async {
+  testWidgets('settings page: the limits are in groups behind 詳細, and a number is typed freely with guide chips under it', (tester) async {
     setSize(tester, const Size(411, 1000));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -675,11 +682,23 @@ void main() {
     expect(find.text('検索結果の件数'), findsNothing, reason: 'it is on the chat page, with the search');
     expect(find.text('応答の待ち時間'), findsNothing, reason: 'the online models\' wait is on the models page');
 
-    // a pill steps to the next value
+    // a number is typed freely; the guide values are chips under it, with a line that names their range
     expect(app.settings.value.attachMaxFiles, 5);
-    await tester.tap(find.text('5').first);
+    final guide = find.byKey(const ValueKey('guide-attachMaxFiles'));
+    expect(find.descendant(of: guide, matching: find.text('目安 1〜20')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('field-attachMaxFiles')), '7');
     await tester.pump();
-    expect(app.settings.value.attachMaxFiles, 10);
+    expect(app.settings.value.attachMaxFiles, 7, reason: 'a value that is not a guide value is kept');
+    await tester.enterText(find.byKey(const ValueKey('field-attachMaxFiles')), '40');
+    await tester.pump();
+    expect(app.settings.value.attachMaxFiles, 40, reason: 'outside the guide is kept too');
+    expect(find.descendant(of: guide, matching: find.text('目安 1〜20（いまは目安の外）')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('field-attachMaxFiles')), '-3');
+    await tester.pump();
+    expect(app.settings.value.attachMaxFiles, 1, reason: 'only a value that breaks something is corrected (0 files is not one of the guide values)');
+    await tester.tap(find.descendant(of: guide, matching: find.byKey(const ValueKey('chip-10'))));
+    await tester.pump();
+    expect(app.settings.value.attachMaxFiles, 10, reason: 'a chip puts its value in');
     // and it is marked as changed, with a way back
     final row = find.ancestor(of: find.text('添付の数'), matching: find.byType(SettingsRowFrame));
     expect(find.descendant(of: row, matching: find.byKey(const ValueKey('modified-dot'))), findsOneWidget);
@@ -990,9 +1009,13 @@ void main() {
     expect(find.byTooltip('モデル管理'), findsNothing, reason: 'the model button of the input row is gone');
   });
 
-  testWidgets('settings page: the search group has the server, the result count and the search APIs', (tester) async {
-    setSize(tester, const Size(411, 1200));
+  testWidgets('settings page: 検索 has its own page: shared values, the order, local servers, online APIs and DuckDuckGo', (tester) async {
+    setSize(tester, const Size(411, 2400));
     final app = await makeApp(tester);
+    await app.settings.update((s) => s.copyWith(searxngUrl: 'http://192.168.0.10:8080', searchApis: [
+          const SearchApiConfig(id: 'brave', name: 'Brave', url: 'https://api.search.brave.com/res/v1/web/search?q={query}'),
+          const SearchApiConfig(id: 'lan', name: '家のサーバー', url: 'http://nas.local:8888/search?q={query}&format=json', resultsPath: 'results'),
+        ]));
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
@@ -1000,12 +1023,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('SearXNG アドレス'), findsOneWidget);
     expect(find.text('検索結果の件数'), findsOneWidget);
-    expect(find.text('検索 API'), findsOneWidget);
+    expect(find.text('検索・天気の待ち'), findsOneWidget);
+    expect(find.text('DuckDuckGo'), findsWidgets);
+    expect(find.text('サーバーを追加'), findsOneWidget);
     expect(find.text('検索 API を追加'), findsOneWidget);
     expect(find.text('思考の表示'), findsNothing);
+    // the local server sits with the local ones, Brave with the online ones
+    expect(find.text('家のサーバー'), findsNWidgets(2), reason: 'once in the order, once among the local servers');
+    expect(find.text('Brave'), findsNWidgets(2), reason: 'once in the order, once among the online APIs');
+
+    // the order: SearXNG, the APIs as listed, then DuckDuckGo
+    expect(find.text('1 番目・ローカル'), findsNWidgets(1));
+    expect(find.text('2 番目・オンライン API'), findsOneWidget);
+    expect(find.text('3 番目・ローカル'), findsOneWidget, reason: 'nas.local is on this network');
+    expect(find.text('4 番目・キー不要の要約'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('search-order-searxng')), matching: find.text('SearXNG')), findsOneWidget);
+
+    final down = find.descendant(of: find.byKey(const ValueKey('search-order-searxng')), matching: find.byTooltip('下へ'));
+    await tester.ensureVisible(down);
+    await tester.tap(down);
+    await tester.pumpAndSettle();
+    expect(app.settings.value.searchOrder, ['api:brave', 'searxng', 'api:lan', 'duckduckgo']);
+    expect(find.descendant(of: find.byKey(const ValueKey('search-order-api:brave')), matching: find.text('1 番目・オンライン API')), findsOneWidget);
   });
 
-  testWidgets('settings page: the list shows the six pages, and none of the twelve groups they replace', (tester) async {
+  testWidgets('settings page: the list shows the seven pages, and none of the twelve groups they replace', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
