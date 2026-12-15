@@ -222,7 +222,7 @@ void main() {
             if (size.width < 700) {
               app.goTo(AppPage.chat);
               await tester.pump();
-              final menu = find.byKey(const ValueKey('header-history'));
+              final menu = find.byKey(const ValueKey('header-menu'));
               if (menu.evaluate().isNotEmpty) {
                 await tester.tap(menu.first);
                 await _look(tester, 'history drawer', problems);

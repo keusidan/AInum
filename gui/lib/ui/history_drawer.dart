@@ -8,7 +8,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// The history, which comes in from the left over a dimmed page: the title 履歴 and 閉じる, 新しい会話, the search
-/// field and the conversations, and at the bottom the way to every other page that is not in the header
+/// field and the conversations, and at the bottom the way to the pages that are also in the menu bar
 /// (すべて表示, 生成物, モデル管理), the dark-mode switch (on a desktop; a phone has it in its settings sheet) and
 /// the version.
 class HistoryDrawer extends StatelessWidget {

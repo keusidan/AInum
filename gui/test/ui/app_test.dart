@@ -79,10 +79,12 @@ void main() {
     expect(find.text('AInum'), findsWidgets);
     expect(find.textContaining('OpenAI 互換の API につないで使います'), findsOneWidget);
     expect(find.byType(AinumLogo), findsOneWidget);
-    expect(find.byKey(const ValueKey('header-history')), findsOneWidget);
-    expect(find.byKey(const ValueKey('header-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('header-menu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: 'on a phone 消去 is on the rows of the history, not in the header');
-    expect(find.text('生成物'), findsNothing, reason: 'no bottom bar: the other pages are in the history drawer');
+    for (final key in ['nav-chat', 'nav-models', 'nav-artifacts', 'nav-settings']) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: 'the menu bar at the bottom has $key');
+    }
     expect(find.text('ダークモード'), findsNothing, reason: 'no sidebar on a phone');
 
     await tester.enterText(find.byType(TextField), 'こんにちは');
@@ -105,7 +107,7 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-sheet')), findsOneWidget);
     expect(app.page, AppPage.chat, reason: 'the sheet is in front of the chat; nothing is opened yet');
@@ -131,7 +133,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
 
     for (final page in [settingsPages[0], settingsPages[1], settingsPages[3], settingsPages[5]]) {
-      await tester.tap(find.byKey(const ValueKey('header-settings')));
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('settings-sheet-${page.id}')));
       await tester.pumpAndSettle();
@@ -147,14 +149,14 @@ void main() {
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
     expect(app.page, AppPage.settings);
     for (final g in settingsPages) {
       expect(find.byKey(ValueKey('settings-page-${g.id}')), findsOneWidget, reason: 'the list of the six pages');
     }
-    await tester.tap(find.byKey(const ValueKey('header-chat')));
+    await tester.tap(find.byKey(const ValueKey('nav-chat')));
     await tester.pumpAndSettle();
     expect(app.page, AppPage.chat);
   });
@@ -169,11 +171,11 @@ void main() {
     expect(find.text('ローカルAIインストール'), findsNothing);
     final dark = find.byKey(const ValueKey('dark-mode-switch'));
     expect(dark, findsNothing);
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     expect(find.text('ダークモード'), findsOneWidget);
-    expect(find.text('生成物'), findsOneWidget);
+    expect(find.descendant(of: find.byType(Drawer), matching: find.text('生成物')), findsOneWidget);
     expect(find.textContaining('AInum v0.4.0'), findsOneWidget, reason: 'the version that runs');
 
     await tester.tap(find.byKey(const ValueKey('drawer-models')));
@@ -1083,7 +1085,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Drawer), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     expect(tester.getTopLeft(find.byType(Drawer)).dx, 0, reason: 'it comes in from the left');
@@ -1128,7 +1130,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Drawer), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     expect(tester.getSize(find.byType(Drawer)).width, 340);
@@ -1136,7 +1138,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(1000, 400)); // the dimmed page
     await tester.pumpAndSettle();
@@ -1187,17 +1189,18 @@ void main() {
     expect(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0).ratio, isNull);
   });
 
-  testWidgets('the header has the text buttons 履歴, 消去 (not on a phone) and 設定, and no icon button of 設定', (tester) async {
+  testWidgets('the header has the menu button and 消去 (not on a phone); 設定 is in the menu bar, with no icon button in the header', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(find.byTooltip('設定'), findsNothing);
-    expect(find.descendant(of: find.byKey(const ValueKey('header-history')), matching: find.text('履歴')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('header-settings')), matching: find.text('設定')), findsOneWidget);
+    expect(find.byTooltip('メニュー（会話履歴）'), findsOneWidget);
+    expect(find.text('履歴'), findsNothing, reason: 'no 履歴 button: the menu button opens the history');
+    expect(find.descendant(of: find.byKey(const ValueKey('nav-settings')), matching: find.text('設定')), findsOneWidget);
     expect(find.text('消去'), findsNothing, reason: 'phone: only in the history rows');
-    expect(tester.getSize(find.byKey(const ValueKey('header-history'))).height, greaterThanOrEqualTo(44));
-    expect(tester.getSize(find.byKey(const ValueKey('header-settings'))).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(find.byKey(const ValueKey('header-menu'))).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(find.byKey(const ValueKey('nav-settings'))).height, greaterThanOrEqualTo(44));
 
     setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(ArceApp(app: app));
@@ -1205,7 +1208,7 @@ void main() {
     expect(find.byTooltip('設定'), findsNothing);
     expect(find.descendant(of: find.byKey(const ValueKey('header-clear')), matching: find.text('消去')), findsOneWidget);
     expect(tester.getSize(find.byKey(const ValueKey('header-clear'))).height, 38);
-    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(app.page, AppPage.settings);
   });

@@ -111,18 +111,18 @@ void main() {
 
     var app = await _open(tester, key, const Size(1280, 800), saved: 8);
     await _shot(tester, key, 'shell_chat_wide_dark');
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_wide_dark');
 
     app = await _open(tester, key, const Size(390, 844), saved: 6);
     await _shot(tester, key, 'shell_chat_phone_dark');
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_phone_dark');
     await tester.tap(find.text('閉じる'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_settings_sheet_phone_dark');
 
@@ -133,12 +133,12 @@ void main() {
 
     await _open(tester, key, const Size(1280, 800), dark: false);
     await _shot(tester, key, 'shell_chat_wide_light');
-    await tester.tap(find.byKey(const ValueKey('header-history')));
+    await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_wide_light');
     await _open(tester, key, const Size(390, 844), dark: false, saved: 4);
     await _shot(tester, key, 'shell_chat_phone_light');
-    await tester.tap(find.byKey(const ValueKey('header-settings')));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_settings_sheet_phone_light');
 

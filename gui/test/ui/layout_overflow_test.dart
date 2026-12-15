@@ -103,7 +103,7 @@ void main() {
           app.chat.restore(const ConversationSnapshot(messages: _conversation, history: [], nextId: 2));
           await look('a conversation under the header');
 
-          await tester.tap(find.byKey(const ValueKey('header-history')));
+          await tester.tap(find.byKey(const ValueKey('header-menu')));
           await tester.pumpAndSettle();
           await look('the history drawer');
           expect(find.byType(Drawer), findsOneWidget);
@@ -111,7 +111,7 @@ void main() {
           await tester.pumpAndSettle();
 
           if (size.width < 600) {
-            await tester.tap(find.byKey(const ValueKey('header-settings')));
+            await tester.tap(find.byKey(const ValueKey('nav-settings')));
             await tester.pumpAndSettle();
             await look('the phone settings sheet');
             expect(find.byKey(const ValueKey('settings-sheet')), findsOneWidget);

@@ -7,6 +7,7 @@ import 'package:arce_ai/services/app_controller.dart';
 import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
 import 'package:arce_ai/ui/shell_parts.dart';
 import 'package:arce_ai/ui/theme.dart';
+import 'package:arce_ai/ui/widgets.dart' show ArceIcon;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -55,7 +56,7 @@ void main() {
   setUp(ArceDisclosure.memory.clear);
 
   group('the column', () {
-    testWidgets('820 wide with a line at each side from 900 dp, the whole width below it; no sidebar and no bottom bar', (tester) async {
+    testWidgets('820 wide with a line at each side from 900 dp, the whole width below it; no sidebar, and the menu bar at the bottom of the column', (tester) async {
       for (final (width, expected, lines) in [(1280.0, 820.0, true), (900.0, 820.0, true), (899.0, 899.0, false), (390.0, 390.0, false), (1920.0, 820.0, true)]) {
         await _open(tester, Size(width, 800));
         final column = find.byKey(const ValueKey('shell-column'));
@@ -64,11 +65,13 @@ void main() {
         final border = (box.decoration as BoxDecoration).border;
         expect(border != null, lines, reason: 'the side lines at $width');
         expect(find.byType(NavigationBar), findsNothing);
-        expect(find.text('チャット'), findsNothing, reason: 'no bottom bar on the chat');
+        final bar = find.byKey(const ValueKey('bottom-nav'));
+        expect(bar, findsOneWidget, reason: 'the menu bar at $width');
+        expect(tester.getSize(bar).width, expected, reason: 'the menu bar is as wide as the column at $width');
       }
     });
 
-    testWidgets('the header: the name, who answers (a dot and provider · model), 履歴 / 消去 / 設定 at the height of the design', (tester) async {
+    testWidgets('the header: the menu button, the name, who answers (a dot and provider · model) and 消去 at the height of the design', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
@@ -78,14 +81,13 @@ void main() {
       expect(find.text('Gemini · gemini-2.5-flash'), findsOneWidget);
       final dot = tester.widget<Container>(find.byKey(const ValueKey('status-dot')));
       expect((dot.decoration as BoxDecoration).color, ArceColors.dark.green);
-      for (final key in ['header-history', 'header-clear', 'header-settings']) {
-        expect(tester.getSize(find.byKey(ValueKey(key))).height, 38, reason: key);
-      }
+      expect(tester.getSize(find.byKey(const ValueKey('header-clear'))).height, 38);
+      expect(tester.getSize(find.byKey(const ValueKey('header-menu'))).height, 40);
+      expect(find.text('履歴'), findsNothing, reason: 'the menu button opens the history; there is no 履歴 button');
 
       await _open(tester, const Size(390, 844));
-      for (final key in ['header-history', 'header-settings']) {
-        expect(tester.getSize(find.byKey(ValueKey(key))).height, 44, reason: key);
-      }
+      expect(tester.getSize(find.byKey(const ValueKey('header-menu'))).height, 48);
+      expect(find.byKey(const ValueKey('header-clear')), findsNothing);
     });
 
     testWidgets('the status dot is grey while no model is connected, and red after an error', (tester) async {
@@ -112,7 +114,7 @@ void main() {
   group('the history drawer', () {
     testWidgets('title 履歴 and 閉じる, 新しい会話, search, rows with title and time, the open one lit; the footer has the pages and the version', (tester) async {
       final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話', '明日の天気']);
-      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
 
       final drawer = find.byKey(const ValueKey('history-drawer'));
@@ -136,7 +138,7 @@ void main() {
       await tester.tap(find.text('りんごの話'));
       await tester.pumpAndSettle();
       expect(app.chat.state.messages.first.text, 'りんごの話');
-      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       final row = tester.widgetList<Container>(find.descendant(of: find.byType(Drawer), matching: find.byType(Container))).where((c) => c.decoration is BoxDecoration && (c.decoration! as BoxDecoration).color == ArceColors.dark.selected);
       expect(row, isNotEmpty, reason: 'the conversation on the screen is highlighted');
@@ -148,7 +150,7 @@ void main() {
       await tester.pump();
       expect(app.chat.state.messages, isNotEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('新しい会話')));
       await tester.pumpAndSettle();
@@ -156,22 +158,22 @@ void main() {
       expect(app.chat.state.messages, isEmpty);
 
       for (final (key, page) in [('drawer-artifacts', AppPage.artifacts), ('drawer-models', AppPage.models), ('drawer-all', AppPage.history)]) {
-        await tester.tap(find.byKey(const ValueKey('header-history')));
+        await tester.tap(find.byKey(const ValueKey('header-menu')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey(key)));
         await tester.pumpAndSettle();
         expect(app.page, page, reason: key);
         expect(find.byType(Drawer), findsNothing);
-        expect(find.byKey(const ValueKey('header-chat')), findsOneWidget, reason: 'a page other than the chat has the way back');
+        expect(find.byKey(const ValueKey('nav-chat')), findsOneWidget, reason: 'a page other than the chat has the way back');
       }
-      await tester.tap(find.byKey(const ValueKey('header-chat')));
+      await tester.tap(find.byKey(const ValueKey('nav-chat')));
       await tester.pumpAndSettle();
       expect(app.page, AppPage.chat);
     });
 
     testWidgets('the dark-mode switch of the drawer changes the theme', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
-      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       expect(app.settings.value.theme, ThemeMode.dark);
       await tester.tap(find.byKey(const ValueKey('dark-mode-switch')));
@@ -181,7 +183,7 @@ void main() {
 
     testWidgets('phone: each row has 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
       final app = await _open(tester, const Size(390, 844), saved: ['りんごの話', '明日の天気']);
-      await tester.tap(find.byKey(const ValueKey('header-history')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       final ids = [for (final m in app.conversations) m.id];
       expect(ids, hasLength(2));
@@ -376,10 +378,49 @@ void main() {
     });
   });
 
+  group('the menu bar at the bottom', () {
+    testWidgets('four items, an icon over its name, in this order; each opens its page and the open one is lit', (tester) async {
+      final app = await _open(tester, const Size(1280, 800));
+      const items = [('nav-chat', 'チャット', AppPage.chat), ('nav-models', 'モデル', AppPage.models), ('nav-artifacts', '生成物', AppPage.artifacts), ('nav-settings', '設定', AppPage.settings)];
+      final bar = find.byKey(const ValueKey('bottom-nav'));
+      expect(tester.getBottomLeft(bar).dy, 800, reason: 'at the bottom of the window');
+      double? lastX;
+      for (final (key, label, _) in items) {
+        final item = find.byKey(ValueKey(key));
+        expect(find.descendant(of: item, matching: find.text(label)), findsOneWidget, reason: key);
+        expect(find.descendant(of: item, matching: find.byType(ArceIcon)), findsOneWidget, reason: key);
+        expect(tester.getSize(item).height, greaterThanOrEqualTo(48), reason: key);
+        final x = tester.getCenter(item).dx;
+        if (lastX != null) expect(x, greaterThan(lastX), reason: key);
+        lastX = x;
+      }
+      for (final (key, label, page) in items) {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        expect(app.page, page, reason: key);
+        final text = tester.widget<Text>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(label)));
+        expect(text.style?.color, ArceColors.dark.ink, reason: '$key is lit while its page is open');
+        for (final (other, otherLabel, _) in items.where((e) => e.$1 != key)) {
+          final t = tester.widget<Text>(find.descendant(of: find.byKey(ValueKey(other)), matching: find.text(otherLabel)));
+          expect(t.style?.color, ArceColors.dark.muted, reason: '$other is not lit');
+        }
+      }
+    });
+
+    testWidgets('phone: the bar is there and 設定 opens the settings sheet', (tester) async {
+      final app = await _open(tester, const Size(390, 844));
+      expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
+      await tester.pumpAndSettle();
+      expect(app.page, AppPage.chat, reason: 'the sheet opens over the chat');
+      expect(find.byType(BottomSheet), findsOneWidget);
+    });
+  });
+
   group('the settings sheet (phone)', () {
     testWidgets('the dark-mode switch in the sheet changes the theme', (tester) async {
       final app = await _open(tester, const Size(390, 844));
-      await tester.tap(find.byKey(const ValueKey('header-settings')));
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('dark-mode-switch')));
       await tester.pumpAndSettle();

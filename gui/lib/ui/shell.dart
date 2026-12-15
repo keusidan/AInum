@@ -11,13 +11,13 @@ import 'provider_widgets.dart' show pickAnyModel, pickChatModel;
 import 'settings_page.dart';
 import 'settings_sheet.dart';
 import 'shell_parts.dart';
+import 'svg_icons.dart';
 import 'theme.dart';
 import 'update_widgets.dart';
 import 'widgets.dart';
 
-/// The one shell of the app: a single centred column (the header on top, a page below it) with the history in a
-/// drawer that comes in from the left. There is no sidebar and no bottom bar; the other pages (生成物, モデル管理,
-/// 設定) are reached from the header and the drawer.
+/// The one shell of the app: a single centred column (the header on top, a page in the middle, the menu bar with
+/// four icons at the bottom) with the history in a drawer that the menu button at the top left opens.
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
@@ -68,6 +68,7 @@ class _Frame extends StatelessWidget {
           UpdateBanner(onOpen: () => app.openSettings(SettingsSection.update)),
           InterruptedBanner(app: app),
           Expanded(child: _pageBody(app)),
+          BottomNavBar(app: app),
         ]),
       ),
     );
@@ -82,9 +83,9 @@ class _Frame extends StatelessWidget {
   }
 }
 
-/// The top of every page: the name, who answers, and the text buttons. A phone has 履歴 and 設定 (the page's own
-/// 消去 is on each row of the history); a wider window also has 消去, which deletes the conversation on the screen.
-/// On a page other than the chat, 履歴 and 設定 stay and チャット takes the way back.
+/// The top of every page: the menu button (the history drawer), the name, who answers and, in a wider window on
+/// the chat, 消去, which deletes the conversation on the screen. The pages themselves are in the menu bar at the
+/// bottom.
 class _Header extends StatelessWidget {
   const _Header({required this.app});
   final AppController app;
@@ -97,43 +98,50 @@ class _Header extends StatelessWidget {
       listenable: Listenable.merge([app, app.chat]),
       builder: (context, _) {
         final onChat = app.page == AppPage.chat;
-        final buttons = <Widget>[
-          if (!onChat) ChromeButton(key: const ValueKey('header-chat'), label: 'チャット', onTap: () => app.goTo(AppPage.chat)),
-          Builder(
-            builder: (context) => ChromeButton(key: const ValueKey('header-history'), label: '履歴', onTap: () => Scaffold.of(context).openDrawer()),
-          ),
-          if (!phone && onChat)
-            ChromeButton(
-              key: const ValueKey('header-clear'),
-              label: '消去',
-              onTap: app.hasConversationToClear ? () => clearCurrentConversation(context, app) : null,
+        final menu = Builder(
+          builder: (context) => Semantics(
+            button: true,
+            label: 'メニュー（会話履歴）',
+            excludeSemantics: true,
+            child: IconTap(
+              key: const ValueKey('header-menu'),
+              svg: ArceSvg.menu,
+              size: 22,
+              color: c.ink,
+              tooltip: 'メニュー（会話履歴）',
+              onTap: () => Scaffold.of(context).openDrawer(),
             ),
-          ChromeButton(
-            key: const ValueKey('header-settings'),
-            label: '設定',
-            onTap: () => phone ? showSettingsSheet(context, app) : app.goTo(AppPage.settings),
           ),
-        ];
-        // a phone with a large text, or with three buttons: the status goes to a line of its own
-        final stacked = phone && (context.textScale > 1.15 || !onChat);
-        final padding = EdgeInsets.fromLTRB(16, 14, phone ? 12 : 16, 12);
+        );
+        final clear = !phone && onChat
+            ? ChromeButton(
+                key: const ValueKey('header-clear'),
+                label: '消去',
+                onTap: app.hasConversationToClear ? () => clearCurrentConversation(context, app) : null,
+              )
+            : null;
+        // a phone with a large text: the status goes to a line of its own
+        final stacked = phone && context.textScale > 1.15;
+        final padding = EdgeInsets.fromLTRB(phone ? 6 : 10, 10, phone ? 12 : 16, 10);
         final Widget content;
         if (stacked) {
           content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              menu,
+              const SizedBox(width: 4),
               const AinumLogo(),
-              const SizedBox(width: 10),
-              Expanded(child: Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 6, children: buttons)),
+              if (clear != null) ...[const Spacer(), clear],
             ]),
-            EnginePill(app: app),
+            Padding(padding: const EdgeInsets.only(left: 10), child: EnginePill(app: app)),
           ]);
         } else {
           content = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            menu,
+            SizedBox(width: phone ? 4 : 6),
             const AinumLogo(),
             SizedBox(width: phone ? 10 : 12),
             Expanded(child: EnginePill(app: app)),
-            SizedBox(width: phone ? 6 : 8),
-            for (var i = 0; i < buttons.length; i++) ...[if (i > 0) SizedBox(width: phone ? 6 : 8), buttons[i]],
+            if (clear != null) ...[const SizedBox(width: 8), clear],
           ]);
         }
         return Container(
@@ -142,6 +150,72 @@ class _Header extends StatelessWidget {
           child: content,
         );
       },
+    );
+  }
+}
+
+/// The menu bar at the bottom of every page: チャット, モデル, 生成物 and 設定, each an icon over its name. The
+/// page on the screen is marked by a lit icon on a soft pill. On a phone 設定 opens the settings sheet.
+class BottomNavBar extends StatelessWidget {
+  const BottomNavBar({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final phone = context.isPhone;
+    Widget item(String key, AppPage page, String label, String svg, VoidCallback onTap) {
+      final active = app.page == page;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: label,
+          excludeSemantics: true,
+          child: InkWell(
+            key: ValueKey(key),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(ArceColors.radius),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 54),
+              child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 46,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: active ? c.selected : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: active ? c.controlBorder : Colors.transparent),
+                  ),
+                  alignment: Alignment.center,
+                  child: ArceIcon(svg, size: 19, color: active ? c.ink : c.faint),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts(context, 11, weight: active ? FontWeight.w800 : FontWeight.w600, color: active ? c.ink : c.muted),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('bottom-nav'),
+      decoration: BoxDecoration(color: c.sheet.withValues(alpha: .94), border: Border(top: BorderSide(color: c.divider))),
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+      child: Row(children: [
+        item('nav-chat', AppPage.chat, 'チャット', ArceSvg.chat, () => app.goTo(AppPage.chat)),
+        item('nav-models', AppPage.models, 'モデル', ArceSvg.cube, () => app.goTo(AppPage.models)),
+        item('nav-artifacts', AppPage.artifacts, '生成物', ArceSvg.gridNav, () => app.goTo(AppPage.artifacts)),
+        item('nav-settings', AppPage.settings, '設定', ArceSvg.settings,
+            () => phone ? showSettingsSheet(context, app) : app.goTo(AppPage.settings)),
+      ]),
     );
   }
 }
