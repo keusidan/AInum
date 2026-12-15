@@ -8,8 +8,8 @@
 # what `ainum web` downloads and serves on the user's computer.
 #
 # GITHUB PAGES. The job `pages` also puts the same version on the repository's GitHub Pages site, under
-# /<repository>/. It runs only when the repository variable AINUM_PAGES is "true" (Settings -> Secrets and
-# variables -> Actions -> Variables) and Pages is set to "GitHub Actions" (Settings -> Pages).
+# /<repository>/. Pages must be set to "GitHub Actions" (Settings -> Pages -> Source). To stop it, set the
+# repository variable AINUM_PAGES to "false" (Settings -> Secrets and variables -> Actions -> Variables).
 name: Release Web
 
 on:
@@ -107,7 +107,7 @@ jobs:
 
   pages:
     needs: [prepare, web]
-    if: needs.prepare.outputs.release == 'true' && vars.AINUM_PAGES == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    if: needs.prepare.outputs.release == 'true' && vars.AINUM_PAGES != 'false' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     permissions:
       pages: write # deploy to GitHub Pages
       id-token: write # the deployment proves it comes from this workflow
