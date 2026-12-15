@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "ainum"
-version = "2.0.4"
+version = "2.0.5"
 dependencies = [
  "ainum-relay",
  "anyhow",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "arce-ai-cli"
-version = "2.0.4"
+version = "2.0.5"
 dependencies = [
  "ainum-relay",
  "anyhow",
