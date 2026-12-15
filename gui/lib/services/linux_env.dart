@@ -6,10 +6,50 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/shell_secrets.dart';
 import 'file_downloader.dart';
 
 /// A number the channel sent, whatever its width.
 int asLong(Object? value) => value is num ? value.toInt() : 0;
+
+/// The environment variable that carries the key with the id [id]: `ARCE_SECRET_<ID>`, the id upper-cased
+/// and every character but an ASCII letter or digit turned into `_`. The bundled command line reads
+/// a key from the same name, so `ainum` in the terminal finds the app's keys.
+String secretEnvName(String id) {
+  final body = StringBuffer();
+  for (final rune in id.runes) {
+    final isDigit = rune >= 0x30 && rune <= 0x39;
+    final isUpper = rune >= 0x41 && rune <= 0x5a;
+    final isLower = rune >= 0x61 && rune <= 0x7a;
+    body.writeCharCode(isLower ? rune - 0x20 : (isDigit || isUpper ? rune : 0x5f));
+  }
+  return 'ARCE_SECRET_$body';
+}
+
+/// The provider keys as environment variables (`ARCE_SECRET_<ID>`, see [secretEnvName]) for a terminal
+/// session that the USER opened. Never for a session or command that a model starts: those get only the
+/// secrets approved on the card for that one command.
+///
+/// [ids] are the providers' ids and [keyOf] gives a provider's key (ProviderStore's `providers` and
+/// `keyOf`). A provider without a key is left out, and so is a name the Android side would refuse
+/// (too long, or reserved) or that two ids with different keys would share.
+Map<String, String> userTerminalSecrets(Iterable<String> ids, String Function(String id) keyOf) {
+  final out = <String, String>{};
+  final clashing = <String>{};
+  for (final id in ids) {
+    final key = keyOf(id).trim();
+    if (key.isEmpty || key.contains('\u0000')) continue;
+    final name = secretEnvName(id);
+    if (!ShellSecrets.validName(name)) continue;
+    final earlier = out[name];
+    if (earlier != null && earlier != key) clashing.add(name);
+    out[name] = key;
+  }
+  for (final name in clashing) {
+    out.remove(name);
+  }
+  return out;
+}
 
 /// How the Linux environment is set up, as the settings describe it (the docs (linux_environment)).
 ///

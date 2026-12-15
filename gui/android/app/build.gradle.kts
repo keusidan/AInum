@@ -84,6 +84,9 @@ android {
             useLegacyPackaging = true
             // LiteRT-LM and Flutter may both bring the shared C++ runtime.
             pickFirsts += "**/libc++_shared.so"
+            // The CLI (the linux-aarch64 `ainum`, run inside proot) ships exactly as released: it is
+            // stripped already and CI checks it byte for byte against the release, so the NDK's strip keeps off it.
+            keepDebugSymbols += "**/libainum.so"
         }
     }
 }
@@ -97,6 +100,8 @@ kotlin {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
+    // JVM tests of the parts that need no device (src/test: the proot command lines)
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

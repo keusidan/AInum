@@ -28,6 +28,13 @@ class LinuxEnv(
     private val proot get() = File(prootLibraryDir, "libproot.so")
     private val loader get() = File(prootLibraryDir, "libproot_loader.so")
 
+    /**
+     * The command line of this build (the linux-aarch64 `ainum`, which also answers as `arce`). It ships in
+     * the APK as a library only so that Android extracts it beside proot; inside it is a Linux program, seen
+     * as /usr/local/bin/ainum and /usr/local/bin/arce. Older and development builds have none.
+     */
+    private val cli get() = File(prootLibraryDir, "libainum.so")
+
     private val lock = Any()
 
     fun installed(): Boolean = rootfs.isDirectory && marker.isFile && File(rootfs, "bin").exists()
@@ -36,6 +43,7 @@ class LinuxEnv(
         val usage = DiskUsage.sizeOf(workspace)
         return mapOf(
             "prootPresent" to (proot.isFile && loader.isFile),
+            "cliPresent" to cli.isFile,
             "installed" to installed(),
             "rootfs" to (if (marker.isFile) marker.readText() else null),
             "workspaceBytes" to usage,
@@ -119,6 +127,7 @@ class LinuxEnv(
         "-b", "/dev",
         "-b", "/proc",
         "-b", "${workspace.path}:/workspace",
+        *cliBinds().toTypedArray(),
         "-w", cwd,
         "/usr/bin/env", "-i",
         "HOME=/workspace/home",
@@ -127,10 +136,19 @@ class LinuxEnv(
         "TERM=$term",
         "TMPDIR=/tmp",
         "SHELL=/bin/bash",
+        // tells the bundled CLI that the app updates it (so `ainum update` does not replace itself)
+        *(if (cli.isFile) arrayOf("AINUM_BUNDLED=android") else emptyArray()),
         // secrets the user approved for this command: `env -i` clears everything else, so they are named here
         // (and only here: no file, no log). The names were checked by the caller.
         *secrets.map { (name, value) -> "$name=$value" }.toTypedArray(),
     )
+
+    /** The bindings that show the CLI on the PATH (/usr/local/bin is on it), when this build has it. */
+    private fun cliBinds(): List<String> {
+        val file = cli
+        if (!file.isFile) return emptyList()
+        return listOf("-b", "${file.path}:/usr/local/bin/ainum", "-b", "${file.path}:/usr/local/bin/arce")
+    }
 
     /** The proot command line for [command] (an `sh -c` string), run in [cwd] inside the root file system. */
     internal fun prootCommand(command: String, cwd: String, secrets: Map<String, String> = emptyMap()): List<String> =
