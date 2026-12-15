@@ -804,6 +804,7 @@ class AppController extends ChangeNotifier {
     unawaited(refreshLinux());
     // the catalog that tells how a model takes thinking (models.dev), once a day at most
     if (settings.value.thinkingCatalogOnline) unawaited(providers.refreshThinkingCatalog());
+    if (settings.value.hubRankingOnline) unawaited(models.refreshHubRanking());
     // the model lists that are missing or old are read in the background
     unawaited(autoReadModelLists().catchError((Object e) => debugPrint('could not read the model lists: $e')));
     try {

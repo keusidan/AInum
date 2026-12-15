@@ -166,6 +166,8 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('models.local', '保存の上限', ['kv', 'キャッシュ', '容量', 'mb', 'ストレージ'], key: 'kvSnapshotMaxMb', disclosure: 'models.local'),
   _row('models.local', '保存する最小の長さ', ['kv', 'キャッシュ', 'トークン'], key: 'kvSnapshotMinTokens', disclosure: 'models.local'),
   _row('models.local', '保存済みのキャッシュ', ['kv', 'キャッシュ', 'すべて削除', '削除', '容量'], disclosure: 'models.local'),
+  _row('models.local', 'HF から一覧を取る', ['hugging face', 'hf', 'ランキング', '一覧', 'ダウンロード数', 'gguf', 'オンライン'], key: 'hubRankingOnline', disclosure: 'models.local'),
+  _row('models.local', '一覧の公開元', ['hugging face', 'unsloth', 'bartowski', 'ggml-org', 'qwen', '量子化', '公開元', 'author'], key: 'hubAuthors', disclosure: 'models.local'),
   _row('models.local', '強制実行', ['強制', 'メモリ不足', '警告', 'force'], key: 'forceExecution', disclosure: 'models.local'),
   _row('chat.commands', 'proot の確認', ['proot', 'linux', 'ubuntu', '確かめる', '確認'], disclosure: 'chat.commands'),
   _row('models.local', 'ローカル（この端末）', ['local', 'ローカル', 'オフライン', 'offline', '切り替え']),

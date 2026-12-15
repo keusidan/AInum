@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../core/hub_ranking.dart';
 import '../core/model_catalog.dart';
 import '../services/app_controller.dart';
 import '../services/model_manager.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
+import 'settings_kit.dart' show ArceDisclosure, GuideChip;
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -21,6 +23,12 @@ class ModelsPage extends StatefulWidget {
 
 class _ModelsPageState extends State<ModelsPage> {
   final _fits = <String, bool>{};
+
+  /// The size button that is on.
+  HubSizeRange _range = HubSizeRange.upTo1b;
+
+  /// How many of the ranking are shown (more on もっと見る).
+  int _shown = 10;
   AppController? _app;
 
   @override
@@ -52,9 +60,10 @@ class _ModelsPageState extends State<ModelsPage> {
         final c = context.c;
         final loaded = models.isLoaded;
         final forced = app.settings.value.forceExecution;
+        final ranked = models.hubRanking[_range] ?? const <HubRankedModel>[];
         final extras = [
           for (final f in models.installed)
-            if (ModelCatalog.byFileName(f.uri.pathSegments.last) == null) f,
+            if (ModelCatalog.byFileName(f.uri.pathSegments.last) == null && !_hubOwns(models, f)) f,
         ];
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
@@ -123,18 +132,57 @@ class _ModelsPageState extends State<ModelsPage> {
               ),
               if (models.memoryWarning != null) _MemoryWarningCard(models: models),
               Padding(
-                padding: const EdgeInsets.fromLTRB(2, 18, 2, 9),
+                padding: const EdgeInsets.fromLTRB(2, 18, 2, 6),
                 child: Row(children: [
-                  Text('対応モデル', style: ts(context, 12, weight: FontWeight.w700)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('Qwen3 · GGUF / LiteRT-LM', textAlign: TextAlign.end, style: ts(context, 12, color: c.muted))),
+                  Expanded(child: Text('モデル一覧（Hugging Face のダウンロード数順）', style: ts(context, 12, weight: FontWeight.w700))),
+                  if (models.hubLoading)
+                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  else
+                    IconTap(key: const ValueKey('hub-refresh'), svg: ArceSvg.retry, tooltip: '一覧を取り直す', size: 18, onTap: models.refreshHubRanking),
                 ]),
               ),
-              for (final spec in models.catalog)
-                _ModelCard(
-                  models: models,
-                  spec: spec,
-                  fits: forced || (_fits[spec.id] ?? true),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final range in HubSizeRange.values)
+                  GuideChip(
+                    key: ValueKey('hub-range-${range.name}'),
+                    text: range.label,
+                    on: range == _range,
+                    onTap: () => setState(() {
+                      _range = range;
+                      _shown = 10;
+                    }),
+                  ),
+              ]),
+              const SizedBox(height: 6),
+              Text(
+                [
+                  if (models.hubError != null) models.hubError!,
+                  if (ranked.isEmpty && !models.hubLoading) 'まだ一覧がありません。下の組み込みのモデルを使えます。',
+                  if (models.hubRankingAt != null) '${_when(models.hubRankingAt!)}に取得 · 公式と主要な量子化元のみ（設定で変更）',
+                ].join('\n'),
+                key: const ValueKey('hub-note'),
+                style: ts(context, 11, color: models.hubError != null ? c.amber : c.muted, height: 1.5),
+              ),
+              const SizedBox(height: 8),
+              for (final model in ranked.take(_shown))
+                _HubModelCard(key: ValueKey('hub-${model.repo}'), models: models, model: model, forced: forced),
+              if (ranked.length > _shown)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SoftButton(label: 'もっと見る（あと ${ranked.length - _shown} 件）', onTap: () => setState(() => _shown += 10)),
+                ),
+              if (ranked.isEmpty)
+                for (final spec in models.catalog)
+                  _ModelCard(models: models, spec: spec, fits: forced || (_fits[spec.id] ?? true))
+              else
+                ArceDisclosure(
+                  id: 'models.builtin',
+                  label: '組み込みのモデル',
+                  hint: 'Qwen3 · GGUF / LiteRT-LM',
+                  children: [
+                    for (final spec in models.catalog)
+                      _ModelCard(models: models, spec: spec, fits: forced || (_fits[spec.id] ?? true)),
+                  ],
                 ),
               for (final file in extras) _ImportedCard(models: models, file: file),
               Padding(
@@ -162,6 +210,116 @@ class _ModelsPageState extends State<ModelsPage> {
           ),
         );
       },
+    );
+  }
+}
+
+/// "3 分前" / "2 時間前" / "12/16 4:10".
+String _when(DateTime at) {
+  final ago = DateTime.now().difference(at);
+  if (ago.inMinutes < 1) return 'さっき';
+  if (ago.inMinutes < 60) return '${ago.inMinutes} 分前';
+  if (ago.inHours < 24) return '${ago.inHours} 時間前';
+  return '${at.month}/${at.day} ${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+}
+
+/// Whether [file] is the file of a model the ranking shows (so it is not listed again as an imported one).
+bool _hubOwns(ModelManager models, File file) {
+  final name = file.uri.pathSegments.last;
+  for (final list in models.hubRanking.values) {
+    for (final model in list) {
+      if (models.hubFileOf(model)?.fileName == name) return true;
+    }
+  }
+  return false;
+}
+
+/// 4.0 -> "4", 0.6 -> "0.6".
+String _params(double b) => b == b.roundToDouble() ? '${b.toInt()}' : '$b';
+
+/// "1.2万" / "350万" downloads.
+String _count(int n) => n >= 10000 ? '${(n / 10000).toStringAsFixed(n >= 1000000 ? 0 : 1)}万' : '$n';
+
+/// One repository of the ranking: its files are read when it is shown; the file that fits this device is offered,
+/// and the others are a tap away.
+class _HubModelCard extends StatefulWidget {
+  const _HubModelCard({super.key, required this.models, required this.model, required this.forced});
+
+  final ModelManager models;
+  final HubRankedModel model;
+  final bool forced;
+
+  @override
+  State<_HubModelCard> createState() => _HubModelCardState();
+}
+
+class _HubModelCardState extends State<_HubModelCard> {
+  bool _files = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.models.loadHubFiles(widget.model);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final models = widget.models;
+    final model = widget.model;
+    final header = Text(
+      '${model.author} · ${_count(model.downloads)} ダウンロード${model.paramsB == null ? '' : ' · ${_params(model.paramsB!)}B'}',
+      style: ts(context, 11, color: c.muted),
+    );
+    final spec = models.hubSpec(model);
+    if (spec == null) {
+      final known = models.hubFiles[model.repo];
+      return ArceCard(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          header,
+          const SizedBox(height: 3),
+          Text(model.displayName, style: ts(context, 15, weight: FontWeight.w600)),
+          const SizedBox(height: 3),
+          Text(known == null ? 'ファイルを調べています…' : 'このリポジトリには使える GGUF がありません', style: ts(context, 12, color: c.muted)),
+        ]),
+      );
+    }
+    final files = models.hubFiles[model.repo] ?? const <HubFile>[];
+    final fits = widget.forced || models.hubFits(spec);
+    return _ModelCard(
+      models: models,
+      spec: spec,
+      fits: fits,
+      header: header,
+      below: files.length < 2
+          ? null
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InkWell(
+                key: ValueKey('hub-files-${model.repo}'),
+                onTap: () => setState(() => _files = !_files),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    _files ? 'ファイルを閉じる' : '${spec.fileName.split('.').first.split('-').last} を自動で選びました · ほかのファイル（${files.length - 1}）',
+                    style: ts(context, 11, color: c.accent),
+                  ),
+                ),
+              ),
+              if (_files)
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final f in files)
+                    GuideChip(
+                      key: ValueKey('hub-file-${f.path}'),
+                      text: '${f.quant ?? f.fileName} ${formatGb(f.bytes)}',
+                      on: f.path == spec.fileName,
+                      onTap: () => models.chooseHubFile(model, f),
+                    ),
+                ]),
+            ]),
     );
   }
 }
@@ -225,11 +383,17 @@ class _MemoryWarningCard extends StatelessWidget {
 }
 
 class _ModelCard extends StatelessWidget {
-  const _ModelCard({required this.models, required this.spec, required this.fits});
+  const _ModelCard({required this.models, required this.spec, required this.fits, this.header, this.below});
 
   final ModelManager models;
   final ModelSpec spec;
   final bool fits;
+
+  /// Above the name (who published it, how many downloads), for a model of the ranking.
+  final Widget? header;
+
+  /// Under the card's text (the other files of the repository).
+  final Widget? below;
 
   @override
   Widget build(BuildContext context) {
@@ -257,6 +421,7 @@ class _ModelCard extends StatelessWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (header != null) ...[header!, const SizedBox(height: 3)],
                 Text(spec.displayName, style: ts(context, 15, weight: FontWeight.w600)),
                 const SizedBox(height: 3),
                 Text(
@@ -270,6 +435,7 @@ class _ModelCard extends StatelessWidget {
             const SizedBox(width: 8),
             _action(context, state, selected, usable, file),
           ]),
+          if (below != null) Padding(padding: const EdgeInsets.only(top: 6), child: below!),
           if (state is DownloadRunning) ...[
             const SizedBox(height: 10),
             LinearProgressIndicator(

@@ -5,6 +5,7 @@ import 'package:arce_ai/ai/provider_config.dart';
 import 'package:arce_ai/ai/thinking_config.dart';
 import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/engine.dart';
+import 'package:arce_ai/core/hub_ranking.dart';
 import 'package:arce_ai/core/releases.dart';
 import 'package:arce_ai/core/search.dart';
 import 'package:arce_ai/core/reply_event.dart';
@@ -32,7 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<AppController> makeApp(WidgetTester tester, {http.Client? reportClient, ReplyNotifier? notifier, Directory? workspace}) async {
   SharedPreferences.setMockInitialValues({
     // no network in tests: skip the automatic update check and the models.dev catalog
-    'settings.v1': '{"autoUpdateCheck":false,"autoCheckSelectedModel":false,"thinkingCatalogOnline":false}',
+    'settings.v1': '{"autoUpdateCheck":false,"autoCheckSelectedModel":false,"thinkingCatalogOnline":false,"hubRankingOnline":false}',
   });
   late AppController app;
   late Directory dir;
@@ -195,6 +196,91 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     final context = tester.element(find.byType(Scaffold).first);
     expect(Theme.of(context).brightness, Brightness.dark);
+  });
+
+  testWidgets('models page: the Hub ranking per size, the file that fits picked by itself, the others a tap away', (tester) async {
+    setSize(tester, const Size(411, 2400));
+    final app = await makeApp(tester);
+    final asked = <String>[];
+    app.models.hubGet = (url, headers) async {
+      asked.add(url);
+      if (url.contains('/tree/main')) {
+        return jsonEncode([
+          {'type': 'file', 'path': 'Qwen3-0.6B-Q4_K_M.gguf', 'size': 1, 'lfs': {'size': 396705472}},
+          {'type': 'file', 'path': 'Qwen3-0.6B-Q8_0.gguf', 'size': 1, 'lfs': {'size': 639446688}},
+          {'type': 'file', 'path': 'Qwen3-0.6B-BF16.gguf', 'size': 1, 'lfs': {'size': 1198182208}},
+        ]);
+      }
+      if (url.contains('num_parameters=max:1B')) {
+        return jsonEncode([
+          {'id': 'unsloth/Qwen3-0.6B-GGUF', 'downloads': 361474, 'pipeline_tag': 'text-generation'},
+          {'id': 'someone/Qwen3-0.6B-uncensored-GGUF', 'downloads': 999999, 'pipeline_tag': 'text-generation'},
+        ]);
+      }
+      if (url.contains('min:1B,max:5B')) {
+        return jsonEncode([
+          {'id': 'unsloth/Qwen3.5-4B-GGUF', 'downloads': 1798124, 'pipeline_tag': 'image-text-to-text'},
+        ]);
+      }
+      return '[]';
+    };
+    await tester.runAsync(app.models.refreshHubRanking);
+    expect(asked.where((u) => u.contains('api/models?')), hasLength(4), reason: 'one listing per size');
+    expect(app.models.hubRanking[HubSizeRange.upTo1b]!.map((m) => m.repo), ['unsloth/Qwen3-0.6B-GGUF'], reason: 'only the trusted authors');
+
+    // the page reads a repository's files when its card is shown; done here first, outside the fake clock
+    await tester.runAsync(() async {
+      for (final list in app.models.hubRanking.values) {
+        for (final model in list) {
+          await app.models.loadHubFiles(model);
+        }
+      }
+    });
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+    app.goTo(AppPage.models);
+    await tester.pumpAndSettle();
+
+    expect(find.text('モデル一覧（Hugging Face のダウンロード数順）'), findsOneWidget);
+    expect(find.textContaining('unsloth · 36.1万 ダウンロード'), findsOneWidget);
+    // the file offered is the automatic one (it depends on this machine's memory), never the unquantized BF16
+    final small = app.models.hubRanking[HubSizeRange.upTo1b]!.single;
+    final auto = app.models.hubFileOf(small)!;
+    expect(auto.quant, isNot('BF16'));
+    expect(find.text('Qwen3-0.6B ${auto.quant}'), findsOneWidget);
+    expect(find.text('組み込みのモデル'), findsOneWidget, reason: 'the built-in list stays, folded');
+
+    final other = auto.quant == 'Q8_0' ? 'Q4_K_M' : 'Q8_0';
+    await tester.tap(find.byKey(const ValueKey('hub-files-unsloth/Qwen3-0.6B-GGUF')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('hub-file-Qwen3-0.6B-$other.gguf')));
+    await tester.pumpAndSettle();
+    expect(find.text('Qwen3-0.6B $other'), findsOneWidget);
+    expect(find.widgetWithText(PrimaryButton, 'ダウンロード'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('hub-range-b1to5')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('unsloth · 180万 ダウンロード · 4B'), findsOneWidget);
+    expect(find.text('Qwen3-0.6B $other'), findsNothing);
+
+    // kept for the next start
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('hub.ranking.v1'), contains('unsloth/Qwen3.5-4B-GGUF'));
+  });
+
+  testWidgets('models page: with no ranking (offline, or not read yet) the built-in models are listed', (tester) async {
+    setSize(tester, const Size(411, 2400));
+    final app = await makeApp(tester);
+    app.models.hubGet = (url, headers) async => throw const SocketException('offline');
+    await tester.runAsync(app.models.refreshHubRanking);
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+    app.goTo(AppPage.models);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hugging Face から一覧を取れませんでした'), findsOneWidget);
+    expect(find.textContaining('まだ一覧がありません'), findsOneWidget);
+    expect(find.text(app.models.catalog.first.displayName), findsOneWidget);
+    expect(find.text('組み込みのモデル'), findsNothing);
   });
 
   testWidgets('settings page: the seven pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {

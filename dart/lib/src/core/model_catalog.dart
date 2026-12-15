@@ -200,9 +200,10 @@ abstract final class MemoryEstimator {
               contextTokens)
           .toInt();
 
-  /// Weights are mmapped, so the whole file counts; compute buffers are left out of this estimate.
+  /// Weights are mmapped, so the whole file counts; compute buffers are left out of this estimate. A model whose
+  /// layers are unknown (one from the Hub's ranking) counts a fifth of the file for its cache, as an imported file does.
   static int totalBytes(ModelSpec model, int contextTokens, KvCacheType type) =>
-      model.fileBytes + kvCacheBytes(model, contextTokens, type);
+      model.fileBytes + (model.layers == 0 ? model.fileBytes ~/ 5 : kvCacheBytes(model, contextTokens, type));
 
   /// Whether the model should be greyed out (spec §24/§60) unless Force Execution is on.
   static bool fits(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../ai/model_availability.dart' show ModelAvailability;
 import '../ai/provider_config.dart';
+import '../core/hub_ranking.dart';
 import '../core/coding_plan.dart';
 import '../core/engine.dart' show KvCacheType;
 import '../services/app_controller.dart';
@@ -552,6 +553,13 @@ class _LocalPane extends StatelessWidget {
                       trailing: SoftButton(label: 'すべて削除', onTap: app.clearKvSnapshots),
                     ),
                   ],
+                  rows.toggle('hubRankingOnline', 'HF から一覧を取る', s.hubRankingOnline, (x, v) => x.copyWith(hubRankingOnline: v),
+                      info: '起動したとき、モデル管理の一覧を Hugging Face から取ります（GGUF のダウンロード数順、サイズごと）。公開の一覧を読むだけで、何も送りません。'
+                          'オフのときは、前に取った一覧か組み込みのモデルを出します。'),
+                  rows.text('hubAuthors', '一覧の公開元', s.hubAuthors.join(', '), HubRanking.defaultAuthors.take(3).join(', '),
+                      (x, v) => x.copyWith(hubAuthors: HubRanking.parseAuthors(v)),
+                      maxLines: 3,
+                      info: '一覧に出す Hugging Face のアカウントです（カンマ区切り）。既定はモデルの公式と主要な量子化元（${HubRanking.defaultAuthors.join(', ')}）。空にすると既定に戻ります。次に一覧を取るときに反映されます。'),
                   rows.toggle('forceExecution', '強制実行', s.forceExecution, (x, v) => x.copyWith(forceExecution: v),
                       info: 'メモリ不足の警告があっても、モデルの選択を許可します。', last: true),
                 ],

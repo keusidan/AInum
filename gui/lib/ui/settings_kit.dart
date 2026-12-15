@@ -341,7 +341,7 @@ class NumberGuide extends StatelessWidget {
       const SizedBox(height: 4),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final v in values)
-          _GuideChip(
+          GuideChip(
             key: ValueKey('chip-$v'),
             text: label(v) == '$v' ? '$v${unit.trim().isEmpty ? '' : unit}' : label(v),
             on: v == value,
@@ -352,8 +352,10 @@ class NumberGuide extends StatelessWidget {
   }
 }
 
-class _GuideChip extends StatelessWidget {
-  const _GuideChip({super.key, required this.text, required this.on, required this.onTap});
+/// A small choice: a guide value of a number, a size of the model list, a file of a model.
+class GuideChip extends StatelessWidget {
+  const GuideChip({super.key, required this.text, required this.on, required this.onTap});
+
   final String text;
   final bool on;
   final VoidCallback onTap;

@@ -10,6 +10,7 @@ import '../core/coding_plan.dart';
 import '../core/dangerous_commands.dart';
 import '../core/compaction.dart';
 import '../core/engine.dart';
+import '../core/hub_ranking.dart';
 import '../core/protocol.dart' show ToolApproval;
 import '../core/search.dart';
 import '../core/shell_secrets.dart';
@@ -142,6 +143,8 @@ class AppSettings {
     this.autoFetchModelInfo = true,
     this.fetchModelInfoFromHub = true,
     this.thinkingCatalogOnline = true,
+    this.hubRankingOnline = true,
+    this.hubAuthors = HubRanking.defaultAuthors,
     this.shellEnabled = true,
     this.shellConfirm = false,
     this.shellConfirmAfterExternal = true,
@@ -486,6 +489,12 @@ class AppSettings {
   /// whose way of sending thinking is not chosen takes it. Only a GET of the catalog; nothing is sent.
   final bool thinkingCatalogOnline;
 
+  /// Read the model list (the GGUF repositories by downloads, per size) from the Hugging Face Hub when the app starts.
+  final bool hubRankingOnline;
+
+  /// Whose repositories the model list shows: the model makers and the quantizers the user trusts.
+  final List<String> hubAuthors;
+
   // ---- the Linux environment (Android only) ----
 
   /// Offer `run_command` to the model at all. Off hides the tool and refuses to run one.
@@ -760,6 +769,8 @@ class AppSettings {
     bool? autoFetchModelInfo,
     bool? fetchModelInfoFromHub,
     bool? thinkingCatalogOnline,
+    bool? hubRankingOnline,
+    List<String>? hubAuthors,
     bool? shellEnabled,
     bool? shellConfirm,
     bool? shellConfirmAfterExternal,
@@ -919,6 +930,8 @@ class AppSettings {
     autoFetchModelInfo: autoFetchModelInfo ?? this.autoFetchModelInfo,
     fetchModelInfoFromHub: fetchModelInfoFromHub ?? this.fetchModelInfoFromHub,
     thinkingCatalogOnline: thinkingCatalogOnline ?? this.thinkingCatalogOnline,
+    hubRankingOnline: hubRankingOnline ?? this.hubRankingOnline,
+    hubAuthors: hubAuthors ?? this.hubAuthors,
     shellEnabled: shellEnabled ?? this.shellEnabled,
     shellConfirm: shellConfirm ?? this.shellConfirm,
     shellConfirmAfterExternal: shellConfirmAfterExternal ?? this.shellConfirmAfterExternal,
@@ -1080,6 +1093,8 @@ class AppSettings {
     'autoFetchModelInfo': autoFetchModelInfo,
     'fetchModelInfoFromHub': fetchModelInfoFromHub,
     'thinkingCatalogOnline': thinkingCatalogOnline,
+    'hubRankingOnline': hubRankingOnline,
+    'hubAuthors': hubAuthors,
     'shellEnabled': shellEnabled,
     'shellConfirm': shellConfirm,
     'shellConfirmAlways': shellConfirm,
@@ -1273,6 +1288,13 @@ class AppSettings {
       autoFetchModelInfo: flag('autoFetchModelInfo', d.autoFetchModelInfo),
       fetchModelInfoFromHub: flag('fetchModelInfoFromHub', d.fetchModelInfoFromHub),
       thinkingCatalogOnline: flag('thinkingCatalogOnline', d.thinkingCatalogOnline),
+      hubRankingOnline: flag('hubRankingOnline', d.hubRankingOnline),
+      hubAuthors: json['hubAuthors'] is List
+          ? [
+              for (final a in json['hubAuthors'] as List)
+                if (a is String && a.trim().isNotEmpty) a.trim(),
+            ]
+          : d.hubAuthors,
       shellEnabled: flag('shellEnabled', d.shellEnabled),
       // 0.12.1 saved its own default (true) with every settings write; that was never a choice, and the
       // user asked for commands inside the environment to run without asking

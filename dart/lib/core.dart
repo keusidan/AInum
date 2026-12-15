@@ -10,6 +10,7 @@ export 'src/core/error_report.dart';
 export 'src/core/generation.dart';
 export 'src/core/http_get.dart';
 export 'src/core/markdown_lite.dart';
+export 'src/core/hub_ranking.dart';
 export 'src/core/model_catalog.dart';
 export 'src/core/page_blocks.dart';
 export 'src/core/plan_graph.dart';

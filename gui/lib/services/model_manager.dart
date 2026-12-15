@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/engine.dart';
+import '../core/http_get.dart';
+import '../core/hub_ranking.dart';
 import '../core/model_catalog.dart';
 import '../engine/native_engine.dart';
 import 'device_info.dart';
@@ -83,6 +88,7 @@ class ModelManager extends ChangeNotifier {
     final dir = Directory('${support.path}${Platform.pathSeparator}models');
     final manager = ModelManager._(dir, engine, settings, device, foreground);
     manager._soc = await device.soc();
+    await manager.loadHubRanking();
     await manager.refresh();
     await manager.restoreDownloads();
     return manager;
@@ -127,6 +133,151 @@ class ModelManager extends ChangeNotifier {
       ];
 
   ModelSpec get basic => ModelCatalog.basic;
+
+  // ------------------------------------------------------------------ the model list from the Hub
+
+  static const _hubRankingKey = 'hub.ranking.v1';
+  static const _hubRankingAtKey = 'hub.ranking.at';
+  static const _hubStartedKey = 'hub.started.v1';
+
+  /// How the Hub is read; tests put a fake here.
+  HttpGet? hubGet;
+
+  /// The ranking per size, as last read (or kept from the last start); empty before the first read.
+  Map<HubSizeRange, List<HubRankedModel>> hubRanking = const {};
+
+  /// When [hubRanking] was read.
+  DateTime? hubRankingAt;
+  bool hubLoading = false;
+
+  /// Why the last read failed (the list shown is then the kept one, or the built-in one).
+  String? hubError;
+
+  /// The GGUF files of the repositories looked at, by repository.
+  final Map<String, List<HubFile>> hubFiles = {};
+  final Set<String> _hubFilesLoading = {};
+
+  /// The file the user picked for a repository (else the automatic one).
+  final Map<String, String> hubChoice = {};
+
+  /// The Hub's models whose download was started here, so that a paused one can be resumed after a restart.
+  final Map<String, ModelSpec> _hubStarted = {};
+  int? _memoryTotal;
+
+  HttpGet _hubHttp() =>
+      hubGet ??
+      (url, headers) async {
+        final response = await http.get(Uri.parse(url), headers: {'User-Agent': 'AInum', ...headers}).timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200) throw HttpStatusException(response.statusCode, 'HTTP ${response.statusCode}');
+        return utf8.decode(response.bodyBytes);
+      };
+
+  /// Reads the kept ranking and the Hub models whose download was started (at start, before any network).
+  Future<void> loadHubRanking() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final kept = jsonDecode(prefs.getString(_hubRankingKey) ?? '{}');
+      if (kept is Map) {
+        hubRanking = {
+          for (final e in kept.entries)
+            if (HubSizeRange.byName('${e.key}') case final range? when e.value is List)
+              range: [for (final m in e.value as List) ?HubRankedModel.fromJson(m)],
+        };
+      }
+      final at = prefs.getInt(_hubRankingAtKey);
+      hubRankingAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+      final started = jsonDecode(prefs.getString(_hubStartedKey) ?? '[]');
+      if (started is List) {
+        for (final s in started) {
+          if (s is! Map) continue;
+          final model = HubRankedModel.fromJson({'id': s['repo'], 'd': 0});
+          final path = s['path'], bytes = s['bytes'];
+          if (model == null || path is! String || bytes is! num) continue;
+          final spec = HubRanking.spec(model, HubFile(path, bytes.toInt()));
+          _hubStarted[spec.id] = spec;
+        }
+      }
+    } catch (e) {
+      debugPrint('could not read the kept model list: $e');
+    }
+  }
+
+  /// Reads the ranking of every size from the Hub (only GETs of the public listing; nothing about the user is
+  /// sent) and keeps it for the next start. A failure keeps what was shown and says why in [hubError].
+  Future<void> refreshHubRanking() async {
+    if (hubLoading) return;
+    hubLoading = true;
+    hubError = null;
+    notifyListeners();
+    final get = _hubHttp();
+    final authors = _settings.value.hubAuthors;
+    final fresh = <HubSizeRange, List<HubRankedModel>>{};
+    try {
+      for (final range in HubSizeRange.values) {
+        fresh[range] = await HubRanking.fetch(get, range, authors: authors);
+      }
+      hubRanking = fresh;
+      hubRankingAt = DateTime.now();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_hubRankingKey, jsonEncode({for (final e in fresh.entries) e.key.name: [for (final m in e.value) m.toJson()]}));
+      await prefs.setInt(_hubRankingAtKey, hubRankingAt!.millisecondsSinceEpoch);
+    } catch (e) {
+      hubError = 'Hugging Face から一覧を取れませんでした（$e）';
+    } finally {
+      hubLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Reads the files of [model]'s repository once (for its sizes and the automatic choice).
+  Future<void> loadHubFiles(HubRankedModel model) async {
+    if (hubFiles.containsKey(model.repo) || _hubFilesLoading.contains(model.repo)) return;
+    _hubFilesLoading.add(model.repo);
+    try {
+      _memoryTotal ??= (await _device.memory())?.totalBytes;
+      hubFiles[model.repo] = await HubRanking.files(_hubHttp(), model.repo);
+    } catch (e) {
+      debugPrint('could not list the files of ${model.repo}: $e');
+    } finally {
+      _hubFilesLoading.remove(model.repo);
+      notifyListeners();
+    }
+  }
+
+  /// The file offered for [model]: the user's pick, else the largest that fits this device (see [HubRanking.pick]).
+  HubFile? hubFileOf(HubRankedModel model) {
+    final files = hubFiles[model.repo];
+    if (files == null) return null;
+    final chosen = hubChoice[model.repo];
+    for (final f in files) {
+      if (f.path == chosen) return f;
+    }
+    return HubRanking.pick(files, memoryBytes: _memoryTotal);
+  }
+
+  /// Whether a file of the ranking fits this device's memory (the file plus a fifth); true when the memory is unknown.
+  bool hubFits(ModelSpec spec) => _memoryTotal == null || MemoryEstimator.totalBytes(spec, 0, KvCacheType.f16) <= _memoryTotal!;
+
+  void chooseHubFile(HubRankedModel model, HubFile file) {
+    hubChoice[model.repo] = file.path;
+    notifyListeners();
+  }
+
+  /// The catalog entry for [model]'s offered file, once its files are known.
+  ModelSpec? hubSpec(HubRankedModel model) {
+    final file = hubFileOf(model);
+    return file == null ? null : HubRanking.spec(model, file);
+  }
+
+  Future<void> _rememberHubStart(ModelSpec spec) async {
+    if (!spec.id.startsWith('hub:') || _hubStarted.containsKey(spec.id)) return;
+    _hubStarted[spec.id] = spec;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _hubStartedKey,
+      jsonEncode([for (final s in _hubStarted.values) {'repo': s.hfRepo, 'path': s.fileName, 'bytes': s.fileBytes}]),
+    );
+  }
 
   bool get isLoaded => loadedPath != null;
 
@@ -291,7 +442,7 @@ class ModelManager extends ChangeNotifier {
   /// Puts back what a closed app left: a partly downloaded model shows as paused (with the bytes it
   /// has), and a download that was running when the app was closed is the ones in [interrupted].
   Future<void> restoreDownloads() async {
-    for (final spec in catalog) {
+    for (final spec in [...catalog, ..._hubStarted.values]) {
       if (downloads.containsKey(spec.id) || await _downloader.target(spec).exists()) continue;
       final bytes = await _downloader.downloadedBytes(spec);
       final wasRunning = await _runningMarker(spec).exists();
@@ -319,6 +470,7 @@ class ModelManager extends ChangeNotifier {
   Future<void> startDownload(ModelSpec spec, {bool loadWhenDone = false}) async {
     if (_cancels.containsKey(spec.id)) return;
     final cancel = _cancels[spec.id] = CancelToken();
+    await _rememberHubStart(spec);
     await _foreground?.start(ForegroundReason.modelDownload);
     final marker = _runningMarker(spec);
     try {
