@@ -6,8 +6,8 @@ use ratatui::style::{Color, Modifier, Style};
 
 use crate::theme::{ColorDepth, Rgb, Theme, Token};
 
-/// The brand gradient of the X mark: violet to blue (truecolor only).
-pub const BRAND_FROM: Rgb = Rgb(0x7A, 0x35, 0xB0);
+/// The brand gradient of the X mark, as on the app icon: violet to blue (truecolor only).
+pub const BRAND_FROM: Rgb = Rgb(0xC9, 0x95, 0xEA);
 pub const BRAND_TO: Rgb = Rgb(0x10, 0x90, 0xFF);
 
 #[derive(Clone, Copy, Debug)]
@@ -78,10 +78,15 @@ impl Styles {
 
     /// The colour of column [i] of [n] on the brand gradient; None unless truecolor.
     pub fn brand(&self, i: usize, n: usize) -> Option<Color> {
+        self.brand_at(if n <= 1 { 0.0 } else { i as f32 / (n - 1) as f32 })
+    }
+
+    /// The colour at [t] (0 = violet, 1 = blue, clamped) on the brand gradient; None unless truecolor.
+    pub fn brand_at(&self, t: f32) -> Option<Color> {
         if !self.truecolor() {
             return None;
         }
-        let t = if n <= 1 { 0.0 } else { i as f32 / (n - 1) as f32 };
+        let t = t.clamp(0.0, 1.0);
         let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
         Some(Color::Rgb(mix(BRAND_FROM.0, BRAND_TO.0), mix(BRAND_FROM.1, BRAND_TO.1), mix(BRAND_FROM.2, BRAND_TO.2)))
     }
@@ -114,9 +119,14 @@ mod tests {
     #[test]
     fn brand_gradient_runs_violet_to_blue_in_truecolor_only() {
         let s = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::TrueColor });
-        assert_eq!(s.brand(0, 8), Some(Color::Rgb(0x7A, 0x35, 0xB0)));
+        assert_eq!(s.brand(0, 8), Some(Color::Rgb(0xC9, 0x95, 0xEA)));
         assert_eq!(s.brand(7, 8), Some(Color::Rgb(0x10, 0x90, 0xFF)));
+        assert_eq!(s.brand_at(0.0), Some(Color::Rgb(0xC9, 0x95, 0xEA)));
+        assert_eq!(s.brand_at(1.0), Some(Color::Rgb(0x10, 0x90, 0xFF)));
+        assert_eq!(s.brand_at(-3.0), s.brand_at(0.0));
+        assert_eq!(s.brand_at(9.0), s.brand_at(1.0));
         let s256 = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::Ansi256 });
         assert_eq!(s256.brand(3, 8), None);
+        assert_eq!(s256.brand_at(0.5), None);
     }
 }

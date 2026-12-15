@@ -539,12 +539,29 @@ fn render_block(b: &Block, ctx: &Ctx) -> Vec<Line<'static>> {
     }
 }
 
-/// The X mark of the brand, drawn in block letters.
-const X_MARK: [&str; 5] = ["██╗  ██╗", "╚██╗██╔╝", " ╚███╔╝ ", " ██╔██╗ ", "██╔╝ ██╗"];
+/// The X mark of the brand: the app icon's 5 x 5 pixel X, one terminal cell per pixel (a cell is
+/// about twice as tall as wide, like the icon's pixels). Flat, with no shadow strokes.
+const X_MARK: [&str; 5] = ["█   █", " █ █ ", "  █  ", " █ █ ", "█   █"];
+
+/// Where half-row [h] of the mark sits on the icon's gradient: blue (1) across the middle row,
+/// violet (0) at the four tips.
+fn mark_gradient(h: usize) -> f32 {
+    let halves = (X_MARK.len() * 2) as f32;
+    let from_middle = ((h as f32 + 0.5) - halves / 2.0).abs() - 0.5;
+    1.0 - from_middle / (halves / 2.0 - 1.0)
+}
+
+/// One pixel of the mark. In truecolor it is an upper half block whose two halves take the colours
+/// of their own half-rows, so the gradient runs in half-row steps; otherwise a full block in one colour.
+fn mark_pixel(st: &Styles, row: usize) -> Span<'static> {
+    match (st.brand_at(mark_gradient(row * 2)), st.brand_at(mark_gradient(row * 2 + 1))) {
+        (Some(top), Some(bottom)) => Span::styled("▀", Style::default().fg(top).bg(bottom)),
+        _ => Span::styled("█", st.fg(Token::Accent)),
+    }
+}
 
 fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = vec![];
-    let cols = X_MARK[0].chars().count();
     let info: Vec<Line<'static>> = vec![
         Line::from(vec![Span::styled("AInum", st.bold(Token::Ink)), Span::styled(format!("  cli {}", w.version), st.fg(Token::Faint))]),
         Line::from(Span::styled(format!("Model   {}", w.model), st.fg(Token::Muted))),
@@ -554,12 +571,8 @@ fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> 
     ];
     for (i, row) in X_MARK.iter().enumerate() {
         let mut spans: Vec<Span<'static>> = vec![];
-        for (c, ch) in row.chars().enumerate() {
-            let style = match st.brand(c, cols) {
-                Some(color) => Style::default().fg(color),
-                None => st.fg(Token::Accent),
-            };
-            spans.push(Span::styled(ch.to_string(), style));
+        for ch in row.chars() {
+            spans.push(if ch == ' ' { Span::raw(" ") } else { mark_pixel(st, i) });
         }
         spans.push(Span::raw("   "));
         if let Some(l) = info.get(i) {
@@ -728,16 +741,73 @@ mod tests {
 
     #[test]
     fn welcome_shows_the_mark_with_a_gradient_only_in_truecolor() {
+        use ratatui::style::Color;
         let wl = Welcome { version: "0.1.0".into(), model: "demo|arce-demo".into(), cwd: "~/p".into(), demo: true, instructions: vec![] };
         let tc = styles();
         let lines = welcome_lines(&tc, &wl, 80);
         assert!(lines.len() >= 5);
-        let first_colors: Vec<_> = lines[0].spans.iter().take(8).filter_map(|s| s.style.fg).collect();
-        assert_eq!(first_colors.first(), Some(&ratatui::style::Color::Rgb(0x7A, 0x35, 0xB0)));
-        assert_eq!(first_colors.last(), Some(&ratatui::style::Color::Rgb(0x10, 0x90, 0xFF)));
+        let width_of_mark = X_MARK[0].chars().count();
+        let mark = |l: &Line<'static>| l.spans.iter().take(width_of_mark).cloned().collect::<Vec<_>>();
+        // the tips are violet (#c995ea) on top, the middle row blue (#1090ff) in both halves
+        let top = mark(&lines[0]);
+        assert_eq!(top[0].style.fg, Some(Color::Rgb(0xC9, 0x95, 0xEA)));
+        assert_eq!(top[4].style.fg, Some(Color::Rgb(0xC9, 0x95, 0xEA)));
+        let middle = mark(&lines[2]);
+        assert_eq!(middle[2].style.fg, Some(Color::Rgb(0x10, 0x90, 0xFF)));
+        assert_eq!(middle[2].style.bg, Some(Color::Rgb(0x10, 0x90, 0xFF)));
+        let bottom = mark(&lines[4]);
+        assert_eq!(bottom[0].style.bg, Some(Color::Rgb(0xC9, 0x95, 0xEA)));
+        // the gradient changes from row to row, symmetric around the middle
+        assert_ne!(top[0].style.bg, middle[2].style.fg);
+        assert_eq!(top[0].style.fg, bottom[0].style.bg);
+        assert_eq!(top[0].style.bg, bottom[0].style.fg);
         let plain = Styles::new(Theme::plain());
         let lines = welcome_lines(&plain, &wl, 80);
-        assert!(lines[0].spans.iter().all(|s| s.style.fg.is_none()));
+        assert!(lines[0].spans.iter().all(|s| s.style.fg.is_none() && s.style.bg.is_none()));
         assert!(texts(&lines).join("\n").contains("AInum"));
+    }
+
+    #[test]
+    fn the_mark_is_a_flat_pixel_x_without_shadow_strokes() {
+        let wl = Welcome { version: "0.1.0".into(), model: "m".into(), cwd: "~".into(), demo: false, instructions: vec![] };
+        for st in [styles(), Styles::new(Theme::plain()), Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::Ansi256 })] {
+            let lines = welcome_lines(&st, &wl, 80);
+            let marks: Vec<String> = texts(&lines).iter().take(X_MARK.len()).map(|l| l.chars().take(5).collect()).collect();
+            for m in &marks {
+                assert!(m.chars().all(|c| matches!(c, '█' | '▀' | '▄' | ' ')), "{m:?}");
+                assert!(!m.chars().any(|c| "╗╚═╔╝║".contains(c)), "{m:?}");
+            }
+            // the X: tips in the corners, the crossing in the middle
+            let filled = |r: usize, c: usize| marks[r].chars().nth(c).is_some_and(|ch| ch != ' ');
+            for (r, c) in [(0, 0), (0, 4), (1, 1), (1, 3), (2, 2), (3, 1), (3, 3), (4, 0), (4, 4)] {
+                assert!(filled(r, c), "pixel {r},{c} of {marks:?}");
+            }
+            assert!(!filled(0, 2) && !filled(2, 0) && !filled(2, 4) && !filled(4, 2));
+        }
+        for row in X_MARK {
+            assert_eq!(row.chars().count(), 5);
+        }
+        assert_eq!(mark_gradient(0), 0.0);
+        assert_eq!(mark_gradient(4), 1.0);
+        assert_eq!(mark_gradient(5), 1.0);
+        assert_eq!(mark_gradient(9), 0.0);
+    }
+
+    #[test]
+    fn the_mark_test_backend_render_has_no_box_drawing() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use ratatui::widgets::Paragraph;
+        let wl = Welcome { version: "0.1.0".into(), model: "m".into(), cwd: "~".into(), demo: false, instructions: vec![] };
+        let st = styles();
+        let lines = welcome_lines(&st, &wl, 60);
+        let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
+        term.draw(|f| f.render_widget(Paragraph::new(lines.clone()), f.area())).unwrap();
+        let buf = term.backend().buffer().clone();
+        let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert!(!screen.chars().any(|c| "╗╚═╔╝".contains(c)), "{screen}");
+        assert_eq!(buf[(0, 0)].symbol(), "▀");
+        assert_eq!(buf[(2, 2)].symbol(), "▀");
+        assert_eq!(buf[(2, 2)].fg, ratatui::style::Color::Rgb(0x10, 0x90, 0xFF));
     }
 }

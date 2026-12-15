@@ -502,7 +502,9 @@ mod tests {
         assert!(rows[0].contains("AInum") && rows[0].contains("/work/app") && rows[0].contains("⎇ main"), "{all}");
         assert!(rows[0].contains("ollama|llama3.1:8b") && rows[0].contains("local"), "{all}");
         // the splash is the first thing in the conversation
-        assert!(all.contains("██╗  ██╗"), "{all}");
+        // (the flat pixel X: tips, then the crossing, with no box-drawing shadow)
+        assert!(rows.iter().any(|r| r.contains("█   █")) && rows.iter().any(|r| r.contains("  █  ")), "{all}");
+        assert!(!all.contains('╗') && !all.contains('╚'), "{all}");
         // the input box sits above the status bar, three rows high when empty
         assert!(rows[20].starts_with('┌') && rows[22].starts_with('└'), "{all}");
         assert!(rows[21].contains("Type a message"), "{all}");
