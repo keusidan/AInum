@@ -1,0 +1,141 @@
+# Builds the browser version and adds it to its own release web-v<version> (the other platforms have theirs).
+#
+# WHEN IT RUNS. As the other release workflows (see release-linux.yml): a push to `main` that changes
+# gui/pubspec.yaml, a push of the tag web-v<version> that main already contains, or a manual run (a dry
+# run builds only, on any branch). A real run on any other branch is refused (.github/actions/prepare).
+#
+# WHAT IT PUBLISHES. AInum-v<version>-web.zip (the files of build/web at the top) and its .sha256; this is
+# what `ainum web` downloads and serves on the user's computer.
+#
+# GITHUB PAGES. The job `pages` also puts the same version on the repository's GitHub Pages site, under
+# /<repository>/. It runs only when the repository variable AINUM_PAGES is "true" (Settings -> Secrets and
+# variables -> Actions -> Variables) and Pages is set to "GitHub Actions" (Settings -> Pages).
+name: Release Web
+
+on:
+  push:
+    branches: [main]
+    paths: [gui/pubspec.yaml]
+    tags: ["web-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without 'v' (e.g. 0.5.0). Empty = the version in gui/pubspec.yaml"
+        required: false
+      dry_run:
+        description: "Build only: nothing is published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read # the jobs ask for more themselves (only the ones that publish write)
+
+concurrency:
+  group: release-web-${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && github.run_id || 'publish' }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.47.6"
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.p.outputs.version }}
+      tag: ${{ steps.p.outputs.tag }}
+      build_number: ${{ steps.p.outputs.build_number }}
+      release: ${{ steps.p.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        uses: ./.github/actions/prepare
+        with:
+          platform: web
+          suffix: -web.zip
+          version: ${{ inputs.version }}
+          dry-run: ${{ env.DRY_RUN }}
+          token: ${{ github.token }}
+
+  web:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    permissions:
+      contents: write # create the release and its tag (the publish step)
+    defaults:
+      run:
+        working-directory: gui # the Flutter app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # the files are served from the app itself, never from a CDN
+      - run: >
+          flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+          --build-name ${{ needs.prepare.outputs.version }}
+          --build-number ${{ needs.prepare.outputs.build_number }}
+      - name: Collect
+        run: |
+          name="AInum-v${{ needs.prepare.outputs.version }}-web.zip"
+          mkdir -p dist
+          # the files of build/web at the top: ainum web looks for index.html there
+          (cd build/web && zip -qr "../../dist/$name" .)
+          (cd dist && sha256sum "$name" > "$name.sha256")
+          unzip -l "dist/$name" | grep -q ' index.html$' || { echo "::error::index.html is not at the top"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: gui/dist/
+          retention-days: 7
+      - name: Publish
+        if: env.DRY_RUN != 'true'
+        uses: ./.github/actions/publish
+        with:
+          tag: ${{ needs.prepare.outputs.tag }}
+          dir: gui/dist
+          title: AInum v${{ needs.prepare.outputs.version }} (Web)
+          latest: "false" # only the Android release is "latest": the earlier native app reads /releases/latest
+
+  pages:
+    needs: [prepare, web]
+    if: needs.prepare.outputs.release == 'true' && vars.AINUM_PAGES == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    permissions:
+      pages: write # deploy to GitHub Pages
+      id-token: write # the deployment proves it comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: gui
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('gui/pubspec.lock') }}
+      - run: flutter pub get
+      # the site is served under /<repository>/
+      - run: >
+          flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+          --base-href "/${{ github.event.repository.name }}/"
+          --build-name ${{ needs.prepare.outputs.version }}
+          --build-number ${{ needs.prepare.outputs.build_number }}
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: gui/build/web
+      - id: deploy
+        uses: actions/deploy-pages@v4
