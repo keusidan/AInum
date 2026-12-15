@@ -155,7 +155,7 @@ void main() {
           ),
         ],
       );
-      final router = settings.providers(base: [saved]).first;
+      final router = settings.providers(base: [saved])!.first;
       expect(router.label, 'Router', reason: 'the file wins for a shared field');
       expect(router.baseUrl, 'https://router.example/v1');
       expect((router.api, router.background, router.autoFetchModels, router.catalogAt), (ProviderApi.responses, true, false, 42));
@@ -179,7 +179,7 @@ void main() {
           ModelConfig(id: 'vendor/model-b', name: 'b'),
         ],
       );
-      final read = settings.providers(base: [mixed]).first;
+      final read = settings.providers(base: [mixed])!.first;
       expect(read.models.map((m) => m.toolStyle), [ToolStyle.text, ToolStyle.auto]);
 
       // writing mixed styles leaves the file's word alone; agreeing ones become it
