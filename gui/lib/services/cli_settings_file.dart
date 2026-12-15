@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'host.dart';
 
-/// What [CliSettingsFile.read] found.
+/// What [CliSettingsSource.read] found.
 class CliSettingsText {
   const CliSettingsText(this.text, {required this.changed});
 
@@ -12,6 +12,21 @@ class CliSettingsText {
   final bool changed;
 }
 
+/// Where the command line's settings are read and written: its file on this device
+/// ([CliSettingsFile]), or, in the browser version served by `ainum web`, that command line's file
+/// through the server.
+abstract interface class CliSettingsSource {
+  /// Where the file is, as shown to the user.
+  String get path;
+
+  /// The file's text, or null when there is no file. [CliSettingsText.changed] says whether it is
+  /// another file than the one read or written last.
+  Future<CliSettingsText?> read();
+
+  /// Replaces the whole file with [text].
+  Future<void> write(String text);
+}
+
 /// The command line's own settings file (`settings.toml`), where the app keeps the model settings
 /// it shares with the command line.
 ///
@@ -20,7 +35,7 @@ class CliSettingsText {
 /// `$XDG_CONFIG_HOME` or `~/.config`; macOS: `~/Library/Application Support`; Windows: `%APPDATA%`).
 /// On Android the command line runs in the app's Linux environment, whose home is the folder
 /// `home` of the app's workspace. iOS and the web have no command line: nothing is shared there.
-class CliSettingsFile {
+class CliSettingsFile implements CliSettingsSource {
   CliSettingsFile(this.file);
 
   final File file;
@@ -28,6 +43,7 @@ class CliSettingsFile {
   DateTime? _modified;
   int? _length;
 
+  @override
   String get path => file.path;
 
   /// The file for this device, or null where there is none (iOS, the web, and widget tests, which
@@ -88,6 +104,7 @@ class CliSettingsFile {
 
   /// The file's text, or null when there is no file. [CliSettingsText.changed] says whether it is
   /// another file than the one this object read or wrote last.
+  @override
   Future<CliSettingsText?> read() async {
     final FileStat stat;
     try {
@@ -110,6 +127,7 @@ class CliSettingsFile {
   /// Replaces the file with [text] in one step: a temporary file in the same folder is written
   /// first and then renamed over it, so the command line never reads half a file. The folder is
   /// made when it is missing.
+  @override
   Future<void> write(String text) async {
     final dir = file.parent;
     await dir.create(recursive: true);

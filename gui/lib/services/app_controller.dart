@@ -65,6 +65,7 @@ import 'preview_server.dart';
 import 'chat_handle.dart';
 import 'cli_keys.dart';
 import 'cli_settings_file.dart';
+import 'local_server.dart';
 import 'provider_store.dart';
 import 'session_engine.dart';
 import 'settings.dart';
@@ -337,9 +338,11 @@ class AppController extends ChangeNotifier {
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
     final providers = await ProviderStore.load(
-      cliSettings: CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
+      cliSettings: LocalServer.current?.settings ?? CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
       cliKeys: await CliKeys.detect(),
     );
+    // the browser version served by `ainum web`: the keys stay with that command line
+    providers.serverKeyIds = LocalServer.current?.keyIds ?? const {};
     final device = DeviceInfoService();
     final native = NativeEngine();
     final foreground = ForegroundService();

@@ -34,7 +34,7 @@ class ProviderStore extends ChangeNotifier {
   ProviderStore(
     this._prefs, {
     FlutterSecureStorage? secure,
-    CliSettingsFile? cliSettings,
+    CliSettingsSource? cliSettings,
     this._cliKeys,
   }) : _secure =
            secure ??
@@ -65,7 +65,7 @@ class ProviderStore extends ChangeNotifier {
 
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secure;
-  final CliSettingsFile? _cliFile;
+  final CliSettingsSource? _cliFile;
   final CliKeys? _cliKeys;
 
   /// The file could not be read: nothing is written into it until it reads again.
@@ -125,13 +125,17 @@ class ProviderStore extends ChangeNotifier {
   /// The key of [id]; empty when none is set, or when secure storage is unavailable here.
   String keyOf(String id) => _keys[id] ?? '';
 
-  bool hasKey(String id) => keyOf(id).trim().isNotEmpty;
+  /// The providers whose key only the command line behind `ainum web` holds: the browser never sees
+  /// it, and the server adds it to each request for that provider.
+  Set<String> serverKeyIds = const {};
+
+  bool hasKey(String id) => keyOf(id).trim().isNotEmpty || serverKeyIds.contains(id);
 
   /// [cliSettings] and [cliKeys] share the settings and the keys with the command line (see the
   /// class); without them the app keeps everything itself.
   static Future<ProviderStore> load({
     FlutterSecureStorage? secure,
-    CliSettingsFile? cliSettings,
+    CliSettingsSource? cliSettings,
     CliKeys? cliKeys,
   }) async {
     final store = ProviderStore(
