@@ -15,6 +15,8 @@ Future<void> main() async {
   if (server == null) {
     start();
   } else {
+    // the check in CI reads this from the browser console
+    debugPrint('AInum: served by ainum web');
     http.runWithClient(start, server.client);
   }
 }
