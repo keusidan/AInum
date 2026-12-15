@@ -25,6 +25,21 @@ Cargo の workspace は `rust` `cli` `ainum` `relay` です。GUI は Flutter �
 
 ## インストール
 
+### デスクトップアプリに同梱の CLI
+
+Windows・macOS・Linux の GUI アプリのリリースには、どれにも CLI（`ainum` と `arce`）が `bin/` フォルダに入っています（Linux は `bin/ainum`、Windows は `bin\ainum.exe`、macOS は `AInum.app/Contents/Resources/bin/ainum`）。PATH に足すには:
+
+```sh
+<アプリのフォルダ>/bin/ainum path --add    # シェルの起動ファイル（Windows はユーザーの Path）に足す。もう一度実行しても何もしない
+<アプリのフォルダ>/bin/ainum path          # 足す行を表示するだけ（自分で足すとき）
+```
+
+`ainum --help` の最後にも、このインストールでの足し方が出ます。足したあとは新しいターミナルを開いてください。同梱の CLI はアプリといっしょに更新されるので、`ainum update` は自分を置き換えず、アプリの更新を案内します。`ainum gui` はまず隣のアプリを起動します。
+
+Android では、アプリの Linux 環境に `ainum` と `arce` が最初から入っていて、PATH も通っています。
+
+### CLI だけを入れる
+
 macOS / Linux。ダウンロードして中身を読んでから実行してください（ネットワークから直接シェルに流し込むことはしません）。
 
 ```sh
@@ -65,6 +80,7 @@ git diff | ainum -p "この差分をレビューして"
 |---|---|
 | `ainum gui` | インストール済みの GUI アプリを探して起動（PATH の `ainum-gui`、各 OS の標準の場所、環境変数 `AINUM_GUI`）。無ければダウンロード先を表示 |
 | `ainum update [--check]` | このリポジトリの最新の `ainum-v*` リリースに更新。SHA-256 を照合してから置き換える。`--check` は確かめるだけ |
+| `ainum path [--add]` | このプログラムのフォルダと、PATH に入っているかを表示し、足すコマンドを示す。`--add` で実際に足す（ユーザーの設定だけ。何度実行しても同じ） |
 | `ainum doctor` | 版、設定の場所、`arce` / GUI / relay があるか、端末の機能を表示してから、`arce doctor` を実行 |
 | `ainum relay [引数]` | 共同利用の relay を起動（relay は `ainum` に内蔵。`--listen` などの引数と `AINUM_RELAY_*` 環境変数が使える） |
 | `ainum share ...` | 共同利用：自分のキーを人に使わせる（`share owner ...`）、人のキーを借りる（`share join <招待>`）。キーは渡さず、持ち主の側が代わりに送る |

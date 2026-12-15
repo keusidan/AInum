@@ -60,11 +60,31 @@ fn exists_mark(p: &Path) -> &'static str {
     if p.exists() { "(exists)" } else { "(not yet created)" }
 }
 
+/// The "On PATH" line(s) of the report: whether the folder holding this program is on PATH, and the
+/// command that adds it when it is not.
+pub fn path_lines(st: &crate::path::Status) -> Vec<String> {
+    use crate::path::How;
+    match (&st.how, &st.on_path) {
+        (How::Android, _) => vec!["On PATH      yes (the app's Linux environment has `ainum` and `arce`)".into()],
+        (_, Some(entry)) => vec![format!("On PATH      yes ({})", entry.display())],
+        (How::Unknown, None) => vec![format!("On PATH      no; add {} to PATH in your shell's startup file", st.dir.display())],
+        (_, None) => vec![
+            format!("On PATH      no ({} is not on PATH)", st.dir.display()),
+            format!("             add it: ainum path --add   or: {}", st.command()),
+        ],
+    }
+}
+
 pub fn print() {
     println!("AInum");
     println!("  ainum        {}", crate::VERSION);
-    match std::env::current_exe() {
-        Ok(p) => println!("  Executable   {}", p.display()),
+    match crate::path::current_status() {
+        Ok(st) => {
+            println!("  Executable   {}", st.exe.display());
+            for line in path_lines(&st) {
+                println!("  {line}");
+            }
+        }
         Err(e) => println!("  Executable   unknown ({e})"),
     }
     println!("  OS / arch    {} {}", std::env::consts::OS, std::env::consts::ARCH);
@@ -102,7 +122,9 @@ pub fn print() {
     println!("  UTF-8        {}", yes_no(utf8));
 
     println!();
-    println!("Launcher commands: ainum gui | ainum update [--check] | ainum doctor | ainum relay [args] | ainum --version");
+    println!(
+        "Launcher commands: ainum gui | ainum update [--check] | ainum path [--add] | ainum doctor | ainum relay [args] | ainum --version"
+    );
     println!();
     println!("arce doctor");
 }
@@ -145,5 +167,25 @@ mod tests {
         assert!(utf8_locale("en_US.utf8", "", "C"));
         assert!(!utf8_locale("C", "", "ja_JP.UTF-8")); // LC_ALL wins
         assert!(!utf8_locale("", "", ""));
+    }
+
+    #[test]
+    fn path_line_says_where_and_how() {
+        use crate::path::{Machine, status_for};
+        let m = Machine {
+            os: Some(crate::gui::Os::Linux),
+            home: Some(PathBuf::from("/home/u")),
+            shell: Some("/bin/bash".into()),
+            path_dirs: vec![PathBuf::from("/usr/bin")],
+            ..Machine::default()
+        };
+        let off = status_for(Path::new("/opt/AInum/bin/ainum"), &m, |_| None);
+        let lines = path_lines(&off);
+        assert!(lines[0].starts_with("On PATH      no"));
+        assert!(lines[0].contains("/opt/AInum/bin"));
+        assert!(lines[1].contains("ainum path --add"));
+        assert!(lines[1].contains(r#"echo 'export PATH="/opt/AInum/bin:$PATH"' >> ~/.bashrc"#));
+        let on = status_for(Path::new("/usr/bin/ainum"), &m, |_| None);
+        assert_eq!(path_lines(&on), vec!["On PATH      yes (/usr/bin)".to_string()]);
     }
 }

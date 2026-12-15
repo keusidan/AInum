@@ -347,6 +347,33 @@ pub fn repo() -> Result<String> {
     Ok(repo)
 }
 
+// ---------------------------------------------------------------- inside an app release
+
+/// What `ainum update` says instead of replacing itself when it ships inside an app release: the
+/// app and its CLI are one release, so the app's own update brings the matching CLI.
+pub fn bundled_message(bundle: &crate::gui::Bundle, os: crate::gui::Os) -> String {
+    use crate::gui::{Bundle, Os};
+    let (where_, how) = match bundle {
+        Bundle::Android => (
+            "inside the Android app".to_string(),
+            "Update the app (its Update menu, or install the newer APK from the release page).".to_string(),
+        ),
+        Bundle::Desktop(found) => {
+            let tag = match os {
+                Os::Linux => " (tags starting with `linux-v`)",
+                Os::Mac => " (tags starting with `macos-v`)",
+                Os::Windows => " (tags starting with `windows-v`)",
+                Os::Other => "",
+            };
+            (
+                format!("inside the app at {}", found.path.display()),
+                format!("Update the app from its own Update menu, or download the newer app release{tag}."),
+            )
+        }
+    };
+    format!("This ainum ships {where_} and is updated together with it; it does not replace itself.\n{how}\n  {}", crate::gui::RELEASES_URL)
+}
+
 // ---------------------------------------------------------------- network (never used by the tests)
 
 fn client() -> Result<reqwest::Client> {
@@ -411,6 +438,10 @@ async fn run_inner(args: &[OsString]) -> Result<()> {
     let opts = parse_args(args).map_err(|e| anyhow!("{e}\n{USAGE}"))?;
     if opts.help {
         println!("{USAGE}");
+        return Ok(());
+    }
+    if let Some(bundle) = crate::gui::current_bundle() {
+        println!("{}", bundled_message(&bundle, crate::gui::Os::current()));
         return Ok(());
     }
     let current = Version::parse(crate::VERSION).context("this program's version is not X.Y.Z")?;
@@ -755,5 +786,26 @@ mod tests {
             download_url("keusidan/AInum", "ainum-v0.1.0", "a.tar.gz"),
             "https://github.com/keusidan/AInum/releases/download/ainum-v0.1.0/a.tar.gz"
         );
+    }
+
+    #[test]
+    fn inside_an_app_release_the_app_updates_the_cli() {
+        use crate::gui::{Bundle, Found, Kind, Os};
+        let b = Bundle::Desktop(Found { path: PathBuf::from("/opt/AInum/arce_ai"), kind: Kind::Exe });
+        let m = bundled_message(&b, Os::Linux);
+        assert!(m.contains("updated together with it"));
+        assert!(m.contains("/opt/AInum/arce_ai"));
+        assert!(m.contains("linux-v"));
+        assert!(m.contains(crate::gui::RELEASES_URL));
+        let m = bundled_message(&Bundle::Android, Os::Linux);
+        assert!(m.contains("Android app"));
+        assert!(!m.contains("linux-v"));
+        // the detection itself: a `bin` folder next to the app
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("bin")).unwrap();
+        std::fs::write(tmp.path().join("arce_ai.exe"), b"x").unwrap();
+        let exe = tmp.path().join("bin").join("ainum.exe");
+        assert!(matches!(crate::gui::bundle(Os::Windows, &exe, |p| p.exists()), Some(Bundle::Desktop(_))));
+        assert_eq!(crate::gui::bundle(Os::Linux, &exe, |p| p.exists()), None);
     }
 }

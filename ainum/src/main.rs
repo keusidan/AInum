@@ -7,6 +7,8 @@
 //! * `ainum update` replaces this program with the latest release (checksum verified),
 //! * `ainum doctor` prints what is installed and where, then runs `arce doctor`,
 //! * `ainum relay` runs the collaboration relay in this process (`ainum_relay::serve`),
+//! * `ainum path [--add]` shows (or adds) this program's folder on PATH,
+//! * `ainum --help` prints arce's help followed by how to put this install on PATH,
 //! * `ainum --version` prints the version of this launcher.
 //!
 //! Everything else, including `ainum -p "..."`, goes to `arce` untouched. A copy of this binary named
@@ -14,6 +16,8 @@
 
 mod doctor;
 mod gui;
+mod help;
+mod path;
 mod relay;
 mod route;
 mod update;
@@ -26,7 +30,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[tokio::main(flavor = "multi_thread")]
 async fn main() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let code = match route::route(&args) {
+    let route = if help::as_arce() { Route::Delegate } else { route::route(&args) };
+    let code = match route {
         Route::Version => {
             println!("ainum {VERSION}");
             0
@@ -34,6 +39,11 @@ async fn main() {
         Route::Gui(rest) => gui::run(&rest),
         Route::Update(rest) => update::run(&rest).await,
         Route::Relay(rest) => relay::run(&rest).await,
+        Route::Path(rest) => path::run(&rest),
+        Route::Help(arg) => match help::run(&arg) {
+            Some(code) => code,
+            None => arce::cli::main_entry().await,
+        },
         Route::Doctor => {
             doctor::print();
             // arce's own `doctor` (settings, keys, connections) follows, with its own flags.

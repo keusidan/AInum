@@ -61,6 +61,8 @@ pub struct Env {
     /// Windows `%ProgramFiles%`
     pub program_files: Option<PathBuf>,
     pub path_dirs: Vec<PathBuf>,
+    /// this program's own path, links resolved (for the app it ships inside)
+    pub exe: Option<PathBuf>,
 }
 
 impl Env {
@@ -71,6 +73,7 @@ impl Env {
             local_app_data: std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from),
             program_files: std::env::var_os("ProgramFiles").filter(|v| !v.is_empty()).map(PathBuf::from),
             path_dirs: std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default(),
+            exe: crate::path::current_exe().ok(),
         }
     }
 }
@@ -83,6 +86,84 @@ fn dirs_home() -> Option<PathBuf> {
 /// The names the GUI app has had: its own (`arce_ai`, the Flutter executable) and `ainum-gui`.
 const APP_NAMES: [&str; 2] = ["AInum", "ARCE.AI"];
 
+/// The GUI's own executable name in every desktop release (Flutter's BINARY_NAME).
+const GUI_EXE: &str = "arce_ai";
+
+/// Where the app is when `exe` is the CLI shipped inside it, in the `bin` folder of a release:
+/// Linux `<root>/bin/ainum` next to `<root>/arce_ai`, Windows `<root>\bin\ainum.exe` next to
+/// `<root>\arce_ai.exe`, macOS `<X>.app/Contents/Resources/bin/ainum` inside `<X>.app`.
+pub fn bundle_candidates(os: Os, exe: &Path) -> Vec<Found> {
+    let Some(bin) = exe.parent() else { return vec![] };
+    let named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
+    if !named(bin, "bin") {
+        return vec![];
+    }
+    let Some(root) = bin.parent() else { return vec![] };
+    match os {
+        Os::Mac => {
+            let app = root.parent().filter(|c| named(root, "Resources") && named(c, "Contents")).and_then(Path::parent);
+            match app {
+                Some(app) if app.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) => {
+                    vec![Found { path: app.to_path_buf(), kind: Kind::MacApp }]
+                }
+                _ => vec![],
+            }
+        }
+        Os::Windows => vec![Found { path: root.join(format!("{GUI_EXE}.exe")), kind: Kind::Exe }],
+        Os::Linux | Os::Other => vec![Found { path: root.join(GUI_EXE), kind: Kind::Exe }],
+    }
+}
+
+/// This program as part of an app release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bundle {
+    /// in the `bin` folder of a desktop release, next to this app
+    Desktop(Found),
+    /// the native library of the Android app (shown as `ainum` in the app's Linux environment)
+    Android,
+}
+
+/// Whether `exe` ships inside an app release (`exists` is `Path::exists` outside the tests).
+pub fn bundle(os: Os, exe: &Path, exists: impl Fn(&Path) -> bool) -> Option<Bundle> {
+    if exe.file_name().is_some_and(|n| n == crate::path::ANDROID_LIB_NAME) {
+        return Some(Bundle::Android);
+    }
+    bundle_candidates(os, exe).into_iter().find(|f| exists(&f.path)).map(Bundle::Desktop)
+}
+
+pub fn current_bundle() -> Option<Bundle> {
+    let exe = crate::path::current_exe().ok()?;
+    if android_linux_env(&exe) {
+        return Some(Bundle::Android);
+    }
+    bundle(Os::current(), &exe, |p| p.exists())
+}
+
+/// Set to `android` by the Android app for the programs it runs in its Linux environment.
+pub const BUNDLED_ENV: &str = "AINUM_BUNDLED";
+
+/// Whether `/proc/self/mountinfo` shows an Android system (it mounts `/apex`). The app's Linux
+/// environment shares the host's `/proc`, so this holds inside it too.
+pub fn mountinfo_is_android(text: &str) -> bool {
+    text.lines().filter_map(|l| l.split(' ').nth(4)).any(|mp| mp == "/apex" || mp.starts_with("/apex/"))
+}
+
+/// Whether `exe` is the program the Android app shows in its Linux environment (as
+/// `/usr/local/bin/ainum` and `/usr/local/bin/arce`, read-only).
+pub fn is_android_linux_env(exe: &Path, bundled_env: Option<&str>, mountinfo: impl FnOnce() -> String) -> bool {
+    if bundled_env == Some("android") {
+        return true;
+    }
+    exe.parent() == Some(Path::new("/usr/local/bin")) && mountinfo_is_android(&mountinfo())
+}
+
+pub fn android_linux_env(exe: &Path) -> bool {
+    cfg!(target_os = "linux")
+        && is_android_linux_env(exe, std::env::var(BUNDLED_ENV).ok().as_deref(), || {
+            std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default()
+        })
+}
+
 /// Every place the app is looked for, best first.
 pub fn candidates(os: Os, env: &Env) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
@@ -92,6 +173,11 @@ pub fn candidates(os: Os, env: &Env) -> Vec<Found> {
     if let Some(p) = &env.override_path {
         let kind = if p.extension().is_some_and(|e| e == "app") { Kind::MacApp } else { Kind::Exe };
         out.push(Found { path: p.clone(), kind });
+    }
+
+    // the app this program ships inside
+    if let Some(exe) = &env.exe {
+        out.extend(bundle_candidates(os, exe));
     }
 
     // `ainum-gui` on the PATH, on every OS
@@ -233,6 +319,7 @@ mod tests {
             local_app_data: Some(PathBuf::from("C:/Users/u/AppData/Local")),
             program_files: Some(PathBuf::from("C:/Program Files")),
             path_dirs: vec![PathBuf::from("/usr/bin"), PathBuf::from("/home/u/.local/bin")],
+            exe: None,
         }
     }
 
@@ -305,5 +392,70 @@ mod tests {
         assert!(h.contains("AINUM_GUI"));
         assert!(download_hint(Os::Windows).contains("windows-v"));
         assert!(download_hint(Os::Mac).contains("macos-v"));
+    }
+
+    #[test]
+    fn the_app_next_to_the_bin_folder_comes_right_after_the_override() {
+        let mut e = env();
+        e.exe = Some(PathBuf::from("/opt/AInum/bin/ainum"));
+        let c = candidates(Os::Linux, &e);
+        assert_eq!(c[0], Found { path: PathBuf::from("/opt/AInum/arce_ai"), kind: Kind::Exe });
+        e.override_path = Some(PathBuf::from("/my/gui"));
+        let c = candidates(Os::Linux, &e);
+        assert_eq!(c[0].path, PathBuf::from("/my/gui"));
+        assert_eq!(c[1].path, PathBuf::from("/opt/AInum/arce_ai"));
+        // the usual places still follow
+        assert_eq!(c[2].path, PathBuf::from("/usr/bin/ainum-gui"));
+    }
+
+    #[test]
+    fn bundle_layouts_per_os() {
+        let win = bundle_candidates(Os::Windows, &PathBuf::from("C:/Apps/AInum/bin/ainum.exe"));
+        assert_eq!(win, vec![Found { path: PathBuf::from("C:/Apps/AInum").join("arce_ai.exe"), kind: Kind::Exe }]);
+        let mac = bundle_candidates(Os::Mac, &PathBuf::from("/Applications/AInum.app/Contents/Resources/bin/ainum"));
+        assert_eq!(mac, vec![Found { path: PathBuf::from("/Applications/AInum.app"), kind: Kind::MacApp }]);
+        // not a bundle: no `bin` folder, or a `bin` that is not inside an app
+        assert!(bundle_candidates(Os::Linux, &PathBuf::from("/home/u/.local/ainum")).is_empty());
+        assert!(bundle_candidates(Os::Mac, &PathBuf::from("/usr/local/bin/ainum")).is_empty());
+        assert!(bundle_candidates(Os::Mac, &PathBuf::from("/x/Contents/Resources/bin/ainum")).is_empty());
+    }
+
+    #[test]
+    fn bundle_detection_on_a_real_folder_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("AInum-v2.0.3-linux-x64");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/ainum"), b"x").unwrap();
+        let exe = root.join("bin/ainum");
+        // no app next to it yet: a plain install
+        assert_eq!(bundle(Os::Linux, &exe, |p| p.exists()), None);
+        std::fs::write(root.join("arce_ai"), b"x").unwrap();
+        assert_eq!(bundle(Os::Linux, &exe, |p| p.exists()), Some(Bundle::Desktop(Found { path: root.join("arce_ai"), kind: Kind::Exe })));
+        let mut e = env();
+        e.exe = Some(exe.clone());
+        assert_eq!(find(Os::Linux, &e, |p| p.exists()).map(|f| f.path), Some(root.join("arce_ai")));
+
+        let app = tmp.path().join("AInum.app");
+        std::fs::create_dir_all(app.join("Contents/Resources/bin")).unwrap();
+        let mac_exe = app.join("Contents/Resources/bin/ainum");
+        assert_eq!(bundle(Os::Mac, &mac_exe, |p| p.exists()), Some(Bundle::Desktop(Found { path: app.clone(), kind: Kind::MacApp })));
+
+        assert_eq!(bundle(Os::Linux, &PathBuf::from("/data/app/x/lib/arm64/libainum.so"), |_| false), Some(Bundle::Android));
+        assert_eq!(bundle(Os::Linux, &PathBuf::from("/home/u/.local/bin/ainum"), |p| p.ends_with("ainum-gui")), None);
+    }
+
+    #[test]
+    fn the_android_linux_environment_is_recognized() {
+        let android = "22 1 253:1 / / ro - ext4 /dev/block/dm-1 ro\n41 22 0:20 / /apex rw - tmpfs tmpfs rw\n";
+        let desktop = "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n30 22 0:5 / /dev rw - devtmpfs udev rw\n";
+        assert!(mountinfo_is_android(android));
+        assert!(!mountinfo_is_android(desktop));
+        assert!(!mountinfo_is_android(""));
+        let exe = PathBuf::from("/usr/local/bin/ainum");
+        assert!(is_android_linux_env(&exe, None, || android.into()));
+        assert!(!is_android_linux_env(&exe, None, || desktop.into()));
+        assert!(!is_android_linux_env(&PathBuf::from("/opt/AInum/bin/ainum"), None, || android.into()));
+        assert!(is_android_linux_env(&PathBuf::from("/x/ainum"), Some("android"), || desktop.into()));
+        assert!(!is_android_linux_env(&exe, Some("other"), || desktop.into()));
     }
 }
