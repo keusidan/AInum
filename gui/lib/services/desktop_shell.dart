@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/dangerous_commands.dart';
 import 'linux_env.dart' show ShellOutcome;
+import 'host.dart';
 
 /// How a command on a PC without a sandbox is let through.
 enum HostApproval {
@@ -78,7 +79,7 @@ class DesktopShell {
   DesktopShell({required this.workspace, ProcessStarter? start, ProcessRunner? run, bool? windows})
       : _start = start ?? _startProcess,
         _run = run ?? _runProcess,
-        _windows = windows ?? Platform.isWindows;
+        _windows = windows ?? Host.isWindows;
 
   /// The app's workspace folder on the PC: `/workspace` in the container, the default folder on the PC.
   final Directory workspace;
@@ -256,7 +257,7 @@ class DesktopShell {
     if (!await Directory(folder).exists()) throw StateError('フォルダーがありません: $folder');
     var invocation = hostInvocation(s, command);
     // on Linux the command gets a process group of its own, so that a timeout stops what it started too
-    final grouped = !_windows && Platform.isLinux && File('/usr/bin/setsid').existsSync();
+    final grouped = !_windows && Host.isLinux && File('/usr/bin/setsid').existsSync();
     if (grouped) invocation = ['/usr/bin/setsid', ...invocation];
     final process = await _start(invocation.first, invocation.sublist(1), workingDirectory: folder, environment: secrets);
     return _collect(process, Duration(seconds: seconds), maxChars, killTree: true, grouped: grouped);

@@ -8,6 +8,7 @@ import '../core/hub_ranking.dart';
 import '../core/coding_plan.dart';
 import '../core/engine.dart' show KvCacheType;
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import '../services/settings.dart';
 import '../services/sharing_guest.dart' show isSharedProviderId;
 import '../services/sharing_messages.dart' show formatTokens, formatWhen;
@@ -107,7 +108,8 @@ class _ModelsSettingsState extends State<ModelsSettings> {
             // a provider that was deleted while its pane was open
             var pane = _pane;
             if (pane != null && pane.startsWith('p:') && app.providers.byId(pane.substring(2)) == null) pane = null;
-            if (wide && pane == null) pane = 'local';
+            if (Host.web && pane == 'local') pane = null;
+            if (wide && pane == null) pane = Host.web ? 'common' : 'local';
             final list = _ModelList(app: app, rows: rows, selected: pane, checks: _checks, onOpen: _open, wide: wide);
             if (wide) {
               return Row(
@@ -233,8 +235,9 @@ class _ModelList extends StatelessWidget {
               ),
               SettingsCard(
                 children: [
-                  _ProviderTile(
-                    key: const ValueKey('provider-tile-local'),
+                  if (!Host.web)
+                    _ProviderTile(
+                      key: const ValueKey('provider-tile-local'),
                     title: 'ローカル（この端末）',
                     detail: app.models.isLoaded ? (app.models.loadedName ?? '読み込み済み') : '未読み込み',
                     dot: app.models.isLoaded ? context.c.green : context.c.faint,
@@ -243,6 +246,14 @@ class _ModelList extends StatelessWidget {
                     onTap: () => onOpen('local'),
                     last: providers.isEmpty,
                   ),
+                  if (Host.web && providers.isEmpty)
+                    const SettingRow(
+                      key: ValueKey('provider-web-empty'),
+                      title: 'プロバイダなし',
+                      subtitle: '下の「プロバイダを追加」から登録します',
+                      trailing: SizedBox.shrink(),
+                      last: true,
+                    ),
                   for (var i = 0; i < providers.length; i++)
                     _ProviderTile(
                       key: ValueKey('provider-tile-${providers[i].id}'),
@@ -469,6 +480,7 @@ class _Pane extends StatelessWidget {
       final config = app.providers.byId(pane.substring(2));
       if (config != null) return _ProviderPane(app: app, rows: rows, config: config, checks: checks, onChecked: onChecked, onGone: onGone);
     }
+    if (Host.web) return _CommonPane(app: app, rows: rows);
     return _LocalPane(app: app, rows: rows);
   }
 }

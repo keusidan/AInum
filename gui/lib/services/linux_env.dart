@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/shell_secrets.dart';
 import 'file_downloader.dart';
+import 'host.dart';
 
 /// A number the channel sent, whatever its width.
 int asLong(Object? value) => value is num ? value.toInt() : 0;
@@ -331,7 +332,7 @@ class LinuxEnvironment extends ChangeNotifier {
     RootfsDownload? download,
     bool? android,
   }) =>
-      LinuxEnvironment._(bridge, download ?? _downloadRootfs, android ?? Platform.isAndroid);
+      LinuxEnvironment._(bridge, download ?? _downloadRootfs, android ?? Host.isAndroid);
 
   LinuxEnvironment._(this._bridge, this._download, this._android);
 
@@ -360,7 +361,7 @@ class LinuxEnvironment extends ChangeNotifier {
   bool get ready => _state == LinuxState.ready;
 
   /// False on iOS, Windows, macOS and Linux: proot is Android's.
-  static bool get supported => Platform.isAndroid;
+  static bool get supported => Host.isAndroid;
 
   /// Tells the screen that something changed (never from inside a build).
   void _changed() {

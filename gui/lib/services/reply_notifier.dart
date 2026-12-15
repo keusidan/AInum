@@ -1,8 +1,8 @@
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
 import '../core/reply_event.dart';
+import 'host.dart';
 
 /// Tells the user, with a system notification, that a reply waits for them, is finished or failed.
 ///
@@ -13,7 +13,7 @@ class ReplyNotifier {
 
   static const _channel = MethodChannel('ai.arce.app/notify');
 
-  bool get supported => Platform.isAndroid;
+  bool get supported => Host.isAndroid;
 
   /// Whether a notification would be shown now (the permission is given and the user has not turned
   /// the app's notifications off).

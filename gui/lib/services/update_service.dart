@@ -17,6 +17,7 @@ import 'download_errors.dart';
 import 'file_downloader.dart';
 import 'foreground_service.dart';
 import 'settings.dart';
+import 'host.dart';
 
 sealed class UpdateState {
   const UpdateState();
@@ -116,12 +117,12 @@ class UpdateService extends ChangeNotifier {
   Release? _release;
 
   static UpdateTarget? get target {
-    if (kIsWeb) return null;
-    if (Platform.isAndroid) return UpdateTarget.android;
-    if (Platform.isIOS) return UpdateTarget.ios;
-    if (Platform.isWindows) return UpdateTarget.windows;
-    if (Platform.isMacOS) return UpdateTarget.macos;
-    if (Platform.isLinux) return UpdateTarget.linux;
+    if (Host.web) return null;
+    if (Host.isAndroid) return UpdateTarget.android;
+    if (Host.isIOS) return UpdateTarget.ios;
+    if (Host.isWindows) return UpdateTarget.windows;
+    if (Host.isMacOS) return UpdateTarget.macos;
+    if (Host.isLinux) return UpdateTarget.linux;
     return null;
   }
 
@@ -131,6 +132,8 @@ class UpdateService extends ChangeNotifier {
       currentVersion = Version.parse(info.version);
     }
     notifyListeners();
+    // a browser always loads the page that is published: there is nothing to check or install
+    if (Host.web) return;
     _schedule();
     _settings.addListener(_schedule);
     if (_settings.value.autoUpdateCheck) unawaited(_autoCheck());
@@ -439,7 +442,7 @@ class UpdateService extends ChangeNotifier {
   }
 
   Future<bool> canInstall() async {
-    if (!Platform.isAndroid) return true;
+    if (!Host.isAndroid) return true;
     return await _system.invokeMethod<bool>('canInstall') ?? false;
   }
 
@@ -450,7 +453,7 @@ class UpdateService extends ChangeNotifier {
     final current = _state;
     if (current is! UpdateReady) return;
     try {
-      if (Platform.isAndroid) {
+      if (Host.isAndroid) {
         // 初回だけは利用者がシステムの画面で許可する必要がある。許可待ちのあいだも、
         // 検証済みのファイルは残るので、許可後に「インストール」を押せばそのまま入る。
         if (!await canInstall()) {

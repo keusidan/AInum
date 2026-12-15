@@ -1,6 +1,8 @@
 import 'dart:math';
 
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
+
+import 'sqlite_open.dart';
 
 /// The kinds a [PartRow] can have. Everything a message is made of is a part, so one message can
 /// hold text, thinking, an attachment and the tool round trips without extra tables.
@@ -256,12 +258,12 @@ class LlmDatabase {
   }
 
   /// Opens a database at [path] (creating it), or `:memory:` for tests.
-  factory LlmDatabase.open(String path) => LlmDatabase(sqlite3.open(path));
+  factory LlmDatabase.open(String path) => LlmDatabase(openSqlite(path));
 
   /// A database that lives only as long as the object, for tests.
-  factory LlmDatabase.memory() => LlmDatabase(sqlite3.openInMemory());
+  factory LlmDatabase.memory() => LlmDatabase(openSqliteMemory());
 
-  final Database _db;
+  final CommonDatabase _db;
 
   static const _schemaVersion = 4;
 

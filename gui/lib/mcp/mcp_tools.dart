@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory;
 
 import 'package:http/http.dart' as http;
 
@@ -20,6 +20,7 @@ import 'mcp_server.dart';
 import 'placeholder_commands.dart';
 import 'show_tool.dart';
 import 'phone_tool.dart';
+import '../services/host.dart';
 
 /// One configured server together with the client that talks to it.
 class McpServerClient {
@@ -716,7 +717,7 @@ class McpTools {
             'apt or pip stays in the container until the user makes it again. '
             '${d.network ? 'The container can reach the network. ' : 'The container has no network. '}'
             'The first command may download the image, which can take minutes. '
-        : 'Run one command directly on the user\'s PC (${Platform.operatingSystem}) with the user\'s own rights: it can '
+        : 'Run one command directly on the user\'s PC (${Host.os}) with the user\'s own rights: it can '
             'read and change every file the user can, and there is no sandbox. The working folder is the app\'s '
             'workspace ($workspace) unless cwd names another (an absolute path of the PC; /workspace means the workspace). '
             '${switch (d.approval) {

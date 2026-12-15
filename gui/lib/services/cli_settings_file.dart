@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'host.dart';
 
 /// What [CliSettingsFile.read] found.
 class CliSettingsText {
@@ -33,7 +34,7 @@ class CliSettingsFile {
   /// must never read or change the real file of the machine they run on). [androidWorkspace] is the
   /// app's workspace folder (the one the Linux environment shows as `/workspace`).
   static CliSettingsFile? detect({Directory? androidWorkspace}) {
-    if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
+    if (Host.web || Host.inFlutterTest) return null;
     final path = resolvePath(
       os: Platform.operatingSystem,
       env: Platform.environment,

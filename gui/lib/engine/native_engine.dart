@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
 import '../core/engine.dart';
 import '../core/generation.dart';
+import '../services/host.dart';
 
 /// The on-device engines of the Android build (llama.cpp and LiteRT-LM), reached through a
 /// platform channel. The native side owns the model; this class only forwards calls and
@@ -14,7 +14,7 @@ class NativeEngine implements InferenceEngine, KvStatePersistence {
   static const _events = EventChannel('ai.arce.app/engine/events');
 
   /// Only the Android build ships the native engines.
-  static bool get isSupportedPlatform => Platform.isAndroid;
+  static bool get isSupportedPlatform => Host.isAndroid;
 
   bool _loaded = false;
   String? _backend;

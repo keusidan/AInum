@@ -180,8 +180,11 @@ class MeterView {
 int _sat(int a, int b) {
   final s = a + b;
   // Dart ints are signed 64 bit: saturate instead of wrapping
-  return (a >= 0 && b >= 0 && s < 0) ? 0x7fffffffffffffff : s;
+  return (a >= 0 && b >= 0 && s < 0) ? _maxInt : s;
 }
+
+/// 2^63 - 1 (on the web, where it cannot be written as an integer, the nearest double).
+final int _maxInt = int.parse('9223372036854775807');
 
 /// The counters of one grant. Persisted by [toJson] without the reservations of running requests.
 class Meter {

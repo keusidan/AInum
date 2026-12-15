@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'host.dart';
 
 /// What a run of the command line gave back.
 class CliRunResult {
@@ -69,7 +70,7 @@ class CliKeys {
   /// system's key store; null otherwise (then the app keeps keys itself). Never in widget tests,
   /// which must not touch the key store of the machine they run on.
   static Future<CliKeys?> detect({CliRunner? runner}) async {
-    if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
+    if (Host.web || Host.inFlutterTest) return null;
     final path = bundledPath(
       os: Platform.operatingSystem,
       resolvedExecutable: Platform.resolvedExecutable,

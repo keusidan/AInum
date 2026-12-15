@@ -14,6 +14,7 @@ import '../ai/responses_provider.dart';
 import '../ai/thinking_config.dart';
 import '../ai/thinking_inference.dart';
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import '../services/provider_store.dart';
 import '../services/sharing_guest.dart' show isSharedProviderId;
 import 'arce_text_field.dart';
@@ -68,7 +69,7 @@ Future<void> pickAnyModel(BuildContext context, AppController app) async {
       pickableProviders(app),
       query: query,
       recent: store.recentRefs,
-      rootLeaves: const [TreeLeaf('${ProviderList.localId}|', 'ローカルモデル（この端末）')],
+      rootLeaves: [if (!Host.web) const TreeLeaf('${ProviderList.localId}|', 'ローカルモデル（この端末）')],
       marks: app.modelMarks,
       keepKey: selected,
     ),
@@ -100,9 +101,9 @@ Future<void> pickChatModel(BuildContext context, AppController app) async {
       pickableProviders(app),
       query: query,
       recent: store.recentRefs,
-      rootLeaves: const [
-        TreeLeaf('', 'アプリのモデルに従う'),
-        TreeLeaf('${ProviderList.localId}|', 'ローカルモデル（この端末）'),
+      rootLeaves: [
+        const TreeLeaf('', 'アプリのモデルに従う'),
+        if (!Host.web) const TreeLeaf('${ProviderList.localId}|', 'ローカルモデル（この端末）'),
       ],
       marks: app.modelMarks,
       keepKey: selected,

@@ -18,6 +18,7 @@ import 'foreground_service.dart';
 import 'model_downloader.dart';
 import 'segmented_download.dart';
 import 'settings.dart';
+import 'host.dart';
 
 /// Shown instead of loading when the estimate exceeds free RAM (spec §27, §34).
 class MemoryWarning {
@@ -84,6 +85,8 @@ class ModelManager extends ChangeNotifier {
     ForegroundService? foreground,
     Directory? supportDirectory,
   }) async {
+    // a browser keeps no model files: the list stays empty and nothing is read
+    if (Host.web) return ModelManager._(Directory('/models'), engine, settings, device, foreground);
     final support = supportDirectory ?? await getApplicationSupportDirectory();
     final dir = Directory('${support.path}${Platform.pathSeparator}models');
     final manager = ModelManager._(dir, engine, settings, device, foreground);
@@ -282,6 +285,7 @@ class ModelManager extends ChangeNotifier {
   bool get isLoaded => loadedPath != null;
 
   Future<void> refresh() async {
+    if (Host.web) return;
     final files = <File>[];
     if (await directory.exists()) {
       await for (final entity in directory.list()) {

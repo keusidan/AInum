@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import 'history_panel.dart';
 import 'shell_parts.dart';
 import 'svg_icons.dart';
@@ -121,7 +122,7 @@ class _Footer extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _Link(key: const ValueKey('drawer-all'), label: 'すべて表示', small: true, onTap: () => onGo(AppPage.history)),
           _Link(key: const ValueKey('drawer-artifacts'), label: '生成物', onTap: () => onGo(AppPage.artifacts)),
-          _Link(key: const ValueKey('drawer-models'), label: 'モデル管理', onTap: () => onGo(AppPage.models)),
+          if (!Host.web) _Link(key: const ValueKey('drawer-models'), label: 'モデル管理', onTap: () => onGo(AppPage.models)),
           if (!phone) DarkModeRow(app: app),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),

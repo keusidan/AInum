@@ -85,7 +85,7 @@ class ErrorReport {
         .firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
     final normal =
         '$kind|$errorType|${message.replaceAll(RegExp(r'[0-9a-fA-F]{6,}'), '#').replaceAll(RegExp(r'(?<!HTTP )(?<!http )\b\d+\b'), '#')}|${topFrame.replaceAll(RegExp(r':\d+(:\d+)?'), '')}';
-    return _fnv1a(normal);
+    return fnv1a(normal);
   }
 
   /// The title of the issue.
@@ -158,12 +158,21 @@ class ErrorReport {
     at: DateTime.fromMillisecondsSinceEpoch((json['at'] as num?)?.toInt() ?? 0),
   );
 
-  static String _fnv1a(String text) {
-    var hash = 0xcbf29ce484222325;
+  /// The low 48 bits of the 64-bit FNV-1a hash, in hex. Computed in two 32-bit halves so the web, whose
+  /// integers are doubles, gets the same value as the VM.
+  static String fnv1a(String text) {
+    const two32 = 0x100000000;
+    var hi = 0xcbf29ce4;
+    var lo = 0x84222325;
     for (final unit in utf8.encode(text)) {
-      hash = (hash ^ unit) * 0x100000001b3;
+      lo = (lo ^ unit) % two32;
+      // × 0x100000001b3 = × 0x1b3 + × 2^40 (which moves the low half 8 bits up into the high half)
+      final low = lo * 0x1b3;
+      final carry = low ~/ two32;
+      hi = (hi * 0x1b3 + carry + (lo % 0x1000000) * 0x100) % two32;
+      lo = low % two32;
     }
-    return (hash & 0xffffffffffff).toRadixString(16).padLeft(12, '0');
+    return (hi % 0x10000).toRadixString(16).padLeft(4, '0') + lo.toRadixString(16).padLeft(8, '0');
   }
 }
 

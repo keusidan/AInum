@@ -1,6 +1,6 @@
-import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'host.dart';
 
 /// What the foreground service is being kept alive for. It decides the text of the notification.
 enum ForegroundReason { generation, update, modelDownload }
@@ -20,13 +20,13 @@ class ForegroundService {
   bool get isRunning => _reasons.isNotEmpty;
 
   Future<void> start([ForegroundReason reason = ForegroundReason.generation]) async {
-    if (!Platform.isAndroid || _reasons.contains(reason)) return;
+    if (!Host.isAndroid || _reasons.contains(reason)) return;
     _reasons.add(reason);
     await _show(reason);
   }
 
   Future<void> stop([ForegroundReason reason = ForegroundReason.generation]) async {
-    if (!Platform.isAndroid || !_reasons.remove(reason)) return;
+    if (!Host.isAndroid || !_reasons.remove(reason)) return;
     try {
       if (_reasons.isEmpty) {
         await _channel.invokeMethod<void>('stopForeground');

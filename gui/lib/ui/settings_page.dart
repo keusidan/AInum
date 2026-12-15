@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../core/settings_search.dart';
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import 'app_scope.dart';
 import 'arce_text_field.dart';
 import 'settings_index.dart';
@@ -201,7 +202,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   if (page != null) _PageHeader(page: settingsPage(page), onBack: _back),
                   _SearchField(controller: _query, focus: _searchFocus, onChanged: () => setState(() {})),
                   if (searching)
-                    _Results(hits: SettingsSearch.search(settingsIndex, text, limit: 40), onOpen: _openHit)
+                    _Results(hits: SettingsSearch.search(Host.web ? settingsIndex.where(settingsEntryOnWeb).toList() : settingsIndex, text, limit: 40), onOpen: _openHit)
                   else if (page == null)
                     _PageList(onOpen: _openPage)
                   else if (page == 'models')

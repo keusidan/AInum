@@ -1,7 +1,23 @@
+import 'dart:convert';
+
 import 'package:arce_ai_base/src/core/error_report.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the FNV-1a fingerprint in 32-bit halves equals the 64-bit one (the web has no 64-bit integers)', () {
+    String wide(String text) {
+      var hash = 0xcbf29ce484222325;
+      for (final unit in utf8.encode(text)) {
+        hash = (hash ^ unit) * 0x100000001b3;
+      }
+      return (hash & 0xffffffffffff).toRadixString(16).padLeft(12, '0');
+    }
+
+    for (final text in ['', 'a', 'Bad state: no element', 'エラー\n#0 main', 'x' * 500]) {
+      expect(ErrorReport.fnv1a(text), wide(text), reason: text);
+    }
+  });
+
   group('伏せ字（送る前に、出してはいけないものを消す）', () {
     String r(String s) => ErrorRedactor.redact(s);
 

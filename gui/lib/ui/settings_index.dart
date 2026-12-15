@@ -62,6 +62,11 @@ final Map<String, String> _disclosures = {};
 /// The disclosure the row of [entry] sits in, so that the search can open it.
 String? settingsDisclosureOf(SettingsSearchEntry entry) => settingsIndex.isEmpty ? null : _disclosures['${entry.sectionId}|${entry.title}'];
 
+/// Whether [entry] is on the screen in the browser version, which has no device model, no app update and no
+/// model download: the rows of those sections are left out of the search there.
+bool settingsEntryOnWeb(SettingsSearchEntry entry) =>
+    entry.sectionId != 'adv.update' && entry.sectionId != 'models.local' && settingsDisclosureOf(entry) != 'adv.limits.download';
+
 SettingsSearchEntry _group(String page, String subtitle, List<String> keywords) => SettingsSearchEntry(
       sectionId: page,
       title: settingsPageTitles[page]!,

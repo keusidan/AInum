@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import 'app_scope.dart';
 import 'artifacts_page.dart';
 import 'chat_page.dart';
@@ -207,7 +208,7 @@ class BottomNavBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
       child: Row(children: [
         item('nav-chat', AppPage.chat, 'チャット', ArceSvg.chat, () => app.goTo(AppPage.chat)),
-        item('nav-models', AppPage.models, 'モデル', ArceSvg.cube, () => app.goTo(AppPage.models)),
+        if (!Host.web) item('nav-models', AppPage.models, 'モデル', ArceSvg.cube, () => app.goTo(AppPage.models)),
         item('nav-artifacts', AppPage.artifacts, '生成物', ArceSvg.gridNav, () => app.goTo(AppPage.artifacts)),
         item('nav-settings', AppPage.settings, '設定', ArceSvg.settings,
             () => phone ? showSettingsSheet(context, app) : app.goTo(AppPage.settings)),

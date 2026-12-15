@@ -69,6 +69,7 @@ import 'provider_store.dart';
 import 'session_engine.dart';
 import 'settings.dart';
 import 'update_service.dart';
+import 'host.dart';
 
 enum AppPage { chat, models, artifacts, settings, history }
 
@@ -316,7 +317,7 @@ class AppController extends ChangeNotifier {
   Timer? _toastTimer;
 
   /// [supportDirectory] replaces the platform's app-data folder (tests use a temporary one).
-  static bool get _isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  static bool get _isDesktop => Host.isDesktop;
 
   static Future<AppController> create({
     Directory? supportDirectory,
@@ -336,7 +337,7 @@ class AppController extends ChangeNotifier {
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
     final providers = await ProviderStore.load(
-      cliSettings: CliSettingsFile.detect(androidWorkspace: Platform.isAndroid ? workspace : null),
+      cliSettings: CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
       cliKeys: await CliKeys.detect(),
     );
     final device = DeviceInfoService();
@@ -733,7 +734,7 @@ class AppController extends ChangeNotifier {
     final host = config == null ? '' : (Uri.tryParse(config.baseUrl.trim())?.host ?? '');
     return {
       'app': '${updates.currentVersion ?? ''}',
-      'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      'os': '${Host.os} ${Host.osVersion}',
       'engine': config == null ? 'device' : 'online',
       if (host.isNotEmpty) 'provider host': host,
       if (config != null) 'model': providers.activeModelId,
@@ -804,7 +805,8 @@ class AppController extends ChangeNotifier {
     unawaited(refreshLinux());
     // the catalog that tells how a model takes thinking (models.dev), once a day at most
     if (settings.value.thinkingCatalogOnline) unawaited(providers.refreshThinkingCatalog());
-    if (settings.value.hubRankingOnline) unawaited(models.refreshHubRanking());
+    // the browser version has no device model, so no ranking of model files to read
+    if (settings.value.hubRankingOnline && !Host.web) unawaited(models.refreshHubRanking());
     // the model lists that are missing or old are read in the background
     unawaited(autoReadModelLists().catchError((Object e) => debugPrint('could not read the model lists: $e')));
     try {

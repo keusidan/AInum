@@ -54,7 +54,8 @@ class ChatParseException implements Exception {
   String toString() => 'ChatParseException(${error.code})';
 }
 
-const int _maxInt = 0x7fffffffffffffff;
+/// The largest integer: 2^63 - 1 on the VM; on the web, where an integer is a double, the largest exact one.
+final int _maxInt = const bool.fromEnvironment('dart.library.js_interop') ? 9007199254740991 : int.parse('9223372036854775807');
 
 /// The value of a JSON number as an unsigned integer: integers as they are; an integer-valued number that
 /// does not fit becomes the largest integer; anything else (negative, fractional, not a number) is null.

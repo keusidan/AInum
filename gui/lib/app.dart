@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'services/app_controller.dart';
 import 'services/error_hooks.dart';
+import 'services/host.dart';
 import 'services/sharing_service.dart';
 import 'ui/app_scope.dart';
 import 'ui/shell.dart';
@@ -24,7 +25,12 @@ class _BootstrapState extends State<Bootstrap> {
     installErrorHooks((error, stack) => app.reportProblem('crash', '$error', error: error, stack: stack));
     // the sharing page's backend (guest and owner side); a failure here must not stop the app
     unawaited(SharingService.install(app).then<void>((_) {}, onError: (Object e, StackTrace s) => app.reportProblem('sharing', '$e', error: e, stack: s)));
+    // the browser version says in the console that it started (its CI check reads this line)
+    if (Host.web) debugPrint('AInum: ready');
     return app;
+  }, onError: (Object e, StackTrace s) {
+    if (Host.web) debugPrint('AInum: could not start: $e\n$s');
+    Error.throwWithStackTrace(e, s);
   });
 
   @override

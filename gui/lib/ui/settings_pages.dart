@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +6,7 @@ import '../core/agents.dart';
 import '../core/dangerous_commands.dart';
 import '../services/app_controller.dart';
 import '../services/desktop_shell.dart';
+import '../services/host.dart';
 import '../services/linux_env.dart';
 import '../services/settings.dart';
 import 'app_scope.dart';
@@ -268,7 +268,7 @@ class _ChatSettingsState extends State<ChatSettings> {
 
   List<Widget> _commands(BuildContext context) {
     if (app.desktopShell != null) return [_desktop(context)];
-    if (!Platform.isAndroid) {
+    if (!Host.isAndroid) {
       return [
         SettingsCard(children: [
           Padding(
@@ -458,7 +458,7 @@ class _ChatSettingsState extends State<ChatSettings> {
               ),
             ),
           ],
-          rows.text('desktopHostShell', 'コマンドを渡す先', s.desktopHostShell, Platform.isWindows ? 'powershell.exe -NoProfile -NonInteractive -Command' : '/bin/bash -c',
+          rows.text('desktopHostShell', 'コマンドを渡す先', s.desktopHostShell, Host.isWindows ? 'powershell.exe -NoProfile -NonInteractive -Command' : '/bin/bash -c',
               (x, v) => x.copyWith(desktopHostShell: v), info: '空なら、Windows は PowerShell、ほかは bash（なければ sh）です。コマンドは最後の引数になります。', last: true),
         ],
       ]),
@@ -896,7 +896,18 @@ class AdvancedSettings extends StatelessWidget {
           section: 'adv.update',
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('アップデート'),
-            SettingsCard(children: [
+            if (Host.web)
+              const SettingsCard(children: [
+                SettingRow(
+                  key: ValueKey('update-web-note'),
+                  title: 'ブラウザ版',
+                  subtitle: '開くたびに最新版を読み込みます',
+                  trailing: SizedBox.shrink(),
+                  last: true,
+                ),
+              ])
+            else
+              SettingsCard(children: [
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: UpdateCard()),
               rows.toggle('autoUpdateCheck', '自動で確認する', s.autoUpdateCheck, (x, v) => x.copyWith(autoUpdateCheck: v), info: '起動時と、起動中は一定時間ごとに確認します。'),
               rows.toggle('autoInstallUpdate', '自動で更新する', s.autoInstallUpdate, (x, v) => x.copyWith(autoInstallUpdate: v), info: '見つけたら、ダウンロードとインストールまで自動で進めます。'),
@@ -966,7 +977,8 @@ class AdvancedSettings extends StatelessWidget {
                 rows.number('compactToolResultChars', '古い結果の長さ', s.compactToolResultChars, const [500, 1500, 4000, 10000], (x, v) => x.copyWith(compactToolResultChars: v),
                     unit: ' 文字', info: '要約の前に、古い道具の結果をこの文字数まで切り詰めます。', last: true),
               ]),
-              ArceDisclosure(id: 'adv.limits.download', label: 'ダウンロード', hint: '再試行・同時接続', children: [
+              if (!Host.web)
+                ArceDisclosure(id: 'adv.limits.download', label: 'ダウンロード', hint: '再試行・同時接続', children: [
                 rows.number('updateRetryAttempts', '取り直しの回数', s.updateRetryAttempts, const [1, 3, 5, 10], (x, v) => x.copyWith(updateRetryAttempts: v),
                     info: '通信が切れたとき、続きから取り直す回数です（モデルも更新も）。'),
                 rows.number('updateStallSeconds', '無通信の判定', s.updateStallSeconds, const [15, 30, 60, 120], (x, v) => x.copyWith(updateStallSeconds: v),

@@ -9,6 +9,7 @@ import '../data/conversation_snapshot_store.dart';
 import '../data/legacy_import.dart';
 import '../data/llm_db.dart';
 import '../data/llm_db_io.dart';
+import 'host.dart';
 
 /// One row of the history list.
 class ConversationMeta {
@@ -40,7 +41,8 @@ class ConversationDatabase {
   final ConversationSnapshotStore store;
   final Directory _support;
 
-  /// The app's data folder; the paths in the `assets` table are relative to it.
+  /// The app's data folder; the paths in the `assets` table are relative to it. A browser has none (a
+  /// placeholder that is never read).
   Directory get supportDirectory => _support;
 
   /// The saved KV caches (see `KvSnapshotService`), oldest use first.
@@ -62,6 +64,11 @@ class ConversationDatabase {
 
   /// [supportDirectory] replaces the platform's app-data folder (tests use a temporary one).
   static Future<ConversationDatabase> open({Directory? supportDirectory}) async {
+    if (Host.web) {
+      // the history lives in the browser's IndexedDB; there are no old JSON files to carry over
+      final db = await openLlmDatabase(supportDirectory: supportDirectory);
+      return ConversationDatabase._(db, ConversationSnapshotStore(db), supportDirectory ?? Directory('/'));
+    }
     final support = supportDirectory ?? await getApplicationSupportDirectory();
     final db = await openLlmDatabase(supportDirectory: support);
     final database = ConversationDatabase._(db, ConversationSnapshotStore(db), support);
@@ -134,7 +141,10 @@ class ConversationDatabase {
   }
 
   Future<void> delete(String id) async {
-    for (final relPath in store.delete(id)) {
+    final files = store.delete(id);
+    // the browser version keeps no files beside the database
+    if (Host.web) return;
+    for (final relPath in files) {
       try {
         final file = File('${_support.path}${Platform.pathSeparator}$relPath');
         if (await file.exists()) await file.delete();

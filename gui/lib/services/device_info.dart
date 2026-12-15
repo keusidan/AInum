@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'proot_check.dart';
+import 'host.dart';
 
 class MemoryInfo {
   const MemoryInfo({required this.totalBytes, required this.availableBytes, this.lowMemory = false});
@@ -16,11 +17,11 @@ class MemoryInfo {
 class DeviceInfoService {
   static const _channel = MethodChannel('ai.arce.app/system');
 
-  int get cores => Platform.numberOfProcessors;
+  int get cores => Host.cores;
 
   Future<MemoryInfo?> memory() async {
     try {
-      if (Platform.isAndroid) {
+      if (Host.isAndroid) {
         final m = await _channel.invokeMapMethod<String, Object?>('memory');
         if (m == null) return null;
         return MemoryInfo(
@@ -29,7 +30,7 @@ class DeviceInfoService {
           lowMemory: m['low'] as bool? ?? false,
         );
       }
-      if (Platform.isLinux) {
+      if (Host.isLinux) {
         final text = await File('/proc/meminfo').readAsString();
         int kb(String key) {
           final match = RegExp('^$key:\\s+(\\d+) kB', multiLine: true).firstMatch(text);
@@ -48,11 +49,11 @@ class DeviceInfoService {
 
   Future<int?> freeStorageBytes(String path) async {
     try {
-      if (Platform.isAndroid) {
+      if (Host.isAndroid) {
         final v = await _channel.invokeMethod<num>('freeStorage', {'path': path});
         return v?.toInt();
       }
-      if (Platform.isLinux || Platform.isMacOS) {
+      if (Host.isLinux || Host.isMacOS) {
         final result = await Process.run('df', ['-Pk', path]);
         if (result.exitCode == 0) {
           final lines = (result.stdout as String).trim().split('\n');
@@ -67,7 +68,7 @@ class DeviceInfoService {
 
   /// Starts the packaged proot on this device and reports what happened (Android only; else null).
   Future<ProotReport?> prootCheck() async {
-    if (!Platform.isAndroid) return null;
+    if (!Host.isAndroid) return null;
     try {
       final map = await _channel.invokeMapMethod<Object?, Object?>('prootCheck');
       return map == null ? null : ProotReport.fromMap(map);
@@ -78,7 +79,7 @@ class DeviceInfoService {
 
   /// "Manufacturer Model" of the SoC (Android 12+), used to offer NPU builds only where they run.
   Future<String> soc() async {
-    if (!Platform.isAndroid) return '';
+    if (!Host.isAndroid) return '';
     try {
       return await _channel.invokeMethod<String>('soc') ?? '';
     } catch (_) {
