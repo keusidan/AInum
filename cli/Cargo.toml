@@ -43,6 +43,18 @@ url = "2"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 unicode-segmentation = "1"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+# OS key store for secret values (secrets.rs). keyring-core is the API; each OS has its own store crate.
+keyring-core = "1.1.0"
+
+# Secret Service over D-Bus in pure Rust (zbus, Rust crypto): no libdbus or OpenSSL needed at build time.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1.0"
 
 [dev-dependencies]
 tempfile = "3"

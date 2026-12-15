@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::app::{self, Options};
 use crate::controller::Outcome;
 use crate::provider::{self, ModelConfig, ProviderConfig};
-use crate::secrets::SecretStore;
+use crate::secrets::{Location, SecretStore};
 use crate::session;
 use crate::settings::{self, Paths};
 use crate::theme::{accent, faint, green, muted, red};
@@ -88,7 +88,7 @@ enum Command {
         #[command(subcommand)]
         action: ProvidersCmd,
     },
-    /// API keys and tokens (secrets.json, readable by the owner only)
+    /// API keys and tokens (OS key store when available, else secrets.json readable by the owner only)
     Secrets {
         #[command(subcommand)]
         action: SecretsCmd,
@@ -186,11 +186,21 @@ enum SecretsCmd {
         #[arg(long)]
         host: Vec<String>,
     },
-    /// Show only the name, hosts and whether a value is set (never the value)
+    /// Show only the name, hosts and where a value is set (never the value)
     List,
-    Rm {
-        id: String,
+    /// Remove a secret (its value and its hosts) from the key store and secrets.json
+    Rm { id: String },
+    /// Print stored values as one JSON object {"id":"value",...} (key store, then secrets.json; not
+    /// the environment). Ids without a value are left out
+    Get {
+        /// Required: values are only printed as JSON
+        #[arg(long)]
+        json: bool,
+        #[arg(required = true)]
+        ids: Vec<String>,
     },
+    /// Print where new values are saved: `keyring` (OS key store) or `file` (secrets.json)
+    Backend,
 }
 
 #[derive(Subcommand)]
@@ -637,6 +647,10 @@ pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Res
 }
 
 fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
+    if let SecretsCmd::Backend = action {
+        println!("{}", crate::secrets::checked_backend().as_str());
+        return Ok(());
+    }
     let mut store = SecretStore::load(paths.secrets_file());
     match action {
         SecretsCmd::Set { id, host } => {
@@ -655,16 +669,13 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
             if value.is_empty() {
                 bail!("the value is empty");
             }
-            let mut entry = store.items.remove(&id).unwrap_or_default();
-            entry.value = value;
-            for h in host {
-                if !entry.hosts.contains(h) {
-                    entry.hosts.push(h.clone());
-                }
-            }
-            store.items.insert(id.clone(), entry);
+            store.put(&id, value, host);
             store.save()?;
-            println!("{} Saved {id} ({})", green("✓"), faint(&paths.secrets_file().display().to_string()));
+            let place = match store.location(&id) {
+                Some(Location::KeyStore) => "OS key store".to_string(),
+                _ => paths.secrets_file().display().to_string(),
+            };
+            println!("{} Saved {id} ({})", green("✓"), faint(&place));
         }
         SecretsCmd::List => {
             if store.items.is_empty() {
@@ -676,21 +687,33 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
                 } else {
                     s.hosts.join(", ")
                 };
-                println!(
-                    "{} {} {}",
-                    accent(&pad(id, 16)),
-                    if s.value.is_empty() { red("no value") } else { green("value set") },
-                    faint(&hosts)
-                );
+                let state = match store.location(id) {
+                    Some(Location::KeyStore) => green("value set (key store)"),
+                    Some(Location::File) => green("value set (file)"),
+                    None => red("no value"),
+                };
+                println!("{} {} {}", accent(&pad(id, 16)), state, faint(&hosts));
             }
         }
         SecretsCmd::Rm { id } => {
-            if store.items.remove(id).is_none() {
+            if !store.remove(id)? {
                 bail!("no secret {id}");
             }
-            store.save()?;
             println!("{} Removed {id}", green("✓"));
         }
+        SecretsCmd::Get { json, ids } => {
+            if !json {
+                bail!("secrets get prints values only as JSON: add --json");
+            }
+            let mut out = serde_json::Map::new();
+            for id in ids {
+                if let Some(v) = store.stored_value(id) {
+                    out.insert(id.clone(), Value::String(v));
+                }
+            }
+            println!("{}", Value::Object(out));
+        }
+        SecretsCmd::Backend => {}
     }
     Ok(())
 }
@@ -715,6 +738,10 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
     let root = settings::project_root(cwd);
     println!("{} {} ({})", muted("Project"), root.display(), if loaded.trusted { "trusted" } else { "untrusted" });
     let store = SecretStore::load(paths.secrets_file());
+    match crate::secrets::checked_backend() {
+        crate::secrets::Backend::Keyring => ok("Secrets backend: keyring (OS key store; secrets.json keeps ids and hosts)"),
+        crate::secrets::Backend::File => println!("{} Secrets backend: file (secrets.json)", muted("·")),
+    }
     #[cfg(unix)]
     if let Ok(md) = std::fs::metadata(paths.secrets_file()) {
         use std::os::unix::fs::PermissionsExt;
