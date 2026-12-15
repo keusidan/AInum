@@ -1,6 +1,6 @@
 [package]
 name = "arce-ai-cli"
-version = "2.0.6"
+version = "2.0.7"
 edition = "2024"
 rust-version = "1.88"
 description = "AInum in the terminal: a coding and chat assistant for OpenAI-compatible models"
