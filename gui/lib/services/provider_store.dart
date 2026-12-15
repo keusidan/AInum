@@ -34,15 +34,14 @@ class ProviderStore extends ChangeNotifier {
     this._prefs, {
     FlutterSecureStorage? secure,
     CliSettingsFile? cliSettings,
-    CliKeys? cliKeys,
+    this._cliKeys,
   }) : _secure =
            secure ??
            // the legacy keychain needs no entitlement or provisioning profile, so unsigned builds can use it
            const FlutterSecureStorage(
              mOptions: MacOsOptions(usesDataProtectionKeychain: false),
            ),
-       _cliFile = cliSettings,
-       _cliKeys = cliKeys;
+       _cliFile = cliSettings;
 
   static const _listKey = 'providers.v1';
   static const _activeKey = 'providers.active';

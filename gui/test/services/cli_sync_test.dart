@@ -63,7 +63,7 @@ void _prefs(Map<String, Object> values) => SharedPreferences.setMockInitialValue
 
 Map<String, Object> _saved(List<ProviderConfig> providers, {String? active}) => {
   'providers.v1': ProviderList.encode(providers),
-  if (active != null) 'providers.active': active,
+  'providers.active': ?active,
 };
 
 /// A command line that keeps keys in memory and notes what it was run with.
