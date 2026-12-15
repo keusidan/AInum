@@ -75,8 +75,8 @@ class _ModelTreeViewState extends State<ModelTreeView> {
           child: Row(children: [
             ArceIcon(open ? ArceSvg.chevronDown : ArceSvg.chevronRight, size: 14, color: c.muted),
             const SizedBox(width: 6),
-            Expanded(child: Text(node.label, style: ts(context, 11.5, weight: FontWeight.w700))),
-            Text('${node.count}', style: ts(context, 9.5, color: c.muted)),
+            Expanded(child: Text(node.label, style: ts(context, 12, weight: FontWeight.w700))),
+            Text('${node.count}', style: ts(context, 11, color: c.muted)),
           ]),
         ),
       ),
@@ -116,7 +116,7 @@ class _ModelTreeViewState extends State<ModelTreeView> {
                   Flexible(
                     child: Text(
                       leaf.title,
-                      style: ts(context, 11.5, weight: selected ? FontWeight.w700 : FontWeight.w600, color: blocked ? c.muted : null),
+                      style: ts(context, 12, weight: selected ? FontWeight.w700 : FontWeight.w600, color: blocked ? c.muted : null),
                     ),
                   ),
                   if (blocked) ...[
@@ -127,8 +127,8 @@ class _ModelTreeViewState extends State<ModelTreeView> {
                     Icon(Icons.check_circle_outline, key: const ValueKey('model-usable'), size: 13, color: c.green),
                   ],
                 ]),
-                if (info.isNotEmpty) Text(info, style: ts(context, 9, color: c.muted)),
-                if (note != null) Text(note, style: ts(context, 9, color: blocked ? c.amber : c.green, height: 1.4)),
+                if (info.isNotEmpty) Text(info, style: ts(context, 11, color: c.muted)),
+                if (note != null) Text(note, style: ts(context, 11, color: blocked ? c.amber : c.green, height: 1.4)),
               ]),
             ),
             ?trailing,
@@ -237,7 +237,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
             if (widget.note != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
-                child: Text(widget.note!, style: ts(context, 9.5, color: c.muted, height: 1.5)),
+                child: Text(widget.note!, style: ts(context, 11, color: c.muted, height: 1.5)),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),

@@ -712,10 +712,10 @@ class _StyleOptions extends StatelessWidget {
             SizedBox(
               width: 92,
               child: Material(
-                color: style == current ? c.accentSoft : c.surface,
+                color: style == current ? c.selected : c.control,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(ArceColors.radius),
-                  side: BorderSide(color: style == current ? c.accent : c.line),
+                  side: BorderSide(color: style == current ? c.muted : c.controlBorder),
                 ),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(ArceColors.radius),
@@ -730,7 +730,7 @@ class _StyleOptions extends StatelessWidget {
                           const SizedBox(height: 5),
                           Text(
                             _names[style]!,
-                            style: ts(context, 10, color: style == current ? c.accent : c.muted, weight: style == current ? FontWeight.w700 : FontWeight.w500),
+                            style: ts(context, 12, color: style == current ? c.accent : c.muted, weight: style == current ? FontWeight.w700 : FontWeight.w500),
                           ),
                         ],
                       ),
@@ -800,7 +800,7 @@ class _DataSettingsState extends State<DataSettings> {
                 title: '端末内保存',
                 info: '会話とモデルは、この端末の中にだけ保存されます。外に送るのは、あなたが選んだ提供元へのリクエストだけです。',
                 last: true,
-                trailing: StatusLabel('有効', color: c.green, background: c.greenSoft),
+                trailing: StatusLabel('有効', color: c.toggleOn),
               ),
             ]),
           ]),
@@ -865,17 +865,17 @@ class _DataSettingsState extends State<DataSettings> {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(entry.report.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 11, weight: FontWeight.w600)),
-                            Text(entry.status, style: ts(context, 10.5, color: c.muted, height: 1.5)),
+                            Text(entry.status, style: ts(context, 12, color: c.muted, height: 1.5)),
                           ]),
                         ),
-                      Text('送る内容の例（いちばん新しい報告）', style: ts(context, 10.5, color: c.muted, weight: FontWeight.w600)),
+                      Text('送る内容の例（いちばん新しい報告）', style: ts(context, 12, color: c.muted, weight: FontWeight.w600)),
                       const SizedBox(height: 4),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.radius), border: Border.all(color: c.line)),
-                        child: SelectableText(recent.first.report.body, style: ts(context, 10, color: c.ink, height: 1.5, family: 'monospace')),
+                        child: SelectableText(recent.first.report.body, style: ts(context, 12, color: c.ink, height: 1.5, family: 'monospace')),
                       ),
                     ],
                   ]),

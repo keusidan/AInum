@@ -76,21 +76,19 @@ class _ModelsPageState extends State<ModelsPage> {
               ArceCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    _Cube(),
-                    const SizedBox(width: 11),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('現在の実行状態', style: ts(context, 12, weight: FontWeight.w700)),
-                        const SizedBox(height: 4),
+                        Text('現在の実行状態', style: ts(context, 15, weight: FontWeight.w600)),
+                        const SizedBox(height: 2),
                         Text(
                           loaded
                               ? '${models.loadedName} · ${models.backend ?? ''}'
                               : 'ローカルモデル未導入 · デモ応答のみ',
-                          style: ts(context, 10, color: c.muted),
+                          style: ts(context, 12, color: c.faint),
                         ),
                       ]),
                     ),
-                    StatusLabel(loaded ? '接続済み' : '未接続', color: loaded ? c.green : c.muted, background: loaded ? c.greenSoft : c.surface2),
+                    StatusLabel(loaded ? '接続済み' : '未接続', color: loaded ? c.toggleOn : c.muted),
                   ]),
                   if (models.busy != null)
                     Padding(
@@ -98,13 +96,13 @@ class _ModelsPageState extends State<ModelsPage> {
                       child: Row(children: [
                         const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                         const SizedBox(width: 8),
-                        Expanded(child: Text(models.busy!, style: ts(context, 10.5, color: c.muted))),
+                        Expanded(child: Text(models.busy!, style: ts(context, 12, color: c.muted))),
                       ]),
                     ),
                   if (models.error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: Text(models.error!, style: ts(context, 10.5, color: c.red, height: 1.5)),
+                      child: Text(models.error!, style: ts(context, 12, color: c.red, height: 1.5)),
                     ),
                   if (!loaded && models.busy == null)
                     Padding(
@@ -129,7 +127,7 @@ class _ModelsPageState extends State<ModelsPage> {
                 child: Row(children: [
                   Text('対応モデル', style: ts(context, 12, weight: FontWeight.w700)),
                   const SizedBox(width: 10),
-                  Expanded(child: Text('Qwen3 · GGUF / LiteRT-LM', textAlign: TextAlign.end, style: ts(context, 10, color: c.muted))),
+                  Expanded(child: Text('Qwen3 · GGUF / LiteRT-LM', textAlign: TextAlign.end, style: ts(context, 12, color: c.muted))),
                 ]),
               ),
               for (final spec in models.catalog)
@@ -168,17 +166,6 @@ class _ModelsPageState extends State<ModelsPage> {
   }
 }
 
-class _Cube extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(color: context.c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-        alignment: Alignment.center,
-        child: ArceIcon(ArceSvg.cube, size: 23, color: context.c.accent),
-      );
-}
-
 class _Alert extends StatelessWidget {
   const _Alert({required this.title, required this.text, this.tone = BannerTone.warning});
   final String title;
@@ -188,21 +175,21 @@ class _Alert extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final (bg, fg) = tone == BannerTone.warning ? (c.amberSoft, c.amber) : (c.accentSoft, c.accent);
+    // the card of a tool's result: a 1 dp border, a warning has its colour in the border and the title
+    final warning = tone == BannerTone.warning;
     return Container(
+      width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: ArceIcon(ArceSvg.alert, size: 18, color: fg)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: ts(context, 11, weight: FontWeight.w700, color: fg)),
-            const SizedBox(height: 3),
-            Text(text, style: ts(context, 10, color: fg.withValues(alpha: .9), height: 1.6)),
-          ]),
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+        border: Border.all(color: warning ? c.amber.withValues(alpha: .45) : c.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: ts(context, 13, weight: FontWeight.w700, color: warning ? c.amber : c.ink)),
+        const SizedBox(height: 3),
+        Text(text, style: ts(context, 13, color: warning ? c.amber : c.muted, height: 1.65)),
       ]),
     );
   }
@@ -217,15 +204,14 @@ class _MemoryWarningCard extends StatelessWidget {
     final w = models.memoryWarning!;
     final c = context.c;
     return ArceCard(
-      color: c.amberSoft,
-      borderColor: Colors.transparent,
+      borderColor: c.amber.withValues(alpha: .45),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('メモリが足りない可能性があります', style: ts(context, 12, weight: FontWeight.w700, color: c.amber)),
+        Text('メモリが足りない可能性があります', style: ts(context, 13, weight: FontWeight.w700, color: c.amber)),
         const SizedBox(height: 6),
         Text(
           '${w.file.uri.pathSegments.last} の推定使用量は ${formatGb(w.estimatedBytes)}、空きメモリは ${formatGb(w.availableBytes)} です。'
           '設定は自動では変更しません。続けるか、コンテキスト長などを下げてからやり直してください。',
-          style: ts(context, 10.5, color: c.amber, height: 1.6),
+          style: ts(context, 13, color: c.amber, height: 1.65),
         ),
         const SizedBox(height: 10),
         Row(children: [
@@ -262,30 +248,22 @@ class _ModelCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: c.surface,
           borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-          border: Border.all(color: selected ? c.accent : c.line),
-          boxShadow: selected ? [BoxShadow(color: c.accent.withValues(alpha: .12), spreadRadius: 2)] : null,
+          // the model in use: the row of the history that is open (a lighter fill and a lighter border)
+          color: selected ? c.selected : c.surface,
+          border: Border.all(color: selected ? c.controlBorder : c.line),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-              alignment: Alignment.center,
-              child: ArceIcon(ArceSvg.cube, size: 20, color: c.accent),
-            ),
-            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(spec.displayName, style: ts(context, 12, weight: FontWeight.w700)),
+                Text(spec.displayName, style: ts(context, 15, weight: FontWeight.w600)),
                 const SizedBox(height: 3),
                 Text(
                   '${formatGb(spec.fileBytes)} · 推定RAM ${formatGb(ram)}（ctx $ctx）\n'
                   '${spec.format == ModelFormat.gguf ? 'GGUF · llama.cpp' : 'LiteRT-LM'}${spec.npuSoc != null ? ' · NPU' : ''}'
                   '${fits ? '' : '\nこの端末のメモリでは動作しない可能性があります（強制実行で解除）'}',
-                  style: ts(context, 10, color: c.muted, height: 1.5),
+                  style: ts(context, 12, color: c.muted, height: 1.5),
                 ),
               ]),
             ),
@@ -301,12 +279,12 @@ class _ModelCard extends StatelessWidget {
               backgroundColor: c.surface3,
             ),
             const SizedBox(height: 4),
-            Text('${formatGb(state.done)} / ${formatGb(state.total)}', style: ts(context, 9.5, color: c.muted)),
+            Text('${formatGb(state.done)} / ${formatGb(state.total)}', style: ts(context, 11, color: c.muted)),
           ],
           if (state is DownloadPaused && state.reason != null)
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(state.reason!, style: ts(context, 10, color: c.red, height: 1.5))),
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(state.reason!, style: ts(context, 12, color: c.red, height: 1.5))),
           if (state is DownloadFailed)
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(state.reason, style: ts(context, 10, color: c.red, height: 1.5))),
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(state.reason, style: ts(context, 12, color: c.red, height: 1.5))),
         ]),
       ),
     );
@@ -345,7 +323,7 @@ class _ModelCard extends StatelessWidget {
         return Row(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 6),
-          Text('確認中', style: ts(context, 10, color: c.muted)),
+          Text('確認中', style: ts(context, 12, color: c.muted)),
         ]);
       case DownloadFailed():
         return PrimaryButton(label: '再試行', onTap: usable ? () => models.startDownload(spec) : null);
@@ -375,7 +353,7 @@ class _ImportedCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, style: ts(context, 12, weight: FontWeight.w700)),
             const SizedBox(height: 3),
-            Text('取り込み済みのファイル', style: ts(context, 10, color: c.muted)),
+            Text('取り込み済みのファイル', style: ts(context, 12, color: c.muted)),
           ]),
         ),
         SoftButton(
@@ -397,6 +375,6 @@ class _TextAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
-        child: Text(label, style: ts(context, 10, weight: FontWeight.w600, color: context.c.accent)),
+        child: Text(label, style: ts(context, 12, weight: FontWeight.w600, color: context.c.accent)),
       );
 }

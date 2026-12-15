@@ -122,9 +122,14 @@ class StatusLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(color: background ?? context.c.surface2, borderRadius: BorderRadius.circular(ArceColors.radius)),
-        child: Text(text, style: ts(context, 9, weight: FontWeight.w700, color: color ?? context.c.muted)),
+        // a small pill with a 1 dp border, like the copy button under a reply
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration: BoxDecoration(
+          color: background ?? context.c.control,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: context.c.controlBorder),
+        ),
+        child: Text(text, style: ts(context, 11, weight: FontWeight.w700, color: color ?? context.c.muted)),
       );
 }
 
@@ -139,8 +144,8 @@ class SoftButton extends StatelessWidget {
   Widget build(BuildContext context) => _ButtonShell(
         onTap: onTap,
         height: height,
-        background: context.c.surface,
-        border: context.c.line,
+        background: context.c.control,
+        border: context.c.controlBorder,
         foreground: context.c.ink,
         label: label,
         svg: svg,
@@ -158,10 +163,12 @@ class PrimaryButton extends StatelessWidget {
   Widget build(BuildContext context) => _ButtonShell(
         onTap: onTap,
         height: height,
-        background: context.c.accent,
-        foreground: context.c.onAccent,
+        // the light fill with black text (新しい会話 of the history): the dark fill with white text on the light theme
+        background: context.isDark ? context.c.ink : context.c.nav,
+        foreground: context.isDark ? Colors.black : Colors.white,
         label: label,
         svg: svg,
+        weight: FontWeight.w800,
       );
 }
 
@@ -174,6 +181,7 @@ class _ButtonShell extends StatelessWidget {
     required this.label,
     this.border,
     this.svg,
+    this.weight = FontWeight.w700,
   });
 
   final VoidCallback? onTap;
@@ -182,7 +190,10 @@ class _ButtonShell extends StatelessWidget {
   final Color foreground;
   final Color? border;
   final String label;
+  /// The icon is not drawn: the buttons of the interface are words only. It stays a parameter so the callers
+  /// keep saying what the button is about.
   final String? svg;
+  final FontWeight weight;
 
   @override
   Widget build(BuildContext context) {
@@ -205,9 +216,8 @@ class _ButtonShell extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (svg != null) ...[ArceIcon(svg!, size: 15, color: foreground), const SizedBox(width: 6)],
                 Flexible(
-                  child: Text(label, style: ts(context, 10.5, weight: FontWeight.w700, color: foreground), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(label, style: ts(context, 13, weight: weight, color: foreground), maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ],
             ),
@@ -218,7 +228,8 @@ class _ButtonShell extends StatelessWidget {
   }
 }
 
-/// The compact on/off switch of the interface (38x22). On is a green gradient; the knob is square-ish.
+/// The on/off switch of the interface (52x30). On is a dark green gradient with a pale knob; off is the
+/// colour of a button with its border.
 class ArceSwitch extends StatelessWidget {
   const ArceSwitch({super.key, required this.value, required this.onChanged});
   final bool value;
@@ -232,33 +243,30 @@ class ArceSwitch extends StatelessWidget {
       toggled: value,
       child: Opacity(
         opacity: enabled ? 1 : .5,
-        // a 48 dp tap area around the 38x22 track (the touch target of a phone)
+        // a 48 dp tap area around the 52x30 track (the touch target of a phone)
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: enabled ? () => onChanged!(!value) : null,
           child: SizedBox(
             height: context.touch(40),
-            width: 48,
+            width: 60,
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                width: 38,
-                height: 22,
+                width: 52,
+                height: 30,
                 padding: const EdgeInsets.all(3),
                 alignment: value ? Alignment.centerRight : Alignment.centerLeft,
                 decoration: BoxDecoration(
-                  gradient: value ? LinearGradient(colors: [c.green, Color.lerp(c.green, Colors.black, .22)!]) : null,
-                  color: value ? null : c.surface3,
-                  borderRadius: BorderRadius.circular(ArceColors.radius * 3),
-                  border: Border.all(color: value ? c.green : c.line),
+                  gradient: value ? LinearGradient(colors: [c.switchOnStart, c.switchOnEnd]) : null,
+                  color: value ? null : c.control,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: value ? c.switchOnEnd : c.controlBorder),
                 ),
                 child: Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: value ? Colors.black : c.muted,
-                    borderRadius: BorderRadius.circular(ArceColors.radius * 2),
-                  ),
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(color: value ? c.switchKnob : c.muted, shape: BoxShape.circle),
                 ),
               ),
             ),
@@ -363,13 +371,13 @@ class SettingRow extends StatelessWidget {
               Semantics(label: '既定から変更済み', child: Container(key: const ValueKey('modified-dot'), width: 6, height: 6, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle))),
               const SizedBox(width: 6),
             ],
-            Flexible(child: Text(title, style: ts(context, 12, weight: FontWeight.w600, height: 1.35))),
+            Flexible(child: Text(title, style: ts(context, 14, weight: FontWeight.w600, height: 1.35))),
             if (info != null) InfoButton(info!, label: '$titleの説明'),
           ],
         ),
         if (subtitle.isNotEmpty) ...[
           const SizedBox(height: 2),
-          Text(subtitle, style: ts(context, 10.5, color: c.muted, height: 1.4)),
+          Text(subtitle, style: ts(context, 12, color: c.faint, height: 1.4)),
         ],
       ],
     );
@@ -456,9 +464,9 @@ class _SettingsRowFrameState extends State<SettingsRowFrame> with SingleTickerPr
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           decoration: BoxDecoration(
-            color: Color.lerp(Colors.transparent, c.accentSoft, glow),
+            color: Color.lerp(Colors.transparent, c.selected, glow),
             border: Border(
-              bottom: widget.last ? BorderSide.none : BorderSide(color: c.line),
+              bottom: widget.last ? BorderSide.none : BorderSide(color: c.divider),
               left: glow > 0 ? BorderSide(color: c.accent.withValues(alpha: glow), width: 2) : BorderSide.none,
             ),
           ),
@@ -606,16 +614,16 @@ class ValuePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return Material(
-      color: c.surface2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.radius), side: BorderSide(color: c.line)),
+      color: c.control,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.radius), side: BorderSide(color: c.controlBorder)),
       child: InkWell(
         borderRadius: BorderRadius.circular(ArceColors.radius),
         onTap: onTap,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: context.touch(36), minWidth: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Center(widthFactor: 1, child: Text(text, style: ts(context, 11, weight: FontWeight.w600))),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Center(widthFactor: 1, child: Text(text, style: ts(context, 13, weight: FontWeight.w700))),
           ),
         ),
       ),
@@ -633,7 +641,7 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(3, 14, 0, 4),
         child: Row(children: [
-          Flexible(child: Text(text, style: ts(context, 11, weight: FontWeight.w700, color: context.c.muted, letterSpacing: .6))),
+          Flexible(child: Text(text, style: ts(context, 12, weight: FontWeight.w700, color: context.c.faint, letterSpacing: .6))),
           if (info != null) InfoButton(info!, label: '$textの説明'),
         ]),
       );
@@ -650,10 +658,11 @@ class PageHeading extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: ts(context, 20, weight: FontWeight.w700)),
+            // the title of a page is written like 履歴 and 設定 of the drawer and the sheet
+            Text(title, style: ts(context, 18, weight: FontWeight.w800, color: context.c.accent)),
             if (subtitle.isNotEmpty) ...[
               const SizedBox(height: 5),
-              Text(subtitle, style: ts(context, 11, color: context.c.muted, height: 1.65)),
+              Text(subtitle, style: ts(context, 12, color: context.c.faint, height: 1.65)),
             ],
           ],
         ),
@@ -667,13 +676,13 @@ class InfoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(11),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: context.c.surface2,
+          color: context.c.surface,
           borderRadius: BorderRadius.circular(ArceColors.cardRadius),
           border: Border.all(color: context.c.line),
         ),
-        child: Text(text, style: ts(context, 10, color: context.c.muted, height: 1.65)),
+        child: Text(text, style: ts(context, 12, color: context.c.muted, height: 1.65)),
       );
 }
 
@@ -738,7 +747,7 @@ class ClearTextWarning extends StatelessWidget {
       child: Text(
         'このアドレスは暗号化されません（http）。$whatが、途中の通信（カフェの Wi-Fi など）から読まれるおそれがあります。自宅の中のサーバー以外は https にしてください。',
         key: const ValueKey('clear-text-warning'),
-        style: ts(context, 10, color: context.c.amber, height: 1.5),
+        style: ts(context, 12, color: context.c.amber, height: 1.5),
       ),
     );
   }

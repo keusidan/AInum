@@ -214,10 +214,10 @@ class InterruptedBanner extends StatelessWidget {
     final c = context.c;
     return Container(
       width: double.infinity,
-      color: c.amberSoft,
+      decoration: BoxDecoration(color: c.sheet, border: Border(bottom: BorderSide(color: c.divider))),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Text('前回の返信が途中で止まりました：「${item.title}」', style: ts(context, 11, weight: FontWeight.w600, color: c.amber)),
+        Text('前回の返信が途中で止まりました：「${item.title}」', style: ts(context, 13, weight: FontWeight.w700, color: c.amber)),
         SoftButton(label: '続きから', onTap: () => app.resolveInterrupted('resume')),
         SoftButton(label: '最初から', onTap: () => app.resolveInterrupted('regenerate')),
         SoftButton(label: '破棄', onTap: () => app.resolveInterrupted('discard')),
@@ -248,7 +248,7 @@ class _Toast extends StatelessWidget {
                     borderRadius: BorderRadius.circular(ArceColors.cardRadius),
                     boxShadow: const [BoxShadow(color: Color(0x42000000), blurRadius: 30, offset: Offset(0, 10))],
                   ),
-                  child: Text(text ?? '', style: ts(context, 10, color: Colors.white)),
+                  child: Text(text ?? '', style: ts(context, 12, color: Colors.white)),
                 ),
               ),
             ),

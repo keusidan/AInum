@@ -446,7 +446,7 @@ class _SettingsTextRowState extends State<SettingsTextRow> {
           if (widget.subtitle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(widget.subtitle, style: ts(context, 10.5, color: c.muted, height: 1.4)),
+              child: Text(widget.subtitle, style: ts(context, 12, color: c.muted, height: 1.4)),
             ),
           const SizedBox(height: 6),
           ArceTextField(
@@ -461,7 +461,7 @@ class _SettingsTextRowState extends State<SettingsTextRow> {
             decoration: InputDecoration(
               isDense: true,
               hintText: widget.hint,
-              hintStyle: ts(context, 11.5, color: c.faint),
+              hintStyle: ts(context, 12, color: c.faint),
               filled: true,
               fillColor: c.surface2,
               contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: context.touch(36) > 36 ? 15 : 11),
@@ -521,7 +521,7 @@ class SettingsSliderRow extends StatelessWidget {
           if (subtitle.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
-              child: Text(subtitle, style: ts(context, 10.5, color: c.muted, height: 1.4)),
+              child: Text(subtitle, style: ts(context, 12, color: c.muted, height: 1.4)),
             ),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(trackHeight: 3, overlayShape: SliderComponentShape.noOverlay),
@@ -704,7 +704,7 @@ class _ArceDisclosureState extends State<ArceDisclosure> {
                   Text(widget.label, style: ts(context, 12, weight: FontWeight.w600, color: c.muted)),
                   if (widget.hint.isNotEmpty) ...[
                     const SizedBox(width: 8),
-                    Flexible(child: Text(widget.hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10.5, color: c.faint))),
+                    Flexible(child: Text(widget.hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, color: c.faint))),
                   ],
                 ],
               ),

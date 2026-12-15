@@ -390,7 +390,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                   '共有されたプロバイダです。アドレスとキーはオーナーのもので、ここでは変えられません。'
                   '接続の確認もしません（オーナーの予算を使うため）。',
                   key: const ValueKey('provider-shared-note'),
-                  style: ts(context, 9.5, color: c.muted, height: 1.5),
+                  style: ts(context, 11, color: c.muted, height: 1.5),
                 ),
               ),
             if (!_shared) Wrap(
@@ -434,7 +434,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                           '使える項目：name / label、baseUrl（base_url・url）、models（名前の配列か、{"id", "name", "service_tier"} の配列）、'
                           'headers、body、tools、autoFetch、apiKey（api_key・key、または headers の "Authorization": "Bearer …"）。'
                           'Cloudflare は {"type": "cloudflare", "account_id": "…", "gateway_id": "…"}。キーは安全な領域に保存し、設定には入れません',
-                  style: ts(context, 9.5, color: c.muted, height: 1.5),
+                  style: ts(context, 11, color: c.muted, height: 1.5),
                 ),
               ),
               _field('JSON', _jsonText, '{"name": "OpenAI", "baseUrl": "https://api.openai.com/v1", "models": ["gpt-5-mini"], "apiKey": "sk-…"}', maxLines: 14),
@@ -459,7 +459,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                   'Cloudflare のアカウント 1 つで、OpenAI・Anthropic・Google・xAI・Workers AI などのモデルを呼べます。'
                   'モデル名は「提供元/モデル」（openai/gpt-4.1 など。Workers AI は @cf/…）で書きます。'
                   'Workers AI 以外のモデルの料金は、Cloudflare に入れたクレジット（Unified Billing）から引かれます。',
-                  style: ts(context, 9.5, color: c.muted, height: 1.5),
+                  style: ts(context, 11, color: c.muted, height: 1.5),
                 ),
               ),
             _field('名前', _label, _cloudflare ? CloudflareGateway.label : '例: OpenAI / Groq / 自宅の Ollama'),
@@ -475,7 +475,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               if (!_shared) _field('APIキー', _key, 'sk-…（端末の安全な領域に保存します）', obscure: true),
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Text('通信方式', style: ts(context, 10, color: c.muted)),
+                child: Text('通信方式', style: ts(context, 12, color: c.muted)),
               ),
               Wrap(
                 spacing: 8,
@@ -511,7 +511,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                     'オンにすると、Responses API で background: true を送り、GET /responses/{id} をポーリングして応答を待ちます。'
                     'モデルのサービス階層を「flex」にすると metadata.completion_window: flex と background: true で送ります。'
                     '非対応の接続先や Chat Completions では別の形式へ自動切り替えはせず、エラーをそのまま表示します',
-                    style: ts(context, 9.5, color: c.muted, height: 1.5),
+                    style: ts(context, 11, color: c.muted, height: 1.5),
                   ),
                 ),
             ],
@@ -523,7 +523,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               title: Text('ツール呼び出しに対応', style: ts(context, 12)),
               subtitle: Text(
                 '検索や設定の変更などを、モデルが自分で呼べるようにします。対応しないモデルではオフに',
-                style: ts(context, 9.5, color: c.muted),
+                style: ts(context, 11, color: c.muted),
               ),
             ),
             if (!_cloudflare && !_shared) SwitchListTile(
@@ -534,7 +534,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               title: Text('モデル一覧を自動で取得', style: ts(context, 12)),
               subtitle: Text(
                 '保存したときと、一覧が古くなったときに、提供元の /models を読みます。一覧を返さない提供元ではオフに',
-                style: ts(context, 9.5, color: c.muted),
+                style: ts(context, 11, color: c.muted),
               ),
             ),
             SwitchListTile(
@@ -548,7 +548,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                 'オンにすると、同じ会話のリクエストに、同じ印（下の項目名）を付けて送ります。OpenAI など、この印でキャッシュの当たりを良くできる提供元向けです。'
                 '提供元が自分で行うキャッシュ（OpenAI・DeepSeek・Gemini など）は、このスイッチを切っても止まりません（アプリが送るものだけを切り替えます）。'
                 '知らない項目を断るサーバーでは、断られたらアプリが自動でオフにします',
-                style: ts(context, 9.5, color: c.muted, height: 1.5),
+                style: ts(context, 11, color: c.muted, height: 1.5),
               ),
             ),
             if (_promptCache) _field('キャッシュの項目名', _cacheField, ProviderConfig.defaultPromptCacheField),
@@ -558,7 +558,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 'モデルは保存したあと自動で取得します。一覧の「モデル」から選べます。',
-                style: ts(context, 9.5, color: context.c.muted, height: 1.5),
+                style: ts(context, 11, color: context.c.muted, height: 1.5),
               ),
             ),
             ],
@@ -827,7 +827,7 @@ class _ModelEditorState extends State<ModelEditor> {
           isExpanded: true,
           isDense: true,
           decoration: InputDecoration(labelText: label, isDense: true, border: const OutlineInputBorder()),
-          style: ts(context, 11.5),
+          style: ts(context, 12),
           items: [for (final e in items.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
           onChanged: (v) {
             if (v != null) onChanged(v);
@@ -848,11 +848,11 @@ class _ModelEditorState extends State<ModelEditor> {
       Text(
         '「送らない」のあいだ、チャットの思考スイッチはこのモデルに届きません（提供元の既定で動きます）。'
         '提供元によって項目の名前が違うので、送り方を選びます。',
-        style: ts(context, 9.5, color: c.muted, height: 1.5),
+        style: ts(context, 11, color: c.muted, height: 1.5),
       ),
       if (note != null) ...[
         const SizedBox(height: 4),
-        Text(note, style: ts(context, 9.5, color: c.accent, height: 1.5)),
+        Text(note, style: ts(context, 11, color: c.accent, height: 1.5)),
       ],
       const SizedBox(height: 8),
       _dropdown<ThinkingFormat>(
@@ -892,7 +892,7 @@ class _ModelEditorState extends State<ModelEditor> {
       Text(
         'ツールの定義と結果を、function calling の形で送るか、本文のテキストで送るかを選びます。'
         'どちらの形でも、ツールの説明は 1 回だけ送ります。',
-        style: ts(context, 9.5, color: c.muted, height: 1.5),
+        style: ts(context, 11, color: c.muted, height: 1.5),
       ),
       const SizedBox(height: 8),
       _dropdown<ToolStyle>(
@@ -941,11 +941,11 @@ class _ModelEditorState extends State<ModelEditor> {
             const SizedBox(height: 4),
             Text(
               hint == null ? '空欄はアプリの既定値を使います。' : '空欄は、下の推奨か、アプリの既定値を使います。',
-              style: ts(context, 9.5, color: c.muted),
+              style: ts(context, 11, color: c.muted),
             ),
             if (hint != null) ...[
               const SizedBox(height: 4),
-              Text(hint.label, style: ts(context, 9.5, color: c.accent, height: 1.5)),
+              Text(hint.label, style: ts(context, 11, color: c.accent, height: 1.5)),
             ],
             const SizedBox(height: 10),
             _field('表示名', _name, widget.model.id),
@@ -964,7 +964,7 @@ class _ModelEditorState extends State<ModelEditor> {
             if (_note != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Text(_note!, style: ts(context, 10, color: c.muted, height: 1.5)),
+                child: Text(_note!, style: ts(context, 12, color: c.muted, height: 1.5)),
               ),
             _field('追加プロンプト', _prompt, 'このモデルにだけ送る指示（任意）', maxLines: 3),
             ..._thinkingSection(context),
@@ -975,7 +975,7 @@ class _ModelEditorState extends State<ModelEditor> {
             Text(
               'flex は、安い代わりに返事が遅い処理です（OpenAI のモデル。Cloudflare AI Gateway の openai/… でも指定できます）。'
               '待つ時間は「上限とタイムアウト」の「flex のモデルの応答のタイムアウト」です。対応しない提供元では、断られることがあります',
-              style: ts(context, 9.5, color: c.muted, height: 1.5),
+              style: ts(context, 11, color: c.muted, height: 1.5),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -1000,7 +1000,7 @@ class _ModelEditorState extends State<ModelEditor> {
               title: Text('画像を送る', style: ts(context, 12)),
               subtitle: Text(
                 '添付した画像を画像のまま送ります。対応していないモデルでは、オフのままにしてください',
-                style: ts(context, 9.5, color: c.muted),
+                style: ts(context, 11, color: c.muted),
               ),
             ),
             const SizedBox(height: 10),

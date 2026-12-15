@@ -90,13 +90,8 @@ class _SharingBody extends StatelessWidget {
 
     final statusColor = switch (owner.link) {
       OwnerLink.unreachable || OwnerLink.rejected || OwnerLink.incompatible => c.red,
-      OwnerLink.connected => c.green,
-      _ => on ? c.green : c.amber,
-    };
-    final statusSoft = switch (owner.link) {
-      OwnerLink.unreachable || OwnerLink.rejected || OwnerLink.incompatible => c.redSoft,
-      OwnerLink.connected => c.greenSoft,
-      _ => on ? c.greenSoft : c.amberSoft,
+      OwnerLink.connected => c.toggleOn,
+      _ => on ? c.toggleOn : c.amber,
     };
 
     return SettingsAnchor(
@@ -110,7 +105,7 @@ class _SharingBody extends StatelessWidget {
                 'APIキーは渡りません（呼び出しは、この端末が自分のキーで行います）。ただし、会話の内容は、リレーを通るあいだ、リレーから見えます。'
                 '信頼できるリレーを選ぶか、自分で動かしてください。',
             last: !real,
-            trailing: StatusLabel(state.statusLabel ?? (on ? '接続中' : '未接続'), color: statusColor, background: statusSoft),
+            trailing: StatusLabel(state.statusLabel ?? (on ? '接続中' : '未接続'), color: statusColor),
           ),
           if (real)
             SettingRow(
@@ -514,7 +509,7 @@ class _RegisterDialogState extends State<_RegisterDialog> {
             ArceTextField(key: const ValueKey('register-name'), controller: _name, maxLength: 64, decoration: const InputDecoration(labelText: 'あなたの名前（ゲストに見えます）')),
             ArceTextField(key: const ValueKey('register-code'), controller: _code, obscure: true, decoration: const InputDecoration(labelText: '登録コード（リレーが求めるときだけ）')),
             const SizedBox(height: 8),
-            Text('リレーは、通信の途中の会話の内容を見られます。信頼できるリレーを選んでください。APIキーは、リレーに渡りません。', style: ts(context, 10.5, color: context.c.muted, height: 1.5)),
+            Text('リレーは、通信の途中の会話の内容を見られます。信頼できるリレーを選んでください。APIキーは、リレーに渡りません。', style: ts(context, 12, color: context.c.muted, height: 1.5)),
           ]),
         ),
         actions: [
@@ -548,10 +543,10 @@ class _InviteDialog extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('この画面を閉じると、もう見られません。ゲストに、この招待を渡してください（コードは、招待に入っています）。', style: ts(context, 11, color: c.muted, height: 1.5)),
           const SizedBox(height: 10),
-          Text('コード', style: ts(context, 10.5, color: c.muted)),
+          Text('コード', style: ts(context, 12, color: c.muted)),
           SelectableText(invite.code, key: const ValueKey('invite-code'), style: ts(context, 18, weight: FontWeight.w700, letterSpacing: 2)),
           const SizedBox(height: 10),
-          Text('招待', style: ts(context, 10.5, color: c.muted)),
+          Text('招待', style: ts(context, 12, color: c.muted)),
           SelectableText(invite.text, key: const ValueKey('invite-text'), style: ts(context, 11, height: 1.5)),
         ]),
       ),
@@ -635,16 +630,16 @@ class _ScopeDialogState extends State<_ScopeDialog> {
         width: 420,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (form.fingerprint.isNotEmpty) Text('キーの指紋 ${form.fingerprint}\n本人に別の方法で聞いて、同じか確かめられます。', style: ts(context, 10.5, color: c.muted, height: 1.5)),
+            if (form.fingerprint.isNotEmpty) Text('キーの指紋 ${form.fingerprint}\n本人に別の方法で聞いて、同じか確かめられます。', style: ts(context, 12, color: c.muted, height: 1.5)),
             if (form.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('ひとこと: ${form.note}', style: ts(context, 11, height: 1.5))),
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('許可すると、この端末が、あなたのキーで、その人の呼び出しに答えます。内容は、この端末には残しませんが、リレーを通るあいだは、リレーから見えます。',
-                  style: ts(context, 10.5, color: c.muted, height: 1.5)),
+                  style: ts(context, 12, color: c.muted, height: 1.5)),
             ),
             const SizedBox(height: 8),
             Text('使わせるモデル', style: ts(context, 11, weight: FontWeight.w700)),
-            if (form.requestedModels.isNotEmpty) Text('相手の希望: ${form.requestedModels.join('、')}', style: ts(context, 10.5, color: c.muted, height: 1.5)),
+            if (form.requestedModels.isNotEmpty) Text('相手の希望: ${form.requestedModels.join('、')}', style: ts(context, 12, color: c.muted, height: 1.5)),
             if (form.models.isEmpty) Text('共有できるモデルがありません', style: ts(context, 11, color: c.amber)),
             for (final m in form.models)
               CheckboxListTile(
@@ -653,7 +648,7 @@ class _ScopeDialogState extends State<_ScopeDialog> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(m.id, style: ts(context, 12)),
-                subtitle: Text(m.available ? m.providerLabel : '${m.providerLabel} · ${m.reason}', style: ts(context, 10, color: m.available ? c.muted : c.amber)),
+                subtitle: Text(m.available ? m.providerLabel : '${m.providerLabel} · ${m.reason}', style: ts(context, 12, color: m.available ? c.muted : c.amber)),
                 value: _models.contains(m.id),
                 onChanged: m.available
                     ? (v) => setState(() {
@@ -733,8 +728,8 @@ class _ShareTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(title, style: ts(context, 12, weight: FontWeight.w600)),
-          if (detail.isNotEmpty) Text(detail, style: ts(context, 10.5, color: warning ? c.amber : c.muted, height: 1.45)),
-          for (final line in extra) Text(line, style: ts(context, 10.5, color: c.amber, height: 1.45)),
+          if (detail.isNotEmpty) Text(detail, style: ts(context, 12, color: warning ? c.amber : c.muted, height: 1.45)),
+          for (final line in extra) Text(line, style: ts(context, 12, color: c.amber, height: 1.45)),
           if (actions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 6, runSpacing: 6, children: actions)),
         ]),
       ),

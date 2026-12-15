@@ -66,7 +66,7 @@ class ArtifactsPage extends StatelessWidget {
                         child: Text(
                           'モデルが書いたコードやHTMLは、会話が終わるとここに並びます。',
                           textAlign: TextAlign.center,
-                          style: ts(context, 10, color: context.c.muted, height: 1.7),
+                          style: ts(context, 12, color: context.c.muted, height: 1.7),
                         ),
                       ),
                     ]),
@@ -118,19 +118,11 @@ class _ArtifactCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
           child: Row(children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-              alignment: Alignment.center,
-              child: ArceIcon(isHtml ? ArceSvg.window : ArceSvg.code, size: 18, color: c.accent),
-            ),
-            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, weight: FontWeight.w700)),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 15, weight: FontWeight.w600)),
                 const SizedBox(height: 3),
-                Text(meta, style: ts(context, 10, color: c.muted)),
+                Text(meta, style: ts(context, 12, color: c.muted)),
               ]),
             ),
             if (sample) const StatusLabel('サンプル'),

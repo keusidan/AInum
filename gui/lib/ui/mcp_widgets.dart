@@ -39,14 +39,14 @@ class McpSection extends StatelessWidget {
                 ),
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    SoftButton(
-                      label: 'MCP サーバーを追加',
-                      svg: ArceSvg.plus,
-                      onTap: () => _edit(context, app, null),
-                    ),
-                  ],
+                // the button is as wide as the card at the most: a large text shortens its label
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SoftButton(
+                    label: 'MCP サーバーを追加',
+                    svg: ArceSvg.plus,
+                    onTap: () => _edit(context, app, null),
+                  ),
                 ),
               ),
               _OnDemand(app: app),
@@ -154,8 +154,7 @@ class _ServerRow extends StatelessWidget {
                     const SizedBox(width: 6),
                     StatusLabel(
                       server.enabled ? '有効' : '無効',
-                      color: server.enabled ? c.green : c.muted,
-                      background: server.enabled ? c.greenSoft : c.surface2,
+                      color: server.enabled ? c.toggleOn : c.muted,
                     ),
                   ],
                 ),
@@ -164,10 +163,10 @@ class _ServerRow extends StatelessWidget {
                   server.url,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ts(context, 9, color: c.muted),
+                  style: ts(context, 11, color: c.muted),
                 ),
                 if (app.settings.mcpTokenOf(server.id).isEmpty)
-                  Text('トークン未設定', style: ts(context, 9, color: c.amber)),
+                  Text('トークン未設定', style: ts(context, 11, color: c.amber)),
               ],
             ),
           ),
@@ -320,7 +319,7 @@ class _ServerEditorState extends State<_ServerEditor> {
               ),
               subtitle: Text(
                 'オフの間は道具がチャットに出ません',
-                style: ts(context, 9, color: c.muted),
+                style: ts(context, 11, color: c.muted),
               ),
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
@@ -333,7 +332,7 @@ class _ServerEditorState extends State<_ServerEditor> {
               ),
               subtitle: Text(
                 'push など外に作用する道具は、承認したときだけ実行します',
-                style: ts(context, 9, color: c.muted),
+                style: ts(context, 11, color: c.muted),
               ),
               value: _approveWrites,
               onChanged: (v) => setState(() => _approveWrites = v),

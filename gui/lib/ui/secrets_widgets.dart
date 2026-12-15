@@ -90,7 +90,7 @@ class ShellSecretsCard extends StatelessWidget {
               if (aliases.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.only(top: 10, bottom: 2),
-                  child: Text('MCP のトークンの別名（コマンドの環境変数だけで使う）', style: ts(context, 10.5, weight: FontWeight.w700)),
+                  child: Text('MCP のトークンの別名（コマンドの環境変数だけで使う）', style: ts(context, 12, weight: FontWeight.w700)),
                 ),
                 for (final secret in aliases) _AliasRow(app: app, secret: secret),
               ],
@@ -152,8 +152,8 @@ class _EntryRow extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SelectableText('{{secret:${entry.id}}}', style: ts(context, 11.5, weight: FontWeight.w700, color: c.accent)),
-              Text('${entry.label} ・ ${secretKindLabel(entry.kind)}', style: ts(context, 9.5, color: c.muted, height: 1.4)),
+              SelectableText('{{secret:${entry.id}}}', style: ts(context, 12, weight: FontWeight.w700, color: c.accent)),
+              Text('${entry.label} ・ ${secretKindLabel(entry.kind)}', style: ts(context, 11, color: c.muted, height: 1.4)),
             ]),
           ),
           if (typed != null)
@@ -170,13 +170,13 @@ class _EntryRow extends StatelessWidget {
           padding: const EdgeInsets.only(top: 2),
           child: Text(
             '送ってよいホスト：$hosts${typed == null ? '（${secretKindLabel(entry.kind)}のアドレスに合わせて、自動で決まります）' : '（タップして変えられます）'}',
-            style: ts(context, 9, color: c.muted, height: 1.5),
+            style: ts(context, 11, color: c.muted, height: 1.5),
           ),
         ),
         if (reason != null && !(reason == 'モデルには使わせない設定です'))
-          Text('モデルは、いまは使えません：$reason', style: ts(context, 9, color: c.amber, height: 1.5)),
+          Text('モデルは、いまは使えません：$reason', style: ts(context, 11, color: c.amber, height: 1.5)),
         Row(children: [
-          Expanded(child: Text('モデルに使わせる', style: ts(context, 10.5, weight: FontWeight.w600))),
+          Expanded(child: Text('モデルに使わせる', style: ts(context, 12, weight: FontWeight.w600))),
           ArceSwitch(value: allowed, onChanged: (v) => _setOff(!v)),
         ]),
       ],
@@ -213,8 +213,8 @@ class _AliasRow extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(secret.name, style: ts(context, 11.5, weight: FontWeight.w600)),
-            Text('MCP サーバー「${server ?? secret.mcpServerId}」のトークン', style: ts(context, 9, color: c.muted)),
+            Text(secret.name, style: ts(context, 12, weight: FontWeight.w600)),
+            Text('MCP サーバー「${server ?? secret.mcpServerId}」のトークン', style: ts(context, 11, color: c.muted)),
           ]),
         ),
         IconTap(
@@ -376,7 +376,7 @@ class _SecretEditorState extends State<_SecretEditor> {
             const SizedBox(height: 6),
             Text(
               'GitHub の gh と git は GH_TOKEN / GITHUB_TOKEN を読みます。最小の権限のトークンを使ってください。',
-              style: ts(context, 9, color: c.muted, height: 1.5),
+              style: ts(context, 11, color: c.muted, height: 1.5),
             ),
             const SizedBox(height: 12),
             Row(children: [SoftButton(label: '保存', svg: ArceSvg.check, onTap: _save)]),
@@ -394,24 +394,24 @@ class _SecretEditorState extends State<_SecretEditor> {
       return Text(
         'ホストを入れないと、モデルは `{{secret:…}}` では使えません（コマンドの環境変数 \$名前 では使えます）。',
         key: const ValueKey('hosts-empty'),
-        style: ts(context, 9, color: c.muted, height: 1.5),
+        style: ts(context, 11, color: c.muted, height: 1.5),
       );
     }
     if (hosts.contains('*')) {
       return Text(
         '「*」は、どこへでも送れます。proot の外の、見知らぬサーバーへも送れてしまうので、必要なホストだけを書いてください。',
         key: const ValueKey('hosts-any'),
-        style: ts(context, 9.5, color: c.red, weight: FontWeight.w700, height: 1.5),
+        style: ts(context, 11, color: c.red, weight: FontWeight.w700, height: 1.5),
       );
     }
     final bad = SecretHostsInput.firstInvalid(hosts);
     if (bad != null) {
-      return Text('「$bad」はホストとして読めません。', key: const ValueKey('hosts-bad'), style: ts(context, 9.5, color: c.amber, height: 1.5));
+      return Text('「$bad」はホストとして読めません。', key: const ValueKey('hosts-bad'), style: ts(context, 11, color: c.amber, height: 1.5));
     }
     return Text(
       'このホストにだけ送れます（端末の中や、近くのネットワークのアドレスには、送れません）。',
       key: const ValueKey('hosts-ok'),
-      style: ts(context, 9, color: c.muted, height: 1.5),
+      style: ts(context, 11, color: c.muted, height: 1.5),
     );
   }
 }
@@ -465,7 +465,7 @@ class HttpRequestCard extends StatelessWidget {
                 for (final entry in confirmLabels.entries)
                   ChoiceChip(
                     key: ValueKey('http-confirm-${entry.key}'),
-                    label: Text(entry.value, style: ts(context, 10)),
+                    label: Text(entry.value, style: ts(context, 12)),
                     selected: s.httpRequestConfirm == entry.key,
                     onSelected: (_) => set((x) => x.copyWith(httpRequestConfirm: entry.key)),
                   ),
@@ -476,11 +476,11 @@ class HttpRequestCard extends StatelessWidget {
                     ? Text(
                         '注意：確認しないと、モデルは、あなたの承認なしに、キーを使って API を呼べます（送り先は、秘密に決めたホストだけです。呼び出しの回数や、書き込みは、確認されません）。',
                         key: const ValueKey('http-confirm-warning'),
-                        style: ts(context, 9.5, color: c.red, weight: FontWeight.w700, height: 1.5),
+                        style: ts(context, 11, color: c.red, weight: FontWeight.w700, height: 1.5),
                       )
                     : Text(
                         '既定は、キーを使う呼び出しと、書き込みだけ確認',
-                        style: ts(context, 10.5, color: c.muted, height: 1.5),
+                        style: ts(context, 12, color: c.muted, height: 1.5),
                       ),
               ),
               SettingRow(
@@ -497,7 +497,7 @@ class HttpRequestCard extends StatelessWidget {
                   child: Text(
                     '注意：http は暗号化されません。同じネットワークの人に、キーを見られるおそれがあります。',
                     key: const ValueKey('http-insecure-warning'),
-                    style: ts(context, 9.5, color: c.red, weight: FontWeight.w700, height: 1.5),
+                    style: ts(context, 11, color: c.red, weight: FontWeight.w700, height: 1.5),
                   ),
                 ),
               _Choices(
@@ -568,7 +568,7 @@ class _Choices extends StatelessWidget {
           for (final v in {...values, value}.toList()..sort())
             ChoiceChip(
               key: ValueKey('$keyPrefix-$v'),
-              label: Text(label(v), style: ts(context, 10)),
+              label: Text(label(v), style: ts(context, 12)),
               selected: v == value,
               onSelected: (_) => onChanged(v),
             ),

@@ -179,7 +179,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
               Text(config.label.isEmpty ? config.id : config.label, style: ts(context, 12, weight: FontWeight.w600)),
               Text(
                 '${config.catalog.length} 件 · 取得 ${ago(config.catalogAt)} · 設定済み ${config.models.length} 件',
-                style: ts(context, 10.5, color: c.muted),
+                style: ts(context, 12, color: c.muted),
               ),
             ]),
           ),
@@ -190,7 +190,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
             onChanged: (v) => unawaited(app.providers.save(config.copyWith(autoFetchModels: v))),
           ),
         ]),
-        if (note != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(note, style: ts(context, 10.5, color: c.muted, height: 1.5))),
+        if (note != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(note, style: ts(context, 12, color: c.muted, height: 1.5))),
       ]),
     );
   }
@@ -281,10 +281,10 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(refLabel(rules[i].from), style: ts(context, 12, weight: FontWeight.w700)),
-                for (var t = 0; t < rules[i].targets.length; t++) Text('${t + 1}. ${refLabel(rules[i].targets[t])}', style: ts(context, 10.5, color: c.muted)),
+                for (var t = 0; t < rules[i].targets.length; t++) Text('${t + 1}. ${refLabel(rules[i].targets[t])}', style: ts(context, 12, color: c.muted)),
                 Text(
                   rules[i].statuses.isEmpty ? '切り替える失敗: 既定' : '切り替える失敗: ${(rules[i].statuses.toList()..sort()).join('・')} と 5xx・接続の失敗',
-                  style: ts(context, 9.5, color: c.faint),
+                  style: ts(context, 11, color: c.faint),
                 ),
               ]),
             ),
@@ -407,7 +407,7 @@ class _RuleEditorState extends State<_RuleEditor> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: c.line)),
               child: Row(children: [
-                Expanded(child: Text(_from.isEmpty ? '選んでください' : widget.label(_from), style: ts(context, 11.5, weight: FontWeight.w600, color: _from.isEmpty ? c.muted : c.ink))),
+                Expanded(child: Text(_from.isEmpty ? '選んでください' : widget.label(_from), style: ts(context, 12, weight: FontWeight.w600, color: _from.isEmpty ? c.muted : c.ink))),
                 ArceIcon(ArceSvg.chevronDown, size: 14, color: c.muted),
               ]),
             ),
@@ -419,7 +419,7 @@ class _RuleEditorState extends State<_RuleEditor> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(children: [
-                Text('${i + 1}.', style: ts(context, 10.5, color: c.muted)),
+                Text('${i + 1}.', style: ts(context, 12, color: c.muted)),
                 const SizedBox(width: 6),
                 Expanded(child: Text(widget.label(_targets[i]), style: ts(context, 11))),
                 IconTap(svg: ArceSvg.chevronUp, size: 15, tooltip: '上へ', onTap: i == 0 ? null : () => _move(i, -1)),
@@ -436,13 +436,13 @@ class _RuleEditorState extends State<_RuleEditor> {
           const SizedBox(height: 4),
           Text(
             '何も選ばなければ ${FallbackPolicy.defaultStatuses.toList().join('・')} です。5xx と、接続できない・時間切れは、いつでも切り替えます。',
-            style: ts(context, 9.5, color: c.muted, height: 1.5),
+            style: ts(context, 11, color: c.muted, height: 1.5),
           ),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final code in _statusChoices)
               FilterChip(
-                label: Text('$code', style: ts(context, 10.5)),
+                label: Text('$code', style: ts(context, 12)),
                 selected: _statuses.contains(code),
                 onSelected: (on) => setState(() => on ? _statuses.add(code) : _statuses.remove(code)),
               ),

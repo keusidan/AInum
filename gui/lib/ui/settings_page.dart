@@ -210,7 +210,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     SettingsPageBody(page: page),
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
-                    child: Text('AInum', style: ts(context, 10, color: c.faint)),
+                    child: Text('AInum', style: ts(context, 12, color: c.faint)),
                   ),
                 ],
               ),
@@ -242,11 +242,14 @@ class _SearchField extends StatelessWidget {
         focusNode: focus,
         textInputAction: TextInputAction.search,
         onChanged: (_) => onChanged(),
-        style: ts(context, 13),
+        style: ts(context, 14),
         decoration: InputDecoration(
           isDense: true,
           hintText: '設定を検索（例：トークン、通知、タイムアウト）',
-          hintStyle: ts(context, 12, color: c.faint),
+          hintStyle: ts(context, 14, color: c.muted),
+          filled: true,
+          fillColor: c.field,
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.radius), borderSide: BorderSide(color: c.controlBorder)),
           prefixIcon: Padding(padding: const EdgeInsets.all(13), child: ArceIcon(ArceSvg.search, size: 16, color: c.muted)),
           prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           suffixIcon: text.isEmpty
@@ -278,7 +281,7 @@ class _Results extends StatelessWidget {
     if (hits.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
-        child: Text('見つかりませんでした。別のことばで試してください（「トークン」「通知」「上限」など）。', style: ts(context, 11, color: c.muted, height: 1.6)),
+        child: Text('見つかりませんでした。別のことばで試してください（「トークン」「通知」「上限」など）。', style: ts(context, 13, color: c.muted, height: 1.6)),
       );
     }
     return ArceCard(
@@ -297,9 +300,9 @@ class _Results extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(settingsBreadcrumb(hits[i].entry.sectionId), style: ts(context, 10, color: c.accent, weight: FontWeight.w700)),
+                    Text(settingsBreadcrumb(hits[i].entry.sectionId), style: ts(context, 12, color: c.faint)),
                     const SizedBox(height: 2),
-                    Text(hits[i].entry.title, style: ts(context, 12, weight: FontWeight.w600, height: 1.4)),
+                    Text(hits[i].entry.title, style: ts(context, 15, weight: FontWeight.w600, height: 1.4)),
                   ],
                 ),
               ),
@@ -310,7 +313,7 @@ class _Results extends StatelessWidget {
   }
 }
 
-/// The six pages as a list of rows (an icon, the name, what is in it).
+/// The six pages as a list of rows (the name, what is in it), as the phone's settings sheet lists them.
 class _PageList extends StatelessWidget {
   const _PageList({required this.onOpen});
 
@@ -319,45 +322,35 @@ class _PageList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return ArceCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          for (var i = 0; i < settingsPages.length; i++)
-            InkWell(
-              key: ValueKey('settings-page-${settingsPages[i].id}'),
-              onTap: () => onOpen(settingsPages[i].id),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 64),
-                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-                decoration: BoxDecoration(border: i == settingsPages.length - 1 ? null : Border(bottom: BorderSide(color: c.line))),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(color: c.surface2, border: Border.all(color: c.line), borderRadius: BorderRadius.circular(ArceColors.radius)),
-                      alignment: Alignment.center,
-                      child: ArceIcon(settingsPages[i].icon, size: 18, color: c.accent),
+    return Column(
+      children: [
+        for (var i = 0; i < settingsPages.length; i++)
+          InkWell(
+            key: ValueKey('settings-page-${settingsPages[i].id}'),
+            onTap: () => onOpen(settingsPages[i].id),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 60),
+              padding: const EdgeInsets.fromLTRB(2, 8, 2, 8),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(settingsPages[i].title, style: ts(context, 15, weight: FontWeight.w600, height: 1.35)),
+                        const SizedBox(height: 2),
+                        Text(settingsPages[i].hint, style: ts(context, 12, color: c.faint, height: 1.4)),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(settingsPages[i].title, style: ts(context, 13, weight: FontWeight.w700, height: 1.35)),
-                          const SizedBox(height: 2),
-                          Text(settingsPages[i].hint, style: ts(context, 10.5, color: c.muted, height: 1.4)),
-                        ],
-                      ),
-                    ),
-                    ArceIcon(ArceSvg.chevronRight, size: 16, color: c.muted),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 12),
+                  ArceIcon(ArceSvg.chevronRight, size: 16, color: c.muted),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -377,16 +370,8 @@ class _PageHeader extends StatelessWidget {
       child: Row(
         children: [
           IconTap(key: const ValueKey('settings-back'), svg: ArceSvg.chevronLeft, tooltip: '設定の一覧へ戻る', onTap: onBack),
-          const SizedBox(width: 6),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(color: c.surface2, border: Border.all(color: c.line), borderRadius: BorderRadius.circular(ArceColors.radius)),
-            alignment: Alignment.center,
-            child: ArceIcon(page.icon, size: 16, color: c.accent),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: Text(page.title, style: ts(context, 16, weight: FontWeight.w700))),
+          const SizedBox(width: 4),
+          Expanded(child: Text(page.title, style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
         ],
       ),
     );

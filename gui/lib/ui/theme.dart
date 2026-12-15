@@ -40,6 +40,10 @@ class ArceColors extends ThemeExtension<ArceColors> {
     required this.composerBorder,
     required this.focus,
     required this.divider,
+    required this.switchOnStart,
+    required this.switchOnEnd,
+    required this.switchKnob,
+    required this.source,
   });
 
   final Color bg;
@@ -100,6 +104,14 @@ class ArceColors extends ThemeExtension<ArceColors> {
   /// The thin line between the header and the page, and between the rows of the drawer and the sheet.
   final Color divider;
 
+  /// A switch that is on: its track's gradient from the left to the right, and its knob.
+  final Color switchOnStart;
+  final Color switchOnEnd;
+  final Color switchKnob;
+
+  /// Where a tool's result came from (the site's name before what it did).
+  final Color source;
+
   /// Corner radius of buttons, fields and chips.
   static const double radius = 10;
 
@@ -147,6 +159,10 @@ class ArceColors extends ThemeExtension<ArceColors> {
     composerBorder: Color(0xFFCDD2DC),
     focus: Color(0xFF5D67E8),
     divider: Color(0xFFE4E7ED),
+    switchOnStart: Color(0xFF17795A),
+    switchOnEnd: Color(0xFF1D7A6E),
+    switchKnob: Color(0xFFFFFFFF),
+    source: Color(0xFF1F6A9A),
   );
 
   /// The black-based theme: the same values as `ArcePalette.dark` (`spec/tokens.json`), plus the four
@@ -188,6 +204,10 @@ class ArceColors extends ThemeExtension<ArceColors> {
     composerBorder: Color(0xFF3D3D3D),
     focus: Color(0xFF5B6EE1),
     divider: Color(0xFF1F1F1F),
+    switchOnStart: Color(0xFF0F5132),
+    switchOnEnd: Color(0xFF1D7A6E),
+    switchKnob: Color(0xFFEAFFF6),
+    source: Color(0xFF9FD8FF),
   );
 
   @override
@@ -234,6 +254,10 @@ class ArceColors extends ThemeExtension<ArceColors> {
       composerBorder: l(composerBorder, other.composerBorder),
       focus: l(focus, other.focus),
       divider: l(divider, other.divider),
+      switchOnStart: l(switchOnStart, other.switchOnStart),
+      switchOnEnd: l(switchOnEnd, other.switchOnEnd),
+      switchKnob: l(switchKnob, other.switchKnob),
+      source: l(source, other.source),
     );
   }
 }
@@ -308,7 +332,7 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       border: border(c.line),
       enabledBorder: border(c.line),
-      focusedBorder: border(c.accent),
+      focusedBorder: border(c.focus),
       errorBorder: border(c.red),
     ),
     // a sheet from below: the page behind goes dark (72 % black on the dark theme), the sheet has a 1 dp line
@@ -335,13 +359,13 @@ ThemeData buildTheme(Brightness brightness) {
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: square, side: BorderSide(color: c.line)),
       backgroundColor: c.surface2,
-      selectedColor: c.accentSoft,
+      selectedColor: c.selected,
       side: BorderSide(color: c.line),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? (dark ? Colors.black : Colors.white) : c.muted),
-      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? (dark ? c.green : c.accent) : c.surface3),
-      trackOutlineColor: WidgetStatePropertyAll(c.line),
+      thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? c.switchKnob : c.muted),
+      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? c.switchOnEnd : c.control),
+      trackOutlineColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? c.switchOnEnd : c.controlBorder),
     ),
     drawerTheme: DrawerThemeData(
       backgroundColor: c.sheet,
@@ -353,7 +377,22 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: square))),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: square), backgroundColor: c.accent, foregroundColor: c.onAccent),
+      // the main button: the light fill with black text on the dark theme (the dark fill with white text on the light one)
+      style: FilledButton.styleFrom(
+        shape: const RoundedRectangleBorder(borderRadius: square),
+        backgroundColor: dark ? c.ink : c.nav,
+        foregroundColor: dark ? Colors.black : Colors.white,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        shape: const RoundedRectangleBorder(borderRadius: square),
+        backgroundColor: c.control,
+        foregroundColor: c.ink,
+        side: BorderSide(color: c.controlBorder),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(color: c.surface3, borderRadius: square, border: Border.all(color: c.line)),

@@ -424,12 +424,12 @@ class _ProviderTile extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, weight: FontWeight.w600, color: off ? c.faint : c.ink)),
-                Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10.5, color: c.muted)),
+                Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, color: c.muted)),
               ]),
             ),
             if (shared) ...[const SizedBox(width: 6), const StatusLabel('共有', key: ValueKey('provider-shared-badge'))],
             if (off) ...[const SizedBox(width: 6), const StatusLabel('オフ')],
-            if (inUse) ...[const SizedBox(width: 6), StatusLabel('使用中', color: c.accent, background: c.accentSoft)],
+            if (inUse) ...[const SizedBox(width: 6), StatusLabel('使用中', color: c.toggleOn)],
             const SizedBox(width: 4),
             ArceIcon(ArceSvg.chevronRight, size: 14, color: c.muted),
           ]),
@@ -653,7 +653,7 @@ class _UseRow extends StatelessWidget {
         title: '答えに使う',
         info: '使うと、チャットはこのプロバイダ（のモデル）で答えます。どれか 1 つだけが使われます。',
         trailing: inUse
-            ? StatusLabel('使用中', color: context.c.accent, background: context.c.accentSoft)
+            ? StatusLabel('使用中', color: context.c.toggleOn)
             : SoftButton(key: const ValueKey('provider-use'), label: '使う', height: 32, onTap: onUse),
       );
 }
@@ -1001,7 +1001,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: 'モデルを検索',
-                      hintStyle: ts(context, 11.5, color: c.faint),
+                      hintStyle: ts(context, 12, color: c.faint),
                       prefixIcon: Padding(padding: const EdgeInsets.all(11), child: ArceIcon(ArceSvg.search, size: 14, color: c.muted)),
                       prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                     ),
@@ -1122,7 +1122,7 @@ class _CommitRow extends StatelessWidget {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: hint,
-                hintStyle: ts(context, 11.5, color: c.faint),
+                hintStyle: ts(context, 12, color: c.faint),
                 filled: true,
                 fillColor: c.surface2,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
@@ -1165,7 +1165,7 @@ class _SharedStanding extends StatelessWidget {
           }
           Widget value(String text, Key key) => ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 190),
-                child: Text(text, key: key, textAlign: TextAlign.right, style: ts(context, 11.5, weight: FontWeight.w600, color: c.ink)),
+                child: Text(text, key: key, textAlign: TextAlign.right, style: ts(context, 12, weight: FontWeight.w600, color: c.ink)),
               );
           final left = grant?.remainingTokens;
           final budget = grant?.budgetTokens;
@@ -1266,7 +1266,7 @@ class _ModelRow extends StatelessWidget {
             ),
           ),
         ),
-        if (inUse) StatusLabel('使用中', color: c.accent, background: c.accentSoft) else SoftButton(label: '使う', height: 32, onTap: on ? onPick : null),
+        if (inUse) StatusLabel('使用中', color: c.toggleOn) else SoftButton(label: '使う', height: 32, onTap: on ? onPick : null),
         IconTap(svg: ArceSvg.pencil, onTap: onEdit, tooltip: '$id を編集', size: 15),
       ]),
     );
@@ -1285,7 +1285,7 @@ class _Chip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(border: Border.all(color: color ?? c.line), borderRadius: BorderRadius.circular(ArceColors.radius)),
-      child: Text(text, style: ts(context, 9.5, color: color ?? c.muted)),
+      child: Text(text, style: ts(context, 11, color: color ?? c.muted)),
     );
   }
 }

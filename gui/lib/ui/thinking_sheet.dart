@@ -76,7 +76,7 @@ class ThinkingSheet extends StatelessWidget {
               Expanded(child: Text('思考', style: ts(context, 14, weight: FontWeight.w700))),
             ]),
             const SizedBox(height: 2),
-            Text(cloud ? '${provider.label.isEmpty ? provider.id : provider.label} · ${model.id}' : 'ローカルモデル', style: ts(context, 10, color: c.muted)),
+            Text(cloud ? '${provider.label.isEmpty ? provider.id : provider.label} · ${model.id}' : 'ローカルモデル', style: ts(context, 12, color: c.muted)),
             const SizedBox(height: 14),
             if (cloud) ..._online(context, provider, model) else ..._local(context, s),
             const SizedBox(height: 6),
@@ -117,7 +117,7 @@ class ThinkingSheet extends StatelessWidget {
       ),
       const SizedBox(height: 10),
       Row(children: [
-        Text('速度', style: ts(context, 10, color: c.muted)),
+        Text('速度', style: ts(context, 12, color: c.muted)),
         Expanded(
           child: Slider(
             value: s.speedAccuracy.clamp(0.0, 1.0),
@@ -125,11 +125,11 @@ class ThinkingSheet extends StatelessWidget {
             onChanged: (v) => app.settings.update((x) => x.copyWith(speedAccuracy: v)),
           ),
         ),
-        Text('精度', style: ts(context, 10, color: c.muted)),
+        Text('精度', style: ts(context, 12, color: c.muted)),
       ]),
       Text(
         '精度に寄せるほど長く考え、返信も長く書けます。左端付近（25%未満）では思考をオフにします。',
-        style: ts(context, 9.5, color: c.muted, height: 1.5),
+        style: ts(context, 11, color: c.muted, height: 1.5),
       ),
     ];
   }
@@ -155,12 +155,12 @@ class ThinkingSheet extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           picked == 'auto' || picked == 'on' ? '「自動」は、チャットの思考スイッチと速度⇔精度に従います。' : '選んだ量を、チャットの思考スイッチより優先して送ります。',
-          style: ts(context, 9.5, color: c.muted, height: 1.5),
+          style: ts(context, 11, color: c.muted, height: 1.5),
         ),
       ] else
         Text(
           'このモデルには、思考の送り方がまだ決まっていません。決めるまでは、提供元の既定で動き、ここでの量は届きません。',
-          style: ts(context, 10, color: c.amber, height: 1.55),
+          style: ts(context, 12, color: c.amber, height: 1.55),
         ),
       const SizedBox(height: 14),
       Text('送り方', style: ts(context, 11, weight: FontWeight.w700)),
@@ -177,7 +177,7 @@ class ThinkingSheet extends StatelessWidget {
           onTap: () => _save(provider, model, ThinkingRequest.withFormat(thinking, suggestion)),
         ),
         const SizedBox(height: 4),
-        Text('推測です。提供元のドキュメントで、項目の名前を確かめてください。', style: ts(context, 9.5, color: c.muted, height: 1.5)),
+        Text('推測です。提供元のドキュメントで、項目の名前を確かめてください。', style: ts(context, 11, color: c.muted, height: 1.5)),
       ],
     ];
   }
@@ -194,14 +194,14 @@ class _Pick extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return Material(
-      color: selected ? c.accentSoft : c.surface2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: selected ? c.accent : c.line)),
+      color: selected ? c.selected : c.control,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArceColors.cardRadius), side: BorderSide(color: selected ? c.muted : c.controlBorder)),
       child: InkWell(
         borderRadius: BorderRadius.circular(ArceColors.cardRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(label, style: ts(context, 12, color: selected ? c.accent : c.ink, weight: selected ? FontWeight.w700 : FontWeight.w500)),
+          child: Text(label, style: ts(context, 13, color: selected ? c.ink : c.muted, weight: FontWeight.w700)),
         ),
       ),
     );

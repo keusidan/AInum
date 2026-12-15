@@ -148,7 +148,7 @@ class _ThinkingLevelSliderState extends State<ThinkingLevelSlider> {
       ),
       ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 34),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 10.5, color: onTap == null ? c.accent : c.faint, weight: FontWeight.w700)),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 12, color: onTap == null ? c.accent : c.faint, weight: FontWeight.w700)),
       ),
     ]);
     return Tooltip(

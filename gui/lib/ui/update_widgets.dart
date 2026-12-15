@@ -34,11 +34,11 @@ class UpdateCard extends StatelessWidget {
           ]),
           const SizedBox(height: 10),
           switch (state) {
-            UpdateIdle() => Text('GitHub のリリースから新しい版を探します。', style: ts(context, 10, color: c.muted)),
+            UpdateIdle() => Text('GitHub のリリースから新しい版を探します。', style: ts(context, 12, color: c.muted)),
             UpdateChecking() => Row(children: [
                 const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 8),
-                Text('確認しています…', style: ts(context, 10.5, color: c.muted)),
+                Text('確認しています…', style: ts(context, 12, color: c.muted)),
               ]),
             UpdateUpToDate() => Row(children: [
                 ArceIcon(ArceSvg.check, size: 14, color: c.green),
@@ -56,11 +56,11 @@ class UpdateCard extends StatelessWidget {
                   backgroundColor: c.surface3,
                 ),
                 const SizedBox(height: 4),
-                Text('${_mb(done)} / ${_mb(total)}', style: ts(context, 9.5, color: c.muted)),
+                Text('${_mb(done)} / ${_mb(total)}', style: ts(context, 11, color: c.muted)),
               ]),
             UpdateReady(:final release) => _Ready(release: release, updates: updates),
             UpdateFailed(:final reason) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(reason, style: ts(context, 10.5, color: c.red, height: 1.6)),
+                Text(reason, style: ts(context, 12, color: c.red, height: 1.6)),
               ]),
           },
         ]);
@@ -80,7 +80,7 @@ class _Available extends StatelessWidget {
     final isIos = UpdateService.target == UpdateTarget.ios;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        StatusLabel('新しい版', color: c.accent, background: c.accentSoft),
+        StatusLabel('新しい版', color: c.accent),
         const SizedBox(width: 8),
         Text(release.tag, style: ts(context, 13, weight: FontWeight.w700)),
       ]),
@@ -91,7 +91,7 @@ class _Available extends StatelessWidget {
           margin: const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius)),
-          child: SingleChildScrollView(child: Text(release.notes.trim(), style: ts(context, 10, color: c.muted, height: 1.6))),
+          child: SingleChildScrollView(child: Text(release.notes.trim(), style: ts(context, 12, color: c.muted, height: 1.6))),
         ),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
@@ -123,7 +123,7 @@ class _Ready extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             allowed ? 'インストールするとアプリが再起動します。' : '先に、このアプリにアプリのインストールを許可してください。',
-            style: ts(context, 10, color: c.muted, height: 1.6),
+            style: ts(context, 12, color: c.muted, height: 1.6),
           ),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -155,16 +155,15 @@ class UpdateBanner extends StatelessWidget {
         final c = context.c;
         final tag = state is UpdateAvailable ? state.release.tag : (state as UpdateReady).release.tag;
         return Material(
-          color: c.accentSoft,
+          color: c.sheet,
+          shape: Border(bottom: BorderSide(color: c.divider)),
           child: InkWell(
             onTap: onOpen,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               child: Row(children: [
-                ArceIcon(ArceSvg.bolt, size: 14, color: c.accent),
-                const SizedBox(width: 8),
-                Expanded(child: Text('AInum $tag があります。タップして内容を確認', style: ts(context, 11, weight: FontWeight.w600, color: c.accent))),
-                IconTap(svg: ArceSvg.close, size: 14, color: c.accent, onTap: app.updates.dismiss),
+                Expanded(child: Text('AInum $tag があります。タップして内容を確認', style: ts(context, 13, weight: FontWeight.w700, color: c.accent))),
+                IconTap(svg: ArceSvg.close, size: 14, color: c.muted, onTap: app.updates.dismiss),
               ]),
             ),
           ),
