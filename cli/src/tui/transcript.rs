@@ -560,6 +560,9 @@ fn mark_pixel(st: &Styles, row: usize) -> Span<'static> {
     }
 }
 
+/// The space left of the welcome block, so the mark does not touch the terminal's edge.
+const WELCOME_INDENT: &str = "  ";
+
 fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = vec![];
     let info: Vec<Line<'static>> = vec![
@@ -570,7 +573,7 @@ fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> 
         Line::default(),
     ];
     for (i, row) in X_MARK.iter().enumerate() {
-        let mut spans: Vec<Span<'static>> = vec![];
+        let mut spans: Vec<Span<'static>> = vec![Span::raw(WELCOME_INDENT)];
         for ch in row.chars() {
             spans.push(if ch == ' ' { Span::raw(" ") } else { mark_pixel(st, i) });
         }
@@ -582,10 +585,16 @@ fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> 
     }
     if w.demo {
         out.push(Line::default());
-        out.push(Line::from(Span::styled("This is the demo model. Connect a real model with Ctrl+L or /provider", st.fg(Token::Amber))));
+        out.push(Line::from(vec![
+            Span::raw(WELCOME_INDENT),
+            Span::styled("This is the demo model. Connect a real model with Ctrl+L or /provider", st.fg(Token::Amber)),
+        ]));
     }
     if !w.instructions.is_empty() {
-        out.push(Line::from(Span::styled(format!("Instruction files  {}", w.instructions.join(", ")), st.fg(Token::Faint))));
+        out.push(Line::from(vec![
+            Span::raw(WELCOME_INDENT),
+            Span::styled(format!("Instruction files  {}", w.instructions.join(", ")), st.fg(Token::Faint)),
+        ]));
     }
     out.into_iter().flat_map(|l| wrap_line(&l, width_)).collect()
 }
@@ -747,7 +756,8 @@ mod tests {
         let lines = welcome_lines(&tc, &wl, 80);
         assert!(lines.len() >= 5);
         let width_of_mark = X_MARK[0].chars().count();
-        let mark = |l: &Line<'static>| l.spans.iter().take(width_of_mark).cloned().collect::<Vec<_>>();
+        // the first span is the space left of the mark
+        let mark = |l: &Line<'static>| l.spans.iter().skip(1).take(width_of_mark).cloned().collect::<Vec<_>>();
         // the tips are violet (#c995ea) on top, the middle row blue (#1090ff) in both halves
         let top = mark(&lines[0]);
         assert_eq!(top[0].style.fg, Some(Color::Rgb(0xC9, 0x95, 0xEA)));
@@ -772,7 +782,9 @@ mod tests {
         let wl = Welcome { version: "0.1.0".into(), model: "m".into(), cwd: "~".into(), demo: false, instructions: vec![] };
         for st in [styles(), Styles::new(Theme::plain()), Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::Ansi256 })] {
             let lines = welcome_lines(&st, &wl, 80);
-            let marks: Vec<String> = texts(&lines).iter().take(X_MARK.len()).map(|l| l.chars().take(5).collect()).collect();
+            let indent = WELCOME_INDENT.chars().count();
+            let marks: Vec<String> = texts(&lines).iter().take(X_MARK.len()).map(|l| l.chars().skip(indent).take(5).collect()).collect();
+            assert!(texts(&lines).iter().take(X_MARK.len()).all(|l| l.starts_with(WELCOME_INDENT)));
             for m in &marks {
                 assert!(m.chars().all(|c| matches!(c, '█' | '▀' | '▄' | ' ')), "{m:?}");
                 assert!(!m.chars().any(|c| "╗╚═╔╝║".contains(c)), "{m:?}");
@@ -806,8 +818,11 @@ mod tests {
         let buf = term.backend().buffer().clone();
         let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
         assert!(!screen.chars().any(|c| "╗╚═╔╝".contains(c)), "{screen}");
-        assert_eq!(buf[(0, 0)].symbol(), "▀");
-        assert_eq!(buf[(2, 2)].symbol(), "▀");
-        assert_eq!(buf[(2, 2)].fg, ratatui::style::Color::Rgb(0x10, 0x90, 0xFF));
+        // two cells of space, then the mark
+        assert_eq!(buf[(0, 0)].symbol(), " ");
+        assert_eq!(buf[(1, 0)].symbol(), " ");
+        assert_eq!(buf[(2, 0)].symbol(), "▀");
+        assert_eq!(buf[(4, 2)].symbol(), "▀");
+        assert_eq!(buf[(4, 2)].fg, ratatui::style::Color::Rgb(0x10, 0x90, 0xFF));
     }
 }
