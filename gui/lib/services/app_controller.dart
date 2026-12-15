@@ -63,6 +63,8 @@ import 'kv_snapshots.dart';
 import 'model_manager.dart';
 import 'preview_server.dart';
 import 'chat_handle.dart';
+import 'cli_keys.dart';
+import 'cli_settings_file.dart';
 import 'provider_store.dart';
 import 'session_engine.dart';
 import 'settings.dart';
@@ -331,7 +333,12 @@ class AppController extends ChangeNotifier {
     // keeps it in the same place. iOS runs no commands.
     final workspace = workspaceDirectory ??
         (LinuxEnvironment.supported || _isDesktop ? Directory('${(supportDirectory ?? await getApplicationSupportDirectory()).path}/workspace') : null);
-    final providers = await ProviderStore.load();
+    // the model settings are shared with the command line the app carries (its settings.toml; on a PC
+    // its key store too); widget tests never touch the real ones (both detect nothing there)
+    final providers = await ProviderStore.load(
+      cliSettings: CliSettingsFile.detect(androidWorkspace: Platform.isAndroid ? workspace : null),
+      cliKeys: await CliKeys.detect(),
+    );
     final device = DeviceInfoService();
     final native = NativeEngine();
     final foreground = ForegroundService();
@@ -761,10 +768,26 @@ class AppController extends ChangeNotifier {
     });
     // adding, removing or editing a provider changes which one answers
     providers.addListener(_applyProvider);
+    // the fallback switch is the command line's too: its file wins, a change here is written there
+    void takeCliFallback(bool on) {
+      if (settings.value.fallbackEnabled != on) unawaited(settings.update((s) => s.copyWith(fallbackEnabled: on)));
+    }
+    providers.onCliFallbackEnabled = takeCliFallback;
+    final cliFallback = providers.cliFallbackEnabled;
+    if (cliFallback != null) {
+      takeCliFallback(cliFallback);
+    } else {
+      unawaited(providers.setFallbackEnabled(settings.value.fallbackEnabled));
+    }
+    settings.addListener(() => unawaited(providers.setFallbackEnabled(settings.value.fallbackEnabled)));
     // the app going to the background may end with the system closing it: keep the cache now
     try {
       WidgetsFlutterBinding.ensureInitialized();
-      _lifecycle = AppLifecycleListener(onPause: () => unawaited(_saveKv()));
+      _lifecycle = AppLifecycleListener(
+        onPause: () => unawaited(_saveKv()),
+        // the command line may have changed the shared model settings meanwhile
+        onResume: () => unawaited(providers.reloadFromCli()),
+      );
     } catch (e) {
       debugPrint('no lifecycle events: $e');
     }

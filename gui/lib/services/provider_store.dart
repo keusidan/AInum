@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:arce_ai_base/ai.dart' show CliSettings, CliSettingsFormatException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -12,20 +13,36 @@ import '../ai/openai_compatible.dart';
 import '../ai/provider.dart';
 import '../ai/provider_config.dart';
 import '../ai/responses_provider.dart';
+import 'cli_keys.dart';
+import 'cli_settings_file.dart';
 
 /// The providers the user added, which one is in use, and their keys.
 ///
 /// The list and the choice are one JSON document in shared preferences. The keys are kept apart
 /// in the platform's secure storage (`provider_key.<id>`), so nothing secret ends up in a file
 /// that can be copied, backed up or exported.
+///
+/// Where the app carries its command line, the model settings are the command line's: the list of
+/// providers, the model in use, the fallback rules and their switch live in its `settings.toml`
+/// ([cliSettings]), which wins whenever the two differ. The app reads the file when it starts and
+/// when it comes back to the front ([reloadFromCli]) and writes every change of those settings
+/// into it; what only the app knows about a provider stays in shared preferences, by provider id.
+/// On a PC whose command line keeps keys in the system's key store ([cliKeys]), the keys are
+/// read and written through it, so both see the same keys.
 class ProviderStore extends ChangeNotifier {
-  ProviderStore(this._prefs, {FlutterSecureStorage? secure})
-    : _secure =
-          secure ??
-          // the legacy keychain needs no entitlement or provisioning profile, so unsigned builds can use it
-          const FlutterSecureStorage(
-            mOptions: MacOsOptions(usesDataProtectionKeychain: false),
-          );
+  ProviderStore(
+    this._prefs, {
+    FlutterSecureStorage? secure,
+    CliSettingsFile? cliSettings,
+    CliKeys? cliKeys,
+  }) : _secure =
+           secure ??
+           // the legacy keychain needs no entitlement or provisioning profile, so unsigned builds can use it
+           const FlutterSecureStorage(
+             mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+           ),
+       _cliFile = cliSettings,
+       _cliKeys = cliKeys;
 
   static const _listKey = 'providers.v1';
   static const _activeKey = 'providers.active';
@@ -34,8 +51,26 @@ class ProviderStore extends ChangeNotifier {
   static const _fallbackKey = 'providers.fallback.v1';
   static const _recentKey = 'providers.recent';
 
+  /// Set once the providers the app had before it shared them were added to the command line's
+  /// file; from then on a provider that is not in the file is gone.
+  static const _cliMigratedKey = 'providers.cli.migrated';
+
+  /// The file's `model` as the app last read or wrote it: an unchanged one does not take the app
+  /// away from the device model the user chose after it.
+  static const _cliModelKey = 'providers.cli.model';
+
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secure;
+  final CliSettingsFile? _cliFile;
+  final CliKeys? _cliKeys;
+
+  /// The file could not be read: nothing is written into it until it reads again.
+  bool _cliBroken = false;
+  bool _cliNoticeShown = false;
+  bool? _cliFallbackEnabled;
+
+  /// Writes to the file one after another, never two at once.
+  Future<void> _cliQueue = Future<void>.value();
 
   List<ProviderConfig> _providers = const [];
   final Map<String, String> _keys = {};
@@ -88,17 +123,22 @@ class ProviderStore extends ChangeNotifier {
 
   bool hasKey(String id) => keyOf(id).trim().isNotEmpty;
 
-  static Future<ProviderStore> load({FlutterSecureStorage? secure}) async {
+  /// [cliSettings] and [cliKeys] share the settings and the keys with the command line (see the
+  /// class); without them the app keeps everything itself.
+  static Future<ProviderStore> load({
+    FlutterSecureStorage? secure,
+    CliSettingsFile? cliSettings,
+    CliKeys? cliKeys,
+  }) async {
     final store = ProviderStore(
       await SharedPreferences.getInstance(),
       secure: secure,
+      cliSettings: cliSettings,
+      cliKeys: cliKeys,
     );
     store._providers = ProviderList.decode(store._prefs.getString(_listKey));
-    final saved = store._prefs.getString(_activeKey);
-    // a provider that was removed must not stay selected
-    store._active = store.byId(saved ?? '') != null
-        ? saved!
-        : ProviderList.localId;
+    // checked below, once the command line's list is known
+    store._active = store._prefs.getString(_activeKey) ?? ProviderList.localId;
     try {
       final chosen = jsonDecode(store._prefs.getString(_chosenKey) ?? '{}');
       if (chosen is Map) {
@@ -119,18 +159,242 @@ class ProviderStore extends ChangeNotifier {
       // a damaged list of rules only means no fallback until the user sets it again
     }
     store._recent = store._prefs.getStringList(_recentKey) ?? const [];
+    await store._syncFromCli(force: true);
+    // a provider that was removed must not stay selected
+    if (store.byId(store._active) == null) store._active = ProviderList.localId;
     // a model that was removed from its provider is not chosen any more
     store._chosen.removeWhere((id, model) => store.byId(id)?.modelById(model) == null);
-    for (final provider in store._providers) {
-      try {
-        store._keys[provider.id] =
-            await store._secure.read(key: provider.keyRef) ?? '';
-      } catch (_) {
-        store._keys[provider.id] = '';
-      }
-    }
+    await store._loadKeys();
     return store;
   }
+
+  /// The keys of [only] (every provider when null): the command line's when it keeps them, else the
+  /// app's own. A key that only the app has is moved to the command line once, and then removed
+  /// from the app's storage; when both have one, the command line's is the one kept.
+  Future<void> _loadKeys({Iterable<String>? only}) async {
+    final wanted = only?.toSet();
+    final providers = [
+      for (final p in _providers)
+        if (wanted == null || wanted.contains(p.id)) p,
+    ];
+    final bridge = _cliKeys;
+    final fromCli = bridge == null || providers.isEmpty
+        ? null
+        : await bridge.getAll([for (final p in providers) p.id]);
+    for (final provider in providers) {
+      var stored = '';
+      try {
+        stored = await _secure.read(key: provider.keyRef) ?? '';
+      } catch (_) {
+        // no secure storage here: the key was only kept in memory
+      }
+      if (bridge == null || fromCli == null || !CliKeys.validId(provider.id)) {
+        _keys[provider.id] = stored;
+        continue;
+      }
+      final shared = fromCli[provider.id] ?? '';
+      if (shared.isNotEmpty) {
+        _keys[provider.id] = shared;
+        if (stored.isNotEmpty) await _forgetStoredKey(provider.keyRef);
+      } else {
+        _keys[provider.id] = stored;
+        if (stored.isNotEmpty && await bridge.set(provider.id, stored)) {
+          await _forgetStoredKey(provider.keyRef);
+        }
+      }
+    }
+  }
+
+  Future<void> _forgetStoredKey(String ref) async {
+    try {
+      await _secure.delete(key: ref);
+    } catch (_) {
+      // without a keyring there is nothing to remove
+    }
+  }
+
+  /// Reads the command line's settings again when the file changed (the app calls this when it comes
+  /// back to the front), and the keys the command line keeps.
+  Future<void> reloadFromCli() async {
+    if (_cliFile == null && _cliKeys == null) return;
+    await _cliQueue;
+    await _syncFromCli();
+    if (byId(_active) == null) _active = ProviderList.localId;
+    if (_cliKeys != null) await _loadKeys();
+    notifyListeners();
+  }
+
+  /// Whether the fallback is used, as the command line's file says; null when it does not say (or
+  /// nothing is shared). The app's own switch follows it ([onCliFallbackEnabled]).
+  bool? get cliFallbackEnabled => _cliFile == null ? null : _cliFallbackEnabled;
+
+  /// Told the file's fallback switch each time the file is read and says one.
+  void Function(bool on)? onCliFallbackEnabled;
+
+  /// Writes the fallback switch into the command line's file, when it differs from the file's
+  /// (a file that does not say counts as on, the command line's default).
+  Future<void> setFallbackEnabled(bool on) async {
+    if (_cliFile == null || on == (_cliFallbackEnabled ?? true)) return;
+    _cliFallbackEnabled = on;
+    await _writeCli((doc) => doc.fallbackEnabled = on);
+  }
+
+  /// Takes the shared settings from the command line's file. [force] reads it even when it did not
+  /// change since it was read last.
+  Future<void> _syncFromCli({bool force = false}) async {
+    final file = _cliFile;
+    if (file == null) return;
+    final migrated = _prefs.getBool(_cliMigratedKey) ?? false;
+    final CliSettingsText? read;
+    try {
+      read = await file.read();
+    } catch (_) {
+      _cliTrouble();
+      return;
+    }
+    if (read == null) {
+      _cliBroken = false;
+      // no file yet: the app's settings become the file's, once
+      if (!migrated) {
+        await _prefs.setBool(_cliMigratedKey, true);
+        if (_providers.isNotEmpty || _fallback.isNotEmpty) {
+          await _writeCli((doc) {
+            doc.setProviders(_providers);
+            if (_fallback.isNotEmpty) doc.fallback = _fallback;
+            final ref = _activeRef;
+            if (ref != null) doc.model = ref;
+          });
+        }
+      }
+      return;
+    }
+    if (!force && !read.changed) return;
+    final CliSettings doc;
+    try {
+      doc = CliSettings.parse(read.text);
+    } on CliSettingsFormatException {
+      _cliTrouble();
+      return;
+    }
+    final onlyHere = migrated
+        ? const <ProviderConfig>[]
+        : [
+            for (final p in _providers)
+              if (!doc.providerIds.contains(p.id)) p,
+          ];
+    final fallbackHere = !migrated && doc.fallback == null && _fallback.isNotEmpty;
+    final modelHere = !migrated && doc.model == null ? _activeRef : null;
+    await _applyCli(doc, keep: onlyHere);
+    if (!migrated) {
+      await _prefs.setBool(_cliMigratedKey, true);
+      // the providers (and rules) the app had before it shared them go into the file, once
+      if (onlyHere.isNotEmpty || fallbackHere || modelHere != null) {
+        await _writeCli((out) {
+          for (final p in onlyHere) {
+            out.upsertProvider(p);
+          }
+          if (fallbackHere) out.fallback = _fallback;
+          if (modelHere != null) out.model = modelHere;
+        });
+      }
+    }
+  }
+
+  /// The app's state from the file [doc]; [keep] are providers of the app to keep after the file's.
+  Future<void> _applyCli(
+    CliSettings doc, {
+    List<ProviderConfig> keep = const [],
+  }) async {
+    _cliBroken = false;
+    _cliNoticeShown = false;
+    final listed = doc.providers(base: _providers);
+    if (listed != null) _providers = [...listed, ...keep];
+    final ref = doc.model;
+    if (ref != null) {
+      final (providerId, modelId) = FallbackRule.parseRef(ref) ?? ('', '');
+      final provider = byId(providerId);
+      // the device model the user chose stays chosen until the file names another model
+      final keepDevice = _active == ProviderList.localId && ref == _prefs.getString(_cliModelKey);
+      if (provider != null && !keepDevice) {
+        _active = provider.id;
+        if (provider.modelById(modelId) != null) _chosen[provider.id] = modelId;
+      }
+      await _prefs.setString(_cliModelKey, ref);
+    }
+    final rules = doc.fallback;
+    if (rules != null) _fallback = rules;
+    _cliFallbackEnabled = doc.fallbackEnabled;
+    if (byId(_active) == null) _active = ProviderList.localId;
+    _chosen.removeWhere((id, model) => byId(id)?.modelById(model) == null);
+    await _persistList();
+    await _persistActive(toCli: false);
+    await _persistFallback();
+    final enabled = doc.fallbackEnabled;
+    if (enabled != null) onCliFallbackEnabled?.call(enabled);
+    notifyListeners();
+  }
+
+  /// `provider|model` of the cloud model in use; null for the device model.
+  String? get _activeRef {
+    if (!isCloud) return null;
+    final model = activeModelId;
+    return model.isEmpty ? null : '$_active|$model';
+  }
+
+  /// Changes the command line's file by [change], keeping everything else in it. A file that cannot
+  /// be read is not written (the user is told once); a file that changed since the app read it is
+  /// read into the app as well.
+  Future<void> _writeCli(void Function(CliSettings doc) change) {
+    final file = _cliFile;
+    if (file == null) return Future<void>.value();
+    final next = _cliQueue.then((_) async {
+      try {
+        final read = await file.read();
+        final CliSettings doc;
+        if (read == null) {
+          doc = CliSettings.empty();
+        } else {
+          try {
+            doc = CliSettings.parse(read.text);
+          } on CliSettingsFormatException {
+            _cliTrouble();
+            return;
+          }
+        }
+        final before = doc.encode();
+        // a file without the list starts from the app's whole list, so no provider is lost
+        if (!doc.hasProviders) doc.setProviders(_providers);
+        change(doc);
+        final after = doc.encode();
+        if (read == null || after != before) await file.write(after);
+        _cliBroken = false;
+        if (read != null && read.changed) {
+          // someone else changed the file meanwhile: what they wrote reaches the app now
+          final known = {for (final p in _providers) p.id};
+          await _applyCli(doc);
+          await _loadKeys(only: [for (final p in _providers) if (!known.contains(p.id)) p.id]);
+        }
+      } catch (e) {
+        // the app's own copy stays; the next change tries again
+        debugPrint('settings.toml: $e');
+      }
+    });
+    _cliQueue = next;
+    return next;
+  }
+
+  void _cliTrouble() {
+    _cliBroken = true;
+    if (_cliNoticeShown) return;
+    _cliNoticeShown = true;
+    _notice(
+      'コマンドラインの設定ファイルを読めないため、モデルの設定を同期していません。'
+      'ファイルを直すと、また同期します（${_cliFile?.path ?? ''}）',
+    );
+  }
+
+  /// Whether the command line's file could not be read the last time (nothing is written to it then).
+  bool get cliSettingsBroken => _cliBroken;
 
   /// Adds [config] or replaces the provider with the same id.
   Future<void> save(ProviderConfig config) async {
@@ -144,6 +408,7 @@ class ProviderStore extends ChangeNotifier {
     if (lostChoice) _chosen.remove(config.id);
     notifyListeners();
     await _persistList();
+    await _writeCli((doc) => doc.upsertProvider(config));
     if (lostChoice) await _persistActive();
   }
 
@@ -157,7 +422,10 @@ class ProviderStore extends ChangeNotifier {
     if (_active == id) _active = ProviderList.localId;
     notifyListeners();
     await _persistList();
+    await _writeCli((doc) => doc.removeProvider(id));
     await _persistActive();
+    final bridge = _cliKeys;
+    if (bridge != null) await bridge.remove(id);
     try {
       await _secure.delete(
         key: ProviderConfig(id: id, label: '', baseUrl: '').keyRef,
@@ -248,8 +516,13 @@ class ProviderStore extends ChangeNotifier {
   Future<void> setFallbackRules(List<FallbackRule> rules) async {
     _fallback = List.of(rules);
     notifyListeners();
-    await _prefs.setString(_fallbackKey, jsonEncode([for (final r in _fallback) r.toJson()]));
+    await _persistFallback();
+    final written = List.of(_fallback);
+    await _writeCli((doc) => doc.fallback = written);
   }
+
+  Future<void> _persistFallback() =>
+      _prefs.setString(_fallbackKey, jsonEncode([for (final r in _fallback) r.toJson()]));
 
   /// The models to try after [primary] fails, from the most specific rule that covers it; null
   /// when no rule does, or none of its models can be used (a removed or incomplete provider).
@@ -277,8 +550,17 @@ class ProviderStore extends ChangeNotifier {
   Future<void> setKey(String id, String key) async {
     _keys[id] = key.trim();
     notifyListeners();
+    final ref = ProviderConfig(id: id, label: '', baseUrl: '').keyRef;
+    final bridge = _cliKeys;
+    if (bridge != null && CliKeys.validId(id)) {
+      // the command line's key store holds it; the app's own copy is not kept beside it
+      final done = key.trim().isEmpty ? await bridge.remove(id) : await bridge.set(id, key.trim());
+      if (done) {
+        await _forgetStoredKey(ref);
+        return;
+      }
+    }
     try {
-      final ref = ProviderConfig(id: id, label: '', baseUrl: '').keyRef;
       if (key.trim().isEmpty) {
         await _secure.delete(key: ref);
       } else {
@@ -302,8 +584,29 @@ class ProviderStore extends ChangeNotifier {
   http.Client Function()? clientFactory;
 
   /// Told something the user should read that happened outside any screen (the app turned a provider's
-  /// cache switch off because the server refused it). The app shows it as a toast.
-  void Function(String message)? onNotice;
+  /// cache switch off because the server refused it). The app shows it as a toast. A notice from
+  /// before it was set (the command line's file could not be read at start) is told when it is set.
+  void Function(String message)? get onNotice => _onNotice;
+
+  set onNotice(void Function(String message)? listener) {
+    _onNotice = listener;
+    final pending = _pendingNotice;
+    if (listener == null || pending == null) return;
+    _pendingNotice = null;
+    scheduleMicrotask(() => listener(pending));
+  }
+
+  void Function(String message)? _onNotice;
+  String? _pendingNotice;
+
+  void _notice(String message) {
+    final listener = _onNotice;
+    if (listener == null) {
+      _pendingNotice = message;
+    } else {
+      listener(message);
+    }
+  }
 
   /// Sets the prompt-cache switch of provider [id] without moving it in the list (a [save] puts the
   /// provider last). A provider that is not there is left alone.
@@ -313,6 +616,8 @@ class ProviderStore extends ChangeNotifier {
     _providers = [..._providers]..[at] = _providers[at].copyWith(promptCache: on);
     notifyListeners();
     await _persistList();
+    final changed = _providers[at];
+    await _writeCli((doc) => doc.upsertProvider(changed));
   }
 
   AiProvider? buildActive({http.Client? client}) {
@@ -382,9 +687,15 @@ class ProviderStore extends ChangeNotifier {
   Future<void> _persistList() =>
       _prefs.setString(_listKey, ProviderList.encode(_providers));
 
-  Future<void> _persistActive() async {
+  /// Saves the choice; [toCli] also writes the cloud model in use as the command line's `model` (the
+  /// device model is the app's own choice and does not change the file).
+  Future<void> _persistActive({bool toCli = true}) async {
     await _prefs.setString(_activeKey, _active);
     await _prefs.setString(_activeModelKey, _activeModel);
     await _prefs.setString(_chosenKey, jsonEncode(_chosen));
+    final ref = _activeRef;
+    if (!toCli || ref == null || _cliFile == null) return;
+    await _prefs.setString(_cliModelKey, ref);
+    await _writeCli((doc) => doc.model = ref);
   }
 }

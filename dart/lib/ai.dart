@@ -1,4 +1,5 @@
 export 'src/ai/chatml_bridge.dart';
+export 'src/ai/cli_settings.dart';
 export 'src/ai/cloud_engine.dart';
 export 'src/ai/cloudflare_gateway.dart';
 export 'src/ai/delegation.dart';

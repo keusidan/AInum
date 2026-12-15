@@ -1,0 +1,131 @@
+{
+  "description": "The keys the app shares with the command line in its settings.toml (model, providers, fallback_enabled, fallback), in the command line's own shape. expected is what the command line's Settings holds after reading toml (null: not set); the app maps the same values to its own types (rust/tests/cli_settings_vector.rs, dart/test/ai/cli_settings_test.dart). toml_app_order holds the same settings in the order and quoting the app's writer uses (sub-tables after the models; statuses sorted), and must read the same, except that fallback statuses are compared as sets. untouched: keys only the command line uses, which the app must write back unchanged.",
+  "toml": "# The command line's own settings file, with every shared key and some it keeps to itself.\nmodel = \"router|vendor/model-a\"\nmode = \"auto-edit\"\nthinking = false\nfallback_enabled = false\n\n[limits]\nmax_tool_rounds = 12\n\n[ui]\ntheme = \"dark\"\n\n[[hooks]]\nevent = \"stop\"\ncommand = \"echo done\"\n\n[[fallback]]\nfrom = \"router|vendor/model-a\"\ntargets = [\"local-llm|qwen\"]\nstatuses = [429, 403]\n\n[[fallback]]\nfrom = \"*\"\ntargets = [\"router|vendor/model-b\"]\n\n[[providers]]\nid = \"router\"\nname = \"Router\"\nbase_url = \"https://router.example/v1\"\napi_key_env = \"ROUTER_TEST_KEY\"\ntool_mode = \"native\"\nsupports_tools = true\nprompt_cache = true\nprompt_cache_field = \"cache_id\"\nstream_usage = false\n\n[providers.headers]\nHTTP-Referer = \"https://app.example\"\n\n[providers.extra_body.provider]\nsort = \"price\"\n\n[[providers.models]]\nid = \"vendor/model-a\"\nname = \"Model A\"\ncontext_tokens = 131072\nmax_output_tokens = 16384\ntemperature = 0.7\ntop_p = 1\nmax_tokens = 4096\nprompt = \"Be brief.\"\n\n[providers.models.thinking]\nformat = \"openrouter\"\nswitch = \"on\"\neffort = \"high\"\n\n[[providers.models]]\nid = \"vendor/model-b\"\n\n[providers.models.thinking]\nformat = \"zai\"\nswitch = \"off\"\nclear_thinking = true\n\n[[providers]]\nid = \"local-llm\"\nbase_url = \"http://127.0.0.1:8080/v1\"\n\n[[providers.models]]\nid = \"qwen\"\n",
+  "toml_app_order": "model = 'router|vendor/model-a'\nmode = 'auto-edit'\nthinking = false\nfallback_enabled = false\n\n[limits]\nmax_tool_rounds = 12\n\n[ui]\ntheme = 'dark'\n\n[[hooks]]\nevent = 'stop'\ncommand = 'echo done'\n\n[[fallback]]\nfrom = 'router|vendor/model-a'\ntargets = ['local-llm|qwen']\nstatuses = [403, 429]\n\n[[fallback]]\nfrom = '*'\ntargets = ['router|vendor/model-b']\nstatuses = []\n\n[[providers]]\nid = 'router'\nname = 'Router'\nbase_url = 'https://router.example/v1'\napi_key_env = 'ROUTER_TEST_KEY'\ntool_mode = 'native'\nsupports_tools = true\nprompt_cache = true\nprompt_cache_field = 'cache_id'\nstream_usage = false\n\n[[providers.models]]\nid = 'vendor/model-a'\nname = 'Model A'\ncontext_tokens = 131072\nmax_output_tokens = 16384\ntemperature = 0.7\ntop_p = 1.0\nmax_tokens = 4096\nprompt = 'Be brief.'\n\n[providers.models.thinking]\nformat = 'openrouter'\nswitch = 'on'\neffort = 'high'\n\n[[providers.models]]\nid = 'vendor/model-b'\nprompt = ''\n\n[providers.models.thinking]\nformat = 'zai'\nswitch = 'off'\neffort = ''\nclear_thinking = true\n\n[providers.headers]\nHTTP-Referer = 'https://app.example'\n\n[providers.extra_body.provider]\nsort = 'price'\n\n[[providers]]\nid = 'local-llm'\nbase_url = 'http://127.0.0.1:8080/v1'\nsupports_tools = true\nprompt_cache = false\nprompt_cache_field = 'prompt_cache_key'\n\n[[providers.models]]\nid = 'qwen'\nprompt = ''\n",
+  "expected": {
+    "model": "router|vendor/model-a",
+    "fallback_enabled": false,
+    "fallback": [
+      {
+        "from": "router|vendor/model-a",
+        "targets": [
+          "local-llm|qwen"
+        ],
+        "statuses": [
+          429,
+          403
+        ]
+      },
+      {
+        "from": "*",
+        "targets": [
+          "router|vendor/model-b"
+        ],
+        "statuses": []
+      }
+    ],
+    "providers": [
+      {
+        "id": "router",
+        "name": "Router",
+        "base_url": "https://router.example/v1",
+        "api_key_env": "ROUTER_TEST_KEY",
+        "tool_mode": "native",
+        "supports_tools": true,
+        "prompt_cache": true,
+        "prompt_cache_field": "cache_id",
+        "stream_usage": false,
+        "headers": {
+          "HTTP-Referer": "https://app.example"
+        },
+        "extra_body": {
+          "provider": {
+            "sort": "price"
+          }
+        },
+        "models": [
+          {
+            "id": "vendor/model-a",
+            "name": "Model A",
+            "context_tokens": 131072,
+            "max_output_tokens": 16384,
+            "temperature": 0.7,
+            "top_p": 1.0,
+            "max_tokens": 4096,
+            "prompt": "Be brief.",
+            "thinking": {
+              "format": "openrouter",
+              "switch": "on",
+              "effort": "high",
+              "clear_thinking": null
+            }
+          },
+          {
+            "id": "vendor/model-b",
+            "name": "",
+            "context_tokens": 0,
+            "max_output_tokens": 0,
+            "temperature": null,
+            "top_p": null,
+            "max_tokens": null,
+            "prompt": "",
+            "thinking": {
+              "format": "zai",
+              "switch": "off",
+              "effort": "",
+              "clear_thinking": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "local-llm",
+        "name": "",
+        "base_url": "http://127.0.0.1:8080/v1",
+        "api_key_env": "",
+        "tool_mode": "auto",
+        "supports_tools": true,
+        "prompt_cache": false,
+        "prompt_cache_field": "prompt_cache_key",
+        "stream_usage": true,
+        "headers": {},
+        "extra_body": {},
+        "models": [
+          {
+            "id": "qwen",
+            "name": "",
+            "context_tokens": 0,
+            "max_output_tokens": 0,
+            "temperature": null,
+            "top_p": null,
+            "max_tokens": null,
+            "prompt": "",
+            "thinking": {
+              "format": "none",
+              "switch": "auto",
+              "effort": "",
+              "clear_thinking": null
+            }
+          }
+        ]
+      }
+    ],
+    "untouched": {
+      "mode": "auto-edit",
+      "thinking": false,
+      "limits": {
+        "max_tool_rounds": 12
+      },
+      "ui": {
+        "theme": "dark"
+      },
+      "hooks": [
+        {
+          "event": "stop",
+          "matcher": "",
+          "command": "echo done"
+        }
+      ]
+    }
+  }
+}
