@@ -573,6 +573,8 @@ mod tests {
         assert_eq!(Shell::from_var(None), Shell::Posix);
     }
 
+    // Unix paths: startup files and links exist only on Unix-like systems
+    #[cfg(unix)]
     #[test]
     fn rc_file_per_shell() {
         let home = p("/home/u");
@@ -644,6 +646,8 @@ mod tests {
         assert!(same_dir(&p("/"), &p("/"), false));
     }
 
+    // Unix paths: startup files and links exist only on Unix-like systems
+    #[cfg(unix)]
     #[test]
     fn program_reached_through_a_link_on_path() {
         // /usr/local/bin/ainum -> /data/app/lib/libainum.so
