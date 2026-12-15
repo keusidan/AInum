@@ -110,7 +110,8 @@ void main() {
     final key = GlobalKey();
 
     var app = await _open(tester, key, const Size(1280, 800), saved: 8);
-    await _shot(tester, key, 'shell_chat_wide_dark');
+    await _shot(tester, key, 'shell_chat_wide_dark'); // with the history sidebar
+    app = await _open(tester, key, const Size(1000, 800), saved: 8);
     await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_wide_dark');
@@ -133,6 +134,7 @@ void main() {
 
     await _open(tester, key, const Size(1280, 800), dark: false);
     await _shot(tester, key, 'shell_chat_wide_light');
+    await _open(tester, key, const Size(1000, 800), dark: false);
     await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_wide_light');

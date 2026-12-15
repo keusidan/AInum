@@ -17,16 +17,18 @@ import 'update_widgets.dart';
 import 'widgets.dart';
 
 /// The one shell of the app: a single centred column (the header on top, a page in the middle, the menu bar with
-/// four icons at the bottom) with the history in a drawer that the menu button at the top left opens.
+/// four icons at the bottom) with the history in a drawer that the menu button at the top left opens; from
+/// [sidebarBreakpoint] the history stays open as a sidebar at the left and there is no menu button.
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
   @override
   Widget build(BuildContext context) {
     final app = ArceScope.of(context);
+    final wide = MediaQuery.sizeOf(context).width >= sidebarBreakpoint;
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      drawer: HistoryDrawer(app: app),
+      drawer: wide ? null : HistoryDrawer(app: app),
       body: Stack(children: [
         ListenableBuilder(
           listenable: app,
@@ -46,7 +48,8 @@ Widget _pageBody(AppController app) => switch (app.page) {
       AppPage.history => const HistoryPage(),
     };
 
-/// The column: 820 wide with a line at each side from 900 dp of width, the whole width below it.
+/// The column: 820 wide with a line at each side from 900 dp of width, the whole width below it; from 1200 dp the
+/// history sidebar is at the left and the column is centred in the rest.
 class _Frame extends StatelessWidget {
   const _Frame({required this.app});
   final AppController app;
@@ -57,6 +60,7 @@ class _Frame extends StatelessWidget {
     final dark = context.isDark;
     final width = MediaQuery.sizeOf(context).width;
     final centred = width >= columnBreakpoint;
+    final wide = width >= sidebarBreakpoint;
     final column = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [dark ? const Color(0xFF060606) : c.surface, c.bg]),
@@ -78,7 +82,10 @@ class _Frame extends StatelessWidget {
         Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(-.8, -1.25), radius: .9, colors: [Color(0xFF1A1A1A), Color(0x001A1A1A)], stops: [0, .6])))),
         Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(.9, 1.3), radius: .8, colors: [Color(0xFF101010), Color(0x00101010)], stops: [0, .6])))),
       ],
-      Center(child: SizedBox(key: const ValueKey('shell-column'), width: centred ? columnMaxWidth : double.infinity, height: double.infinity, child: column)),
+      Row(children: [
+        if (wide) HistorySidebar(app: app),
+        Expanded(child: Center(child: SizedBox(key: const ValueKey('shell-column'), width: centred ? columnMaxWidth : double.infinity, height: double.infinity, child: column))),
+      ]),
     ]);
   }
 }
@@ -93,6 +100,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final phone = context.isPhone;
+    final wide = MediaQuery.sizeOf(context).width >= sidebarBreakpoint;
     return ListenableBuilder(
       listenable: Listenable.merge([app, app.chat]),
       builder: (context, _) {
@@ -126,8 +134,7 @@ class _Header extends StatelessWidget {
           ]);
         } else {
           content = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            menu,
-            SizedBox(width: phone ? 4 : 6),
+            if (!wide) ...[menu, SizedBox(width: phone ? 4 : 6)],
             const AinumLogo(),
             SizedBox(width: phone ? 10 : 12),
             Expanded(child: EnginePill(app: app)),

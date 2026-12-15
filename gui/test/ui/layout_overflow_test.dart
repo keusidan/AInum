@@ -103,12 +103,16 @@ void main() {
           app.chat.restore(const ConversationSnapshot(messages: _conversation, history: [], nextId: 2));
           await look('a conversation under the header');
 
-          await tester.tap(find.byKey(const ValueKey('header-menu')));
-          await tester.pumpAndSettle();
-          await look('the history drawer');
-          expect(find.byType(Drawer), findsOneWidget);
-          await tester.tap(find.text('閉じる'));
-          await tester.pumpAndSettle();
+          if (size.width >= 1200) {
+            expect(find.byKey(const ValueKey('history-sidebar')), findsOneWidget, reason: 'the history stays open at the left');
+          } else {
+            await tester.tap(find.byKey(const ValueKey('header-menu')));
+            await tester.pumpAndSettle();
+            await look('the history drawer');
+            expect(find.byType(Drawer), findsOneWidget);
+            await tester.tap(find.text('閉じる'));
+            await tester.pumpAndSettle();
+          }
 
           if (size.width < 600) {
             await tester.tap(find.byKey(const ValueKey('nav-settings')));

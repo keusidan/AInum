@@ -7,10 +7,10 @@ import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The history, which comes in from the left over a dimmed page: the title 履歴 and 閉じる, 新しい会話, the search
-/// field and the conversations, and at the bottom the way to the pages that are also in the menu bar
-/// (すべて表示, 生成物, モデル管理), the dark-mode switch (on a desktop; a phone has it in its settings sheet) and
-/// the version.
+/// The history, which comes in from the left over a dimmed page below [sidebarBreakpoint]: the title 履歴 and
+/// 閉じる, 新しい会話, the search field and the conversations, and at the bottom the way to the pages that are also
+/// in the menu bar (すべて表示, 生成物, モデル管理), the dark-mode switch (on a desktop; a phone has it in its
+/// settings sheet) and the version. From [sidebarBreakpoint] the same content is [HistorySidebar].
 class HistoryDrawer extends StatelessWidget {
   const HistoryDrawer({super.key, required this.app});
 
@@ -22,52 +22,86 @@ class HistoryDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final phone = context.isPhone;
     final screen = MediaQuery.sizeOf(context).width;
-    void close() => Scaffold.of(context).closeDrawer();
-    void go(AppPage page) {
-      close();
-      app.goTo(page);
-    }
-
     return Drawer(
       key: const ValueKey('history-drawer'),
       width: width < screen ? width : screen * .92,
       child: DecoratedBox(
         decoration: BoxDecoration(border: Border(right: BorderSide(color: c.line))),
-        child: SafeArea(
-          child: Column(children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
-              child: Row(children: [
-                Expanded(child: Text('履歴', style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
-                ChromeButton(label: '閉じる', onTap: close),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: SizedBox(
-                width: double.infinity,
-                child: PrimaryChromeButton(
-                  label: '新しい会話',
-                  onTap: () {
-                    close();
-                    app.newConversation();
-                  },
-                ),
-              ),
-            ),
-            Expanded(child: HistoryPanel(app: app, withClear: true, onOpen: close)),
-            ConstrainedBox(
-              // a large text must not push the list out: the bottom scrolls when it is taller than this
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .42),
-              child: _Footer(app: app, phone: phone, onGo: go),
-            ),
-          ]),
-        ),
+        child: SafeArea(child: _HistoryContent(app: app, onClose: () => Scaffold.of(context).closeDrawer())),
       ),
     );
+  }
+}
+
+/// The history kept open at the left of a wide screen: the drawer's content without 閉じる.
+class HistorySidebar extends StatelessWidget {
+  const HistorySidebar({super.key, required this.app});
+
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SizedBox(
+      key: const ValueKey('history-sidebar'),
+      width: sidebarWidth,
+      height: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: c.sheet, border: Border(right: BorderSide(color: c.line))),
+        child: SafeArea(right: false, child: _HistoryContent(app: app)),
+      ),
+    );
+  }
+}
+
+class _HistoryContent extends StatelessWidget {
+  const _HistoryContent({required this.app, this.onClose});
+
+  final AppController app;
+
+  /// Closes the drawer; null in the sidebar, which stays.
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final phone = context.isPhone;
+    void close() => onClose?.call();
+    void go(AppPage page) {
+      close();
+      app.goTo(page);
+    }
+
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+        child: Row(children: [
+          Expanded(child: Text('履歴', style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
+          if (onClose != null) ChromeButton(label: '閉じる', onTap: close),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: SizedBox(
+          width: double.infinity,
+          child: PrimaryChromeButton(
+            label: '新しい会話',
+            onTap: () {
+              close();
+              app.newConversation();
+            },
+          ),
+        ),
+      ),
+      Expanded(child: HistoryPanel(app: app, withClear: true, onOpen: onClose)),
+      ConstrainedBox(
+        // a large text must not push the list out: the bottom scrolls when it is taller than this
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .42),
+        child: _Footer(app: app, phone: phone, onGo: go),
+      ),
+    ]);
   }
 }
 

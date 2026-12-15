@@ -163,8 +163,8 @@ void main() {
     expect(app.page, AppPage.chat);
   });
 
-  testWidgets('desktop layout: one column, no sidebar; the drawer has the other pages and the dark mode switch', (tester) async {
-    setSize(tester, const Size(1280, 800));
+  testWidgets('desktop layout below 1200 dp: one column, no sidebar; the drawer has the other pages and the dark mode switch', (tester) async {
+    setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
@@ -1251,8 +1251,8 @@ void main() {
     expect(app.chat.state.messages.first.text, 'りんごの話をして');
   });
 
-  testWidgets('desktop: 履歴 opens the drawer from the left, 閉じる and the dimmed page close it; there is no sidebar', (tester) async {
-    setSize(tester, const Size(1280, 800));
+  testWidgets('desktop below 1200 dp: 履歴 opens the drawer from the left, 閉じる and the dimmed page close it; there is no sidebar', (tester) async {
+    setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
@@ -1268,9 +1268,38 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(1000, 400)); // the dimmed page
+    await tester.tapAt(const Offset(800, 400)); // the dimmed page
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
+    expect(find.byKey(const ValueKey('history-sidebar')), findsNothing);
+  });
+
+  testWidgets('wide (1200 dp and more): the history stays open at the left, the column keeps its width, and there is no menu button', (tester) async {
+    setSize(tester, const Size(1280, 800));
+    final app = await makeApp(tester);
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+
+    final sidebar = find.byKey(const ValueKey('history-sidebar'));
+    expect(sidebar, findsOneWidget);
+    expect(tester.getRect(sidebar).left, 0);
+    expect(tester.getSize(sidebar).width, 300);
+    expect(tester.getSize(find.byKey(const ValueKey('shell-column'))).width, 820);
+    expect(tester.getRect(find.byKey(const ValueKey('shell-column'))).left, greaterThanOrEqualTo(300));
+    expect(find.byKey(const ValueKey('header-menu')), findsNothing);
+    expect(find.descendant(of: sidebar, matching: find.text('閉じる')), findsNothing, reason: 'the sidebar stays');
+    expect(find.descendant(of: sidebar, matching: find.text('新しい会話')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('drawer-models')));
+    await tester.pumpAndSettle();
+    expect(app.page, AppPage.models);
+    expect(sidebar, findsOneWidget, reason: 'going to a page keeps the sidebar');
+
+    // narrower again: back to the drawer and the menu button
+    setSize(tester, const Size(1000, 800));
+    await tester.pumpAndSettle();
+    expect(sidebar, findsNothing);
+    expect(find.byKey(const ValueKey('header-menu')), findsOneWidget);
   });
 
   testWidgets('above the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {

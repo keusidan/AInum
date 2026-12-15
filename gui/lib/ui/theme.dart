@@ -288,6 +288,12 @@ const columnBreakpoint = 900.0;
 /// The widest the conversation column gets.
 const columnMaxWidth = 820.0;
 
+/// Width from which the history stays open as a sidebar at the left instead of a drawer behind the menu button.
+const sidebarBreakpoint = 1200.0;
+
+/// The width of that sidebar; the column keeps its width in the rest.
+const sidebarWidth = 300.0;
+
 /// Noto Sans JP is bundled (see pubspec.yaml); these system fonts only cover what it lacks.
 const _fontFamily = 'NotoSansJP';
 

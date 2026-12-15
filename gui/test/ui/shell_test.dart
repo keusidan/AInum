@@ -72,7 +72,7 @@ void main() {
     });
 
     testWidgets('the header: the menu button, the name, who answers (a dot and provider · model) at the height of the design, and no 消去', (tester) async {
-      final app = await _open(tester, const Size(1280, 800));
+      final app = await _open(tester, const Size(1000, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
       await app.providers.setActive('gem');
@@ -113,7 +113,7 @@ void main() {
 
   group('the history drawer', () {
     testWidgets('title 履歴 and 閉じる, 新しい会話, search, rows with title and time, the open one lit; the footer has the pages and the version', (tester) async {
-      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話', '明日の天気']);
+      final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話', '明日の天気']);
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
 
@@ -145,7 +145,7 @@ void main() {
     });
 
     testWidgets('新しい会話 closes the drawer and empties the chat; 生成物 and モデル管理 open their pages; すべて表示 opens the list', (tester) async {
-      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話']);
+      final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
       expect(app.chat.state.messages, isNotEmpty);
@@ -172,7 +172,7 @@ void main() {
     });
 
     testWidgets('the dark-mode switch of the drawer changes the theme', (tester) async {
-      final app = await _open(tester, const Size(1280, 800));
+      final app = await _open(tester, const Size(1000, 800));
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       expect(app.settings.value.theme, ThemeMode.dark);
@@ -209,9 +209,9 @@ void main() {
     });
   });
 
-  group('消去 in the history (wide)', () {
+  group('消去 in the history (desktop)', () {
     testWidgets('the header has no 消去; each row of the history has it, which asks first and deletes the open conversation too', (tester) async {
-      final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話']);
+      final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
       expect(app.conversationId, isNotNull);
