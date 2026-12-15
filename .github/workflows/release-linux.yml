@@ -11,6 +11,11 @@
 # A real run on any other branch is refused at once (.github/actions/prepare) and again before publishing
 # (.github/actions/publish). This workflow is independent of the other platforms and of everything Rust:
 # no `needs:` / `workflow_run` between platforms, no shared concurrency group, no Rust toolchain.
+#
+# THE CLI. The archive carries the command line as bin/ainum and bin/arce (decision A1), taken from the
+# release ainum-v<version> of the same version (built by release-ainum.yml, never here). The job `cli`
+# waits up to 60 minutes for that release (.github/actions/ainum-cli); a real run fails rather than
+# publish without it. A dry run does not wait: it uses the newest complete ainum-v* release, with a warning.
 name: Release Linux
 
 on:
@@ -59,8 +64,26 @@ jobs:
           dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
-  linux:
+  # Waits on a small runner, so the build's own time limit is not spent waiting.
+  cli:
     needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    outputs:
+      version: ${{ steps.w.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: w
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          files: linux-x86_64.tar.gz
+          dry-run: ${{ env.DRY_RUN }}
+          token: ${{ github.token }}
+
+  linux:
+    needs: [prepare, cli]
     if: needs.prepare.outputs.release == 'true'
     permissions:
       contents: write # create the release and its tag (the publish step)
@@ -88,6 +111,37 @@ jobs:
           flutter build linux --release
           --build-name ${{ needs.prepare.outputs.version }}
           --build-number ${{ needs.prepare.outputs.build_number }}
+      - name: Download the CLI
+        if: needs.cli.outputs.version != ''
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.cli.outputs.version }}
+          files: linux-x86_64.tar.gz
+          dir: ainum-cli
+          token: ${{ github.token }}
+      - name: Put the CLI in the bundle
+        env:
+          CLI_VERSION: ${{ needs.cli.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ -z "$CLI_VERSION" ]; then
+            # the cli job allows this only in a dry run; checked again here so a real run cannot go on without it
+            [ "$DRY_RUN" = "true" ] || { echo "::error::No CLI to put in the bundle"; exit 1; }
+            echo "::warning::This dry-run archive has no bin/ (no ainum-v* release was found)"
+            exit 0
+          fi
+          [ "$DRY_RUN" = "true" ] || [ "$CLI_VERSION" = "$VERSION" ] \
+            || { echo "::error::The CLI is $CLI_VERSION, the app is $VERSION"; exit 1; }
+          package="ainum-v$CLI_VERSION-linux-x86_64"
+          tar -C ../ainum-cli -xzf "../ainum-cli/$package.tar.gz"
+          bin=build/linux/x64/release/bundle/bin
+          mkdir -p "$bin"
+          install -m 0755 "../ainum-cli/$package/ainum" "$bin/ainum"
+          install -m 0755 "../ainum-cli/$package/arce" "$bin/arce"
+          out="$("$bin/ainum" --version)"
+          echo "$out"
+          [ "$out" = "ainum $CLI_VERSION" ] || { echo "::error::bin/ainum says '$out', not 'ainum $CLI_VERSION'"; exit 1; }
+          ls -l "$bin"
       - name: Collect
         run: |
           name="AInum-v${{ needs.prepare.outputs.version }}-linux-x64.tar.gz"

@@ -1,0 +1,152 @@
+# The AInum command line (`ainum`, and its copy `arce`) for a GUI build. The GUI release workflows do
+# not build Rust: release-ainum.yml publishes the release ainum-v<version>, and this action takes its
+# files from there. It has two uses, chosen by `dir`:
+#
+#   dir empty (a job of its own, on a cheap runner, before the build):
+#     waits until ainum-v<version> has every file the build needs (each archive and its .sha256),
+#     checking every 30 s for up to `wait-minutes`, and fails with an explanation when it runs out.
+#     A dry run does not wait: it takes ainum-v<version> when that is complete, and otherwise the newest
+#     complete ainum-v* release, with a warning. With none at all, `version` is empty (the dry run then
+#     builds without the CLI, with a warning). A real run never falls back and never goes on without it.
+#
+#   dir set (in the build job): downloads the files of ainum-v<version> (the exact version the first use
+#     answered) into `dir`, and checks each archive against its .sha256. Unpacking is the caller's.
+name: AInum CLI
+description: Wait for the release ainum-v<version>, or download and check its files.
+
+inputs:
+  version:
+    description: "Without dir: the version of the GUI being built. With dir: the CLI version to download (the first use's output)"
+    required: true
+  files:
+    description: "Endings of the archives the build needs, separated by spaces (e.g. linux-x86_64.tar.gz)"
+    required: true
+  dir:
+    description: "Folder to download into, relative to the workspace. Empty: only wait for the release"
+    required: false
+    default: ""
+  dry-run:
+    description: "true for a dry run (no waiting; an older release may stand in)"
+    required: false
+    default: "false"
+  wait-minutes:
+    description: How long a real run waits for the release
+    required: false
+    default: "60"
+  token:
+    description: GitHub token that can read the repository's releases
+    required: true
+
+outputs:
+  version:
+    description: "The CLI version whose files are used; empty only in a dry run that found no release"
+    value: ${{ steps.wait.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: wait
+      if: inputs.dir == ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+        FILES: ${{ inputs.files }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        WAIT_MINUTES: ${{ inputs.wait-minutes }}
+      run: |
+        set -euo pipefail
+        repo="$GITHUB_REPOSITORY"
+        # the uploaded files of release $1, one name a line (nothing when there is no such release)
+        assets_of() { gh api "repos/$repo/releases/tags/$1" --jq '.assets[] | select(.state == "uploaded") | .name' 2> /dev/null || true; }
+        # the files of version $1 that this build needs
+        needed() { for f in $FILES; do echo "ainum-v$1-$f"; echo "ainum-v$1-$f.sha256"; done; }
+        # the needed files that the release of version $1 does not have yet
+        missing() {
+          local have
+          have="$(assets_of "ainum-v$1")"
+          needed "$1" | while read -r name; do grep -qxF -- "$name" <<< "$have" || echo "$name"; done
+        }
+
+        if [ "$DRY_RUN" = "true" ]; then
+          use=""
+          if [ -z "$(missing "$VERSION")" ]; then
+            use="$VERSION"
+          else
+            for v in $(gh api "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name' \
+                         | sed -n 's/^ainum-v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -rV); do
+              if [ -z "$(missing "$v")" ]; then use="$v"; break; fi
+            done
+            if [ -n "$use" ]; then
+              echo "::warning::Dry run: the release ainum-v$VERSION is missing or incomplete, so this build carries the CLI of ainum-v$use instead. A real run waits for ainum-v$VERSION."
+            else
+              echo "::warning::Dry run: no complete ainum-v* release exists, so this build carries no CLI (bin/ is missing). A real run waits for ainum-v$VERSION."
+            fi
+          fi
+          echo "version=$use" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        cargo_version="$(awk '/^\[package\]/ {p=1; next} /^\[/ {p=0} p && /^version[[:space:]]*=/ {split($0, a, "\""); print a[2]; exit}' "$GITHUB_WORKSPACE/ainum/Cargo.toml")"
+        deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+        first=true
+        while :; do
+          lack="$(missing "$VERSION")"
+          [ -z "$lack" ] && break
+          # Nothing will ever publish it from this commit when the CLI's version is another one (decision H2)
+          if $first && [ "$cargo_version" != "$VERSION" ] \
+             && ! gh api "repos/$repo/releases/tags/ainum-v$VERSION" > /dev/null 2>&1; then
+            echo "::error::There is no release ainum-v$VERSION, and ainum/Cargo.toml says $cargo_version. Every GUI release carries the CLI of the same version: set version = \"$VERSION\" in ainum/Cargo.toml and cli/Cargo.toml, push that to main (release-ainum.yml builds it), then run this again."
+            exit 1
+          fi
+          first=false
+          if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "::error::After $WAIT_MINUTES minutes the release ainum-v$VERSION still lacks: $(echo $lack). It is made by the workflow Release AInum (release-ainum.yml); see whether its run failed, fix it or run it again, then re-run this workflow."
+            exit 1
+          fi
+          echo "$(date -u +%H:%M:%S) waiting for ainum-v$VERSION; missing: $(echo $lack)"
+          sleep 30
+        done
+        echo "ainum-v$VERSION has every file this build needs"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.dir != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+        FILES: ${{ inputs.files }}
+        DIR: ${{ inputs.dir }}
+      run: |
+        set -euo pipefail
+        if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::'$VERSION' is not a CLI version like 1.2.3"
+          exit 1
+        fi
+        tag="ainum-v$VERSION"
+        cd "$GITHUB_WORKSPACE" # `dir` is relative to it, whatever the job's working directory
+        rm -rf "$DIR"
+        mkdir -p "$DIR"
+        for f in $FILES; do
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$DIR" \
+            --pattern "ainum-v$VERSION-$f" --pattern "ainum-v$VERSION-$f.sha256"
+        done
+        cd "$DIR"
+        for f in $FILES; do
+          name="ainum-v$VERSION-$f"
+          [ -f "$name" ] && [ -f "$name.sha256" ] || { echo "::error::$tag has no $name or no $name.sha256"; exit 1; }
+          # "<hash>  <name>"; the Windows file ends its line with CR LF, which the check tools would take as part of the name
+          line="$(tr -d '\r' < "$name.sha256" | head -n 1)"
+          hash="${line%% *}"
+          listed="${line##* }"
+          listed="${listed#\*}"
+          if ! printf '%s' "$hash" | grep -Eq '^[0-9a-fA-F]{64}$' || [ "$listed" != "$name" ]; then
+            echo "::error::$name.sha256 is not a SHA-256 line for $name: '$line'"
+            exit 1
+          fi
+          printf '%s  %s\n' "$hash" "$name" > "check-$name.sha256"
+          if command -v sha256sum > /dev/null; then sha256sum --check --strict "check-$name.sha256"
+          else shasum -a 256 -c "check-$name.sha256"; fi
+          rm "check-$name.sha256"
+        done
+        ls -l

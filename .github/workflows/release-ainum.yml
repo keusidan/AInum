@@ -2,12 +2,18 @@
 # as the release ainum-v<version> with a SHA-256 file next to every archive.
 #
 # WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
-# dev, a pull request). It never runs on a branch push, only:
+# dev, a pull request). A branch push starts it only on main:
+#   - push to `main` that changes ainum/Cargo.toml (raise `version`) -> built and published, unless the
+#     release ainum-v<version> already has all 10 files (then every job is skipped and the run is green)
 #   - push of the tag ainum-v0.1.0 (it must point at a commit that main already contains, and its
 #     version must be the `version` in ainum/Cargo.toml)
 #   - Actions tab -> "Release AInum" -> Run workflow. It publishes only when run on main or on a tag;
 #     "dry run" checked -> builds only, on any branch; the archives stay a workflow artifact (7 days)
 # A real run on any other branch is refused in `prepare`, before anything is built.
+#
+# THE VERSION follows the GUI's (decision H2): `prepare` fails unless ainum/Cargo.toml, cli/Cargo.toml and
+# gui/pubspec.yaml (without +build) say the same version. Every GUI release (release-linux/-windows/
+# -macos/-android.yml) waits for ainum-v<its version> and carries its files, so raise all three together.
 #
 # Files of the release ainum-v<version> (the version comes from ainum/Cargo.toml):
 #   ainum-v<version>-linux-x86_64.tar.gz      ainum-v<version>-linux-aarch64.tar.gz
@@ -17,11 +23,13 @@
 # and README.md. install.sh, install.ps1 and `ainum update` read these names; keep them in step.
 #
 # Independent of the GUI: it shares no job, action or concurrency group with the release-<platform>.yml
-# workflows, and it is not "latest" (the Android release is: the earlier native app reads /releases/latest).
+# workflows (they only download this release, through .github/actions/ainum-cli), and it is not "latest" (the Android release is: the earlier native app reads /releases/latest).
 name: Release AInum
 
 on:
   push:
+    branches: [main]
+    paths: [ainum/Cargo.toml]
     tags: ["ainum-v*"]
   workflow_dispatch:
     inputs:
@@ -48,6 +56,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
+      skip: ${{ steps.done.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
 
@@ -73,7 +82,7 @@ jobs:
             echo "::error::Unexpected ref type '$GITHUB_REF_TYPE'"; exit 1
           fi
 
-      - name: Read the version from ainum/Cargo.toml
+      - name: Read the version from ainum/Cargo.toml and check it against the GUI's
         id: v
         run: |
           version="$(awk '/^\[package\]/ {p=1; next} /^\[/ {p=0} p && /^version[[:space:]]*=/ {split($0, a, "\""); print a[2]; exit}' ainum/Cargo.toml)"
@@ -85,14 +94,47 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match the version $version in ainum/Cargo.toml (expected ainum-v$version)"
             exit 1
           fi
+          # decision H2: the CLI's version is the GUI's, and both crates say it
+          gui_version="$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' gui/pubspec.yaml | head -1)"
+          cli_version="$(awk '/^\[package\]/ {p=1; next} /^\[/ {p=0} p && /^version[[:space:]]*=/ {split($0, a, "\""); print a[2]; exit}' cli/Cargo.toml)"
+          if [ "$gui_version" != "$version" ] || [ "$cli_version" != "$version" ]; then
+            echo "::error::The versions differ: ainum/Cargo.toml $version, cli/Cargo.toml $cli_version, gui/pubspec.yaml $gui_version (without +build). They must be the same: every GUI release carries the CLI of its own version."
+            exit 1
+          fi
           {
             echo "version=$version"
             echo "tag=ainum-v$version"
           } >> "$GITHUB_OUTPUT"
 
+      # A push to main that changed ainum/Cargo.toml without a new version (or a retry after success) has nothing to do
+      - name: Skip a version that is already released
+        id: done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            have="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/ainum-v$VERSION" --jq '.assets[] | select(.state == "uploaded") | .name' 2> /dev/null || true)"
+            lack=""
+            for f in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-x86_64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip; do
+              for name in "ainum-v$VERSION-$f" "ainum-v$VERSION-$f.sha256"; do
+                grep -qxF -- "$name" <<< "$have" || lack="$lack $name"
+              done
+            done
+            if [ -z "$lack" ]; then
+              echo "ainum-v$VERSION already has all 10 files; nothing to do"
+              skip=true
+            else
+              echo "ainum-v$VERSION lacks:$lack"
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.os_word }} ${{ matrix.arch_word }}
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -176,7 +218,7 @@ jobs:
 
   publish:
     needs: [prepare, build]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    if: ${{ needs.prepare.outputs.skip != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

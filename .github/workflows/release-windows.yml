@@ -11,6 +11,11 @@
 # A real run on any other branch is refused at once (.github/actions/prepare) and again before publishing
 # (.github/actions/publish). This workflow is independent of the other platforms and of everything Rust:
 # no `needs:` / `workflow_run` between platforms, no shared concurrency group, no Rust toolchain.
+#
+# THE CLI. The zip carries the command line as bin\ainum.exe and bin\arce.exe (decision A1), taken from the
+# release ainum-v<version> of the same version (built by release-ainum.yml, never here). The job `cli`
+# waits up to 60 minutes for that release (.github/actions/ainum-cli); a real run fails rather than
+# publish without it. A dry run does not wait: it uses the newest complete ainum-v* release, with a warning.
 name: Release Windows
 
 on:
@@ -59,8 +64,26 @@ jobs:
           dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
-  windows:
+  # Waits on a small runner, so the build's own time limit is not spent waiting.
+  cli:
     needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    outputs:
+      version: ${{ steps.w.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: w
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          files: windows-x86_64.zip
+          dry-run: ${{ env.DRY_RUN }}
+          token: ${{ github.token }}
+
+  windows:
+    needs: [prepare, cli]
     if: needs.prepare.outputs.release == 'true'
     permissions:
       contents: write # create the release and its tag (the publish step)
@@ -108,6 +131,42 @@ jobs:
           Get-Content test.log | Select-Object -Last 20 | ForEach-Object { Write-Output $_ }
           exit $code
       - run: flutter build windows --release --build-name ${{ needs.prepare.outputs.version }} --build-number ${{ needs.prepare.outputs.build_number }}
+      - name: Download the CLI
+        if: needs.cli.outputs.version != ''
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.cli.outputs.version }}
+          files: windows-x86_64.zip
+          dir: ainum-cli
+          token: ${{ github.token }}
+      - name: Put the CLI in the Release folder
+        shell: pwsh
+        env:
+          CLI_VERSION: ${{ needs.cli.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:CLI_VERSION) {
+            # the cli job allows this only in a dry run; checked again here so a real run cannot go on without it
+            if ($env:DRY_RUN -ne 'true') { Write-Output "::error::No CLI to put in the Release folder"; exit 1 }
+            Write-Output "::warning::This dry-run zip has no bin\ (no ainum-v* release was found)"
+            exit 0
+          }
+          if ($env:DRY_RUN -ne 'true' -and $env:CLI_VERSION -ne $env:VERSION) {
+            Write-Output "::error::The CLI is $env:CLI_VERSION, the app is $env:VERSION"; exit 1
+          }
+          $package = "ainum-v$($env:CLI_VERSION)-windows-x86_64"
+          Expand-Archive -Path "../ainum-cli/$package.zip" -DestinationPath "../ainum-cli/unpacked" -Force
+          $bin = "build/windows/x64/runner/Release/bin"
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item "../ainum-cli/unpacked/$package/ainum.exe" "$bin/ainum.exe"
+          Copy-Item "../ainum-cli/unpacked/$package/arce.exe" "$bin/arce.exe"
+          $out = (& "$bin/ainum.exe" --version | Out-String).Trim()
+          Write-Output $out
+          if ($LASTEXITCODE -ne 0 -or $out -ne "ainum $($env:CLI_VERSION)") {
+            Write-Output "::error::bin\ainum.exe says '$out', not 'ainum $($env:CLI_VERSION)'"; exit 1
+          }
+          Get-ChildItem $bin
       - name: Collect
         shell: pwsh
         run: |

@@ -12,6 +12,12 @@
 # (.github/actions/publish). This workflow is independent of the other platforms and of everything Rust:
 # no `needs:` / `workflow_run` between platforms, no shared concurrency group, no Rust toolchain.
 #
+# THE CLI. The app carries the command line as AInum.app/Contents/Resources/bin/ainum and .../bin/arce
+# (decision A1): one universal program made with lipo from the x86_64 and aarch64 archives of the release
+# ainum-v<version> of the same version (built by release-ainum.yml, never here). The job `cli` waits up
+# to 60 minutes for that release on a Linux runner (.github/actions/ainum-cli); a real run fails rather
+# than publish without it. A dry run does not wait: it uses the newest complete ainum-v* release, with a warning.
+#
 # macOS runners count 10x against the free minutes of a private repository.
 name: Release macOS
 
@@ -61,8 +67,26 @@ jobs:
           dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
-  macos:
+  # Waits on a small Linux runner, so the macOS runner and the build's own time limit are not spent waiting.
+  cli:
     needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    outputs:
+      version: ${{ steps.w.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: w
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          files: macos-x86_64.tar.gz macos-aarch64.tar.gz
+          dry-run: ${{ env.DRY_RUN }}
+          token: ${{ github.token }}
+
+  macos:
+    needs: [prepare, cli]
     if: needs.prepare.outputs.release == 'true'
     permissions:
       contents: write # create the release and its tag (the publish step)
@@ -83,13 +107,64 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build macos --release --build-name ${{ needs.prepare.outputs.version }} --build-number ${{ needs.prepare.outputs.build_number }}
+      - name: Download the CLI
+        if: needs.cli.outputs.version != ''
+        uses: ./.github/actions/ainum-cli
+        with:
+          version: ${{ needs.cli.outputs.version }}
+          files: macos-x86_64.tar.gz macos-aarch64.tar.gz
+          dir: ainum-cli
+          token: ${{ github.token }}
+      - name: Make the universal CLI
+        env:
+          CLI_VERSION: ${{ needs.cli.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ -z "$CLI_VERSION" ]; then
+            # the cli job allows this only in a dry run; checked again here so a real run cannot go on without it
+            [ "$DRY_RUN" = "true" ] || { echo "::error::No CLI to put in the app"; exit 1; }
+            echo "::warning::This dry-run app has no Contents/Resources/bin (no ainum-v* release was found)"
+            exit 0
+          fi
+          [ "$DRY_RUN" = "true" ] || [ "$CLI_VERSION" = "$VERSION" ] \
+            || { echo "::error::The CLI is $CLI_VERSION, the app is $VERSION"; exit 1; }
+          cd ../ainum-cli
+          for arch in x86_64 aarch64; do tar -xzf "ainum-v$CLI_VERSION-macos-$arch.tar.gz"; done
+          mkdir -p universal
+          lipo -create -output universal/ainum \
+            "ainum-v$CLI_VERSION-macos-x86_64/ainum" "ainum-v$CLI_VERSION-macos-aarch64/ainum"
+          archs="$(lipo -archs universal/ainum)"
+          echo "universal/ainum: $archs"
+          case " $archs " in *" x86_64 "*) ;; *) echo "::error::universal/ainum has no x86_64 ($archs)"; exit 1 ;; esac
+          case " $archs " in *" arm64 "*) ;; *) echo "::error::universal/ainum has no arm64 ($archs)"; exit 1 ;; esac
       - name: Collect
+        env:
+          CLI_VERSION: ${{ needs.cli.outputs.version }}
         run: |
           name="AInum-v${{ needs.prepare.outputs.version }}-macos.zip"
           mkdir -p dist
           cp -R build/macos/Build/Products/Release/arce_ai.app dist/AInum.app
+          bin=dist/AInum.app/Contents/Resources/bin
+          if [ -n "$CLI_VERSION" ]; then
+            mkdir -p "$bin"
+            install -m 0755 ../ainum-cli/universal/ainum "$bin/ainum"
+            # Signed on its own first: --deep below signs nested code only where a bundle keeps code
+            # (Frameworks, MacOS, ...), and Resources is not such a place; Apple silicon does not start an
+            # unsigned arm64 program. The app's signature then seals both files as resources.
+            codesign --force --sign - --identifier ai.arce.ainum "$bin/ainum"
+            cp -p "$bin/ainum" "$bin/arce" # the same program under the other name, signature included
+          fi
           # ad-hoc signature: not notarized, but Apple silicon refuses to start an unsigned app
           codesign --force --deep --sign - dist/AInum.app
+          codesign --verify --deep --verbose=2 dist/AInum.app
+          if [ -n "$CLI_VERSION" ]; then
+            codesign --verify --verbose=2 "$bin/ainum"
+            codesign --verify --verbose=2 "$bin/arce"
+            out="$("$bin/ainum" --version)"
+            echo "$out"
+            [ "$out" = "ainum $CLI_VERSION" ] || { echo "::error::bin/ainum says '$out', not 'ainum $CLI_VERSION'"; exit 1; }
+            ls -l "$bin"
+          fi
           (cd dist && ditto -c -k --keepParent AInum.app "$name" && rm -rf AInum.app)
           (cd dist && shasum -a 256 "$name" > "$name.sha256")
       - uses: actions/upload-artifact@v7
