@@ -1,6 +1,8 @@
 import 'package:arce_ai/core/tool_runtime.dart';
 import 'package:arce_ai/ui/chat_widgets.dart';
+import 'package:arce_ai/services/settings.dart';
 import 'package:arce_ai/ui/theme.dart';
+import 'package:arce_ai/ui/thinking_icon.dart';
 import 'package:arce_ai/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,15 +56,37 @@ void main() {
     expect(tester.getSize(find.byType(AnimatedContainer)), const Size(52, 30));
   });
 
-  testWidgets('the thinking is a gradient label with an arrow, not a card with an icon', (tester) async {
+  testWidgets('the thinking is the logo mark and a plain label with an arrow, not a rainbow or a card', (tester) async {
     await _pump(tester, const ThinkingBlock(text: '27B 前後のモデルを探す。', live: false, thinkingMs: 15000, expanded: false));
     expect(find.text('思考（15秒）'), findsOneWidget);
-    expect(find.ancestor(of: find.text('思考（15秒）'), matching: find.byType(ShaderMask)), findsOneWidget);
+    expect(find.descendant(of: find.byType(ThinkingBlock), matching: find.byType(ShaderMask)), findsNothing, reason: 'no rainbow letters');
+    final mark = tester.widget<ThinkingIcon>(find.byKey(const ValueKey('thinking-mark')));
+    expect(mark.style, ThinkingStyle.brand);
+    expect(mark.animate, isFalse, reason: 'the mark stands still once the thinking has ended');
+    expect(_styleOf(tester, '思考（15秒）').color, ArceColors.dark.muted);
     expect(_styleOf(tester, '思考（15秒）').fontSize, 13);
     expect(find.textContaining('文字'), findsNothing, reason: 'no count of characters beside the label');
     final boxes = tester.widgetList<Container>(find.descendant(of: find.byType(ThinkingBlock), matching: find.byType(Container)));
     expect(boxes.where((b) => (b.decoration as BoxDecoration?)?.border is Border && ((b.decoration! as BoxDecoration).border! as Border).top.width > 0), isEmpty,
         reason: 'the folded label has no frame');
+  });
+
+  testWidgets('the tools a reply used fold into one line: open while it writes, folded afterwards, a tap opens them', (tester) async {
+    const uses = [ToolActivity('read_file', 'Cargo.toml を読みました'), ToolActivity('web_search', '検索に失敗しました', failed: true)];
+    await _pump(tester, const ActivityGroup(activities: uses, live: true));
+    expect(find.text('ツールを使っています（2 回・失敗 1）'), findsOneWidget);
+    expect(find.byType(ActivityView), findsNWidgets(2), reason: 'open while the reply is written');
+
+    await _pump(tester, const ActivityGroup(key: ValueKey('done'), activities: uses, live: false));
+    expect(find.text('ツールを 2 回使いました（失敗 1）'), findsOneWidget);
+    expect(find.byType(ActivityView), findsNothing, reason: 'folded once the reply is written');
+    await tester.tap(find.byKey(const ValueKey('activity-group')));
+    await tester.pump();
+    expect(find.byType(ActivityView), findsNWidgets(2));
+    expect(find.textContaining('Cargo.toml を読みました', findRichText: true), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-group')));
+    await tester.pump();
+    expect(find.byType(ActivityView), findsNothing);
   });
 
   testWidgets('a tool result names the site first, in its own colour, with no icon', (tester) async {

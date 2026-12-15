@@ -1376,7 +1376,7 @@ class AppController extends ChangeNotifier {
   /// True when replies go to a provider outside this device.
   bool get usingCloud => providers.isCloud;
 
-  /// What the chat shows under the composer: who will answer, and whether it leaves the device.
+  /// What the chat shows above the composer: who will answer, and whether it leaves the device.
   String get engineLabel {
     final config = providers.active;
     if (config != null) {
@@ -1494,20 +1494,6 @@ class AppController extends ChangeNotifier {
     if (conversationId == id) newConversation();
     await refreshConversations();
   }
-
-  /// 消去 of the header: the conversation on the screen is deleted (with its saved copy), or, when it was never
-  /// saved, emptied. A new empty conversation is on the screen afterwards.
-  Future<void> clearCurrentConversation() async {
-    final id = conversationId;
-    if (id != null) {
-      await deleteConversation(id);
-    } else {
-      newConversation();
-    }
-  }
-
-  /// Whether the conversation on the screen has anything to clear: a saved copy, or at least one message.
-  bool get hasConversationToClear => conversationId != null || chat.state.messages.isNotEmpty;
 
   /// The user's choice for an interrupted generation: resume it, regenerate, or discard it.
   Future<void> resolveInterrupted(String action) async {

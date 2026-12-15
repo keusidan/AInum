@@ -81,7 +81,7 @@ void main() {
     expect(find.byType(AinumLogo), findsOneWidget);
     expect(find.byKey(const ValueKey('header-menu')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
-    expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: 'on a phone 消去 is on the rows of the history, not in the header');
+    expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: '消去 is on the rows of the history, not in the header');
     for (final key in ['nav-chat', 'nav-models', 'nav-artifacts', 'nav-settings']) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: 'the menu bar at the bottom has $key');
     }
@@ -986,7 +986,7 @@ void main() {
 
     expect(find.text('こんにちは'), findsWidgets);
     expect(find.text('General Chat'), findsNothing, reason: 'the role of the agent is not written above a reply');
-    expect(find.text('AInum'), findsWidgets, reason: 'only the app bar carries the name');
+    expect(find.byType(AinumLogo), findsOneWidget, reason: 'only the app bar carries the name, as the logo');
     expect(find.byTooltip('モデル管理'), findsNothing, reason: 'the model button of the input row is gone');
   });
 
@@ -1145,7 +1145,7 @@ void main() {
     expect(find.byType(Drawer), findsNothing);
   });
 
-  testWidgets('under the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {
+  testWidgets('above the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(const ProviderConfig(
@@ -1165,6 +1165,8 @@ void main() {
     }
 
     expect(line(), isNotNull);
+    expect(tester.getBottomLeft(find.byKey(const ValueKey('prompt-tokens'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('composer'))).dy),
+        reason: 'the count sits above the input');
     expect(line(), allOf(startsWith('約 '), contains('トークン（会話 0・入力 0・'), contains('／文脈 8,000（')));
     final empty = RegExp(r'約 ([\d,]+)').firstMatch(line()!)!.group(1)!.replaceAll(',', '');
 
@@ -1189,7 +1191,7 @@ void main() {
     expect(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0).ratio, isNull);
   });
 
-  testWidgets('the header has the menu button and 消去 (not on a phone); 設定 is in the menu bar, with no icon button in the header', (tester) async {
+  testWidgets('the header has the menu button and no 消去 (it is in the history); 設定 is in the menu bar, with no icon button in the header', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1206,8 +1208,7 @@ void main() {
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(find.byTooltip('設定'), findsNothing);
-    expect(find.descendant(of: find.byKey(const ValueKey('header-clear')), matching: find.text('消去')), findsOneWidget);
-    expect(tester.getSize(find.byKey(const ValueKey('header-clear'))).height, 38);
+    expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: 'wide too: 消去 is on the rows of the history');
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(app.page, AppPage.settings);

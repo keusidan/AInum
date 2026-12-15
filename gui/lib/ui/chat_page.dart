@@ -35,7 +35,7 @@ class _ChatPageState extends State<ChatPage> {
   final _scroll = ScrollController();
   final _attachments = <Attachment>[];
 
-  /// What would be sent (the typed text with the attachments' text): the token count under the input reads it.
+  /// What would be sent (the typed text with the attachments' text): the token count above the input reads it.
   final _draft = ValueNotifier<String>('');
   AppController? _app;
   int _lastCount = 0;
@@ -300,6 +300,11 @@ class _ChatPageState extends State<ChatPage> {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 8, 10, phone ? 20 : 24),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // the details (how much of the window the conversation uses, who answers) sit above the input, where the eye
+        // already is while typing
+        PromptTokenLine(app: app, draft: _draft),
+        EngineLine(app: app),
+        const SizedBox(height: 6),
         Container(
           key: const ValueKey('composer'),
           padding: const EdgeInsets.fromLTRB(14, 5, 5, 5),
@@ -412,15 +417,12 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ]),
         ),
-        const SizedBox(height: 8),
-        PromptTokenLine(app: app, draft: _draft),
-        EngineLine(app: app),
       ]),
     );
   }
 }
 
-/// The line under the composer: who answers and, for an online provider, （外部送信）, so that a phone (which has
+/// The line above the composer: who answers and, for an online provider, （外部送信）, so that a phone (which has
 /// no tooltip) also shows that the conversation leaves the device. The dot is green when the answers leave the
 /// device or the device model is loaded, amber while nothing is loaded.
 class EngineLine extends StatelessWidget {

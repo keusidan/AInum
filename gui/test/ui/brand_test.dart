@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:arce_ai/app.dart';
 import 'package:arce_ai/ui/shell_parts.dart' show AinumLogo;
 import 'package:arce_ai/ui/widgets.dart';
-import 'package:flutter/material.dart' show Size;
+import 'package:flutter/material.dart' show AssetImage, Image, Size, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'app_test.dart' show makeApp, setSize;
@@ -16,7 +16,12 @@ void main() {
     await tester.pump();
     expect(find.text('AInum'), findsWidgets);
     expect(find.textContaining('ARCE'), findsNothing);
-    expect(find.byType(AinumLogo), findsOneWidget, reason: 'the header writes AI and num; the mark is for the start screen');
+    expect(find.byType(AinumLogo), findsOneWidget, reason: 'the header shows the AInum logo image; the mark is for the start screen');
+    final logo = tester.widget<Image>(find.byKey(const ValueKey('ainum-logo')));
+    expect((logo.image as AssetImage).assetName, anyOf(AinumLogo.lightAsset, AinumLogo.darkAsset));
+    for (final asset in [AinumLogo.lightAsset, AinumLogo.darkAsset]) {
+      expect(File(asset).existsSync(), isTrue, reason: '$asset is the logo that was handed over (brand/ainum-logo.png), cut to its edges');
+    }
     expect(File(AinumMark.asset).existsSync(), isTrue);
     expect(File('pubspec.yaml').readAsStringSync(), contains('assets/brand/'), reason: 'the mark is a declared asset');
   });

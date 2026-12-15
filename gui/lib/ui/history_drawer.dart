@@ -58,7 +58,7 @@ class HistoryDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            Expanded(child: HistoryPanel(app: app, withClear: phone, onOpen: close)),
+            Expanded(child: HistoryPanel(app: app, withClear: true, onOpen: close)),
             ConstrainedBox(
               // a large text must not push the list out: the bottom scrolls when it is taller than this
               constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .42),

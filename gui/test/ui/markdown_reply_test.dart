@@ -1,6 +1,7 @@
 import 'package:arce_ai/core/markdown_lite.dart';
 import 'package:arce_ai/ui/chat_widgets.dart';
 import 'package:arce_ai/ui/theme.dart';
+import 'package:arce_ai/ui/thinking_icon.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -123,6 +124,7 @@ void main() {
       await pump(tester, ThinkingBlock(text: '手順を考える', live: true, thinkingSince: since));
       expect(find.textContaining('考えています… 5'), findsOneWidget, reason: 'the seconds so far');
       expect(find.text('手順を考える'), findsOneWidget, reason: 'the thinking itself is open while it thinks');
+      expect(tester.widget<ThinkingIcon>(find.byKey(const ValueKey('thinking-mark'))).animate, isTrue, reason: 'the logo mark moves while it thinks');
 
       await pump(tester, const ThinkingBlock(text: '手順を考えた', live: false, thinkingMs: 12400));
       expect(find.text('思考（12秒）'), findsOneWidget);

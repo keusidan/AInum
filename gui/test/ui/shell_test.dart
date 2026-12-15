@@ -71,7 +71,7 @@ void main() {
       }
     });
 
-    testWidgets('the header: the menu button, the name, who answers (a dot and provider · model) and 消去 at the height of the design', (tester) async {
+    testWidgets('the header: the menu button, the name, who answers (a dot and provider · model) at the height of the design, and no 消去', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
@@ -81,7 +81,7 @@ void main() {
       expect(find.text('Gemini · gemini-2.5-flash'), findsOneWidget);
       final dot = tester.widget<Container>(find.byKey(const ValueKey('status-dot')));
       expect((dot.decoration as BoxDecoration).color, ArceColors.dark.green);
-      expect(tester.getSize(find.byKey(const ValueKey('header-clear'))).height, 38);
+      expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: '消去 is on the rows of the history');
       expect(tester.getSize(find.byKey(const ValueKey('header-menu'))).height, 40);
       expect(find.text('履歴'), findsNothing, reason: 'the menu button opens the history; there is no 履歴 button');
 
@@ -124,7 +124,7 @@ void main() {
       expect(find.byKey(const ValueKey('history-search')), findsOneWidget);
       expect(find.text('りんごの話'), findsOneWidget);
       expect(find.text('明日の天気'), findsOneWidget);
-      expect(find.descendant(of: drawer, matching: find.text('消去')), findsNothing, reason: 'wide: 消去 is in the header');
+      expect(find.descendant(of: drawer, matching: find.text('消去')), findsNWidgets(2), reason: 'every width: 消去 is on the rows of the history');
       for (final key in ['drawer-all', 'drawer-artifacts', 'drawer-models']) {
         expect(find.byKey(ValueKey(key)), findsOneWidget);
       }
@@ -209,14 +209,20 @@ void main() {
     });
   });
 
-  group('消去 of the header (wide)', () {
-    testWidgets('asks first; deleting a saved conversation removes it and shows an empty one', (tester) async {
+  group('消去 in the history (wide)', () {
+    testWidgets('the header has no 消去; each row of the history has it, which asks first and deletes the open conversation too', (tester) async {
       final app = await _open(tester, const Size(1280, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
       expect(app.conversationId, isNotNull);
+      expect(find.byKey(const ValueKey('header-clear')), findsNothing, reason: '消去 moved to the history');
 
-      await tester.tap(find.byKey(const ValueKey('header-clear')));
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
+      await tester.pumpAndSettle();
+      final id = app.conversations.first.id;
+      final clear = find.byKey(ValueKey('history-clear-$id'));
+      expect(clear, findsOneWidget);
+      await tester.tap(clear);
       await tester.pumpAndSettle();
       expect(find.text('この会話を消去しますか？'), findsOneWidget);
       expect(find.textContaining('りんごの話'), findsWidgets);
@@ -225,7 +231,7 @@ void main() {
       expect(app.conversations, hasLength(1));
       expect(app.chat.state.messages, isNotEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('header-clear')));
+      await tester.tap(clear);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('confirm-clear')));
       await tester.pumpAndSettle();
@@ -235,28 +241,16 @@ void main() {
       expect(app.chat.state.messages, isEmpty);
       expect(app.conversationId, isNull);
     });
-
-    testWidgets('a conversation that was never saved is emptied; with nothing on the screen the button is dead', (tester) async {
-      final app = await _open(tester, const Size(1280, 800));
-      expect(tester.widget<InkWell>(find.descendant(of: find.byKey(const ValueKey('header-clear')), matching: find.byType(InkWell))).onTap, isNull);
-
-      app.chat.restore(const ConversationSnapshot(messages: [UiMessage(id: 0, role: Role.user, text: 'まだ保存されていない')], history: [], nextId: 1));
-      await tester.pump();
-      expect(app.hasConversationToClear, isTrue);
-      await tester.tap(find.byKey(const ValueKey('header-clear')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('confirm-clear')));
-      await tester.pumpAndSettle();
-      expect(app.chat.state.messages, isEmpty);
-    });
   });
 
   group('the composer', () {
     for (final size in [const Size(1280, 800), const Size(390, 844)]) {
-      testWidgets('the line under the composer says who answers and, for an online provider, （外部送信） (at $size)', (tester) async {
+      testWidgets('the line above the composer says who answers and, for an online provider, （外部送信） (at $size)', (tester) async {
         final app = await _open(tester, size);
         final line = find.descendant(of: find.byKey(const ValueKey('engine-line')), matching: find.byType(Text));
         expect(line, findsOneWidget);
+        expect(tester.getBottomLeft(find.byKey(const ValueKey('engine-line'))).dy, lessThanOrEqualTo(tester.getTopLeft(find.byKey(const ValueKey('composer'))).dy),
+            reason: 'the details sit above the input');
         expect(tester.widget<Text>(line).data, 'ローカルモデル未接続 · デモ応答のみ', reason: 'no provider: the device model');
         await app.providers.save(_gem);
         await tester.runAsync(() => app.providers.setKey('gem', 'k'));

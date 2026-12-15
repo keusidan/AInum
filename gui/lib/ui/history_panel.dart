@@ -11,8 +11,8 @@ import 'widgets.dart';
 /// A search box and the conversations below it: every conversation while the box is empty, the ones that
 /// match in their title or in a message while something is typed. It is the body of the history drawer.
 ///
-/// A row is the title and the time. On a phone each row also carries 消去 ([withClear]), which asks before it
-/// deletes the conversation.
+/// A row is the title and the time. With [withClear] each row also carries 消去, which asks before it deletes the
+/// conversation (the drawer shows it on every width).
 class HistoryPanel extends StatefulWidget {
   const HistoryPanel({super.key, required this.app, this.onOpen, this.withClear = false});
 
@@ -21,7 +21,7 @@ class HistoryPanel extends StatefulWidget {
   /// Called after a conversation was opened (the drawer closes itself with it).
   final VoidCallback? onOpen;
 
-  /// Whether each row has its own 消去 (the phone's drawer; the desktop's is in the header).
+  /// Whether each row has its own 消去 (the history drawer always shows it).
   final bool withClear;
 
   @override

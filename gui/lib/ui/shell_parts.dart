@@ -1,39 +1,34 @@
 import 'package:flutter/material.dart';
 
-import '../services/app_controller.dart';
 import 'theme.dart';
 
-/// The serif faces the product name is written in (the system's own serif when none of them is installed).
-const _serifFamily = 'Noto Serif JP';
-const _serifFallback = ['Noto Serif JP', 'Noto Serif CJK JP', 'Hiragino Mincho ProN', 'Yu Mincho', 'serif'];
-
-/// The name of the product as the header writes it: `AI` in the text colour, `num` in the accent colour.
+/// The product's wordmark as the header shows it: the X mark and "AInum" from `brand/ainum-logo.png`. The black
+/// theme uses a copy whose dark letters are made light (`ainum-logo-dark.png`), so they stay readable on black.
+/// [size] is the height of the letters' line; the picture is a little taller than that.
 class AinumLogo extends StatelessWidget {
   const AinumLogo({super.key, this.size = 20});
 
   final double size;
 
+  /// Width / height of the pictures (553 x 144).
+  static const aspect = 553 / 144;
+
+  static const lightAsset = 'assets/brand/ainum-logo.png';
+  static const darkAsset = 'assets/brand/ainum-logo-dark.png';
+
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    final base = TextStyle(
-      fontFamily: _serifFamily,
-      fontFamilyFallback: _serifFallback,
-      fontSize: size,
-      fontWeight: FontWeight.w800,
-      letterSpacing: size * .01,
-      height: 1.2,
-    );
+    final height = size * 1.3;
     return Semantics(
       label: 'AInum',
       excludeSemantics: true,
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(text: 'AI', style: base.copyWith(color: c.ink)),
-          TextSpan(text: 'num', style: base.copyWith(color: c.accent)),
-        ]),
-        maxLines: 1,
-        softWrap: false,
+      child: Image.asset(
+        context.isDark ? darkAsset : lightAsset,
+        key: const ValueKey('ainum-logo'),
+        height: height,
+        width: height * aspect,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
       ),
     );
   }
@@ -122,12 +117,4 @@ Future<bool> confirmClearConversation(BuildContext context, {required String tit
     ),
   );
   return ok == true;
-}
-
-/// 消去 of the header: after the user agrees, the conversation on the screen is deleted.
-Future<void> clearCurrentConversation(BuildContext context, AppController app) async {
-  if (!app.hasConversationToClear) return;
-  final title = app.currentTitle;
-  if (!await confirmClearConversation(context, title: title)) return;
-  await app.clearCurrentConversation();
 }

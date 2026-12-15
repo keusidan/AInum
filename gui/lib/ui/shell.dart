@@ -83,9 +83,8 @@ class _Frame extends StatelessWidget {
   }
 }
 
-/// The top of every page: the menu button (the history drawer), the name, who answers and, in a wider window on
-/// the chat, 消去, which deletes the conversation on the screen. The pages themselves are in the menu bar at the
-/// bottom.
+/// The top of every page: the menu button (the history drawer), the name and who answers. 消去 is on the rows of
+/// the history in the drawer. The pages themselves are in the menu bar at the bottom.
 class _Header extends StatelessWidget {
   const _Header({required this.app});
   final AppController app;
@@ -97,7 +96,6 @@ class _Header extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([app, app.chat]),
       builder: (context, _) {
-        final onChat = app.page == AppPage.chat;
         final menu = Builder(
           builder: (context) => Semantics(
             button: true,
@@ -113,13 +111,6 @@ class _Header extends StatelessWidget {
             ),
           ),
         );
-        final clear = !phone && onChat
-            ? ChromeButton(
-                key: const ValueKey('header-clear'),
-                label: '消去',
-                onTap: app.hasConversationToClear ? () => clearCurrentConversation(context, app) : null,
-              )
-            : null;
         // a phone with a large text: the status goes to a line of its own
         final stacked = phone && context.textScale > 1.15;
         final padding = EdgeInsets.fromLTRB(phone ? 6 : 10, 10, phone ? 12 : 16, 10);
@@ -130,7 +121,6 @@ class _Header extends StatelessWidget {
               menu,
               const SizedBox(width: 4),
               const AinumLogo(),
-              if (clear != null) ...[const Spacer(), clear],
             ]),
             Padding(padding: const EdgeInsets.only(left: 10), child: EnginePill(app: app)),
           ]);
@@ -141,7 +131,6 @@ class _Header extends StatelessWidget {
             const AinumLogo(),
             SizedBox(width: phone ? 10 : 12),
             Expanded(child: EnginePill(app: app)),
-            if (clear != null) ...[const SizedBox(width: 8), clear],
           ]);
         }
         return Container(

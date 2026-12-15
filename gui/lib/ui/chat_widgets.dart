@@ -121,7 +121,7 @@ class MessageView extends StatelessWidget {
             thinkingMs: message.thinkingMs,
             thinkingSince: message.thinkingSince,
           ),
-        for (final activity in message.activities) ActivityView(activity: activity),
+        if (message.activities.isNotEmpty) ActivityGroup(activities: message.activities, live: generating),
         if (message.text.trim().isNotEmpty || message.finish == FinishReason.error)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
@@ -586,9 +586,6 @@ class ThinkingBlock extends StatefulWidget {
   /// When the thinking that is going on began (epoch milliseconds); 0 when it is not going on.
   final int thinkingSince;
 
-  /// The colours the label 思考 is written in, from its left to its right.
-  static const gradient = [Color(0xFF1E90FF), Color(0xFFFF2E4D), Color(0xFF2EE6A8)];
-
   /// "12秒", "1分05秒"; one decimal under ten seconds ("3.4秒").
   static String duration(int ms) {
     final seconds = ms / 1000;
@@ -660,7 +657,8 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
     final text = widget.text.trim();
     final elapsed = _elapsedMs;
     final title = widget.live ? (elapsed >= 1000 ? '考えています… ${ThinkingBlock.duration(elapsed)}' : '考えています…') : (elapsed > 0 ? '思考（${ThinkingBlock.duration(elapsed)}）' : '思考プロセス');
-    // no box: the words 思考（12秒） written in the gradient of the thinking, and a small arrow that folds the text
+    // no box: the logo mark (moving while the model thinks, still afterwards), the words 思考（12秒） in plain
+    // ink, and a small arrow that folds the text
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -676,12 +674,10 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    ThinkingIcon(key: const ValueKey('thinking-mark'), style: ThinkingStyle.brand, size: 18, animate: widget.live),
+                    const SizedBox(width: 6),
                     Flexible(
-                      child: ShaderMask(
-                        blendMode: BlendMode.srcIn,
-                        shaderCallback: (bounds) => const LinearGradient(colors: ThinkingBlock.gradient).createShader(Offset.zero & bounds.size),
-                        child: Text(title, style: ts(context, 13, weight: FontWeight.w700, color: Colors.white)),
-                      ),
+                      child: Text(title, style: ts(context, 13, weight: FontWeight.w700, color: widget.live ? c.ink : c.muted)),
                     ),
                     const SizedBox(width: 8),
                     ArceIcon(open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 12, color: c.muted),
@@ -706,6 +702,75 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
                   child: Text(text, style: ts(context, 13, color: c.muted, height: 1.7)),
                 ),
               ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The tools a reply used, as one line that folds: "ツールを 3 回使いました" with an arrow, and under it a card for
+/// each use. It is open while the reply is being written, so the uses can be followed as they come, and folded
+/// afterwards, so a long list does not push the answer down; a tap on the line opens or folds it.
+class ActivityGroup extends StatefulWidget {
+  const ActivityGroup({super.key, required this.activities, required this.live});
+
+  final List<ToolActivity> activities;
+  final bool live;
+
+  /// "ツールを 3 回使いました（失敗 1）" afterwards, "ツールを使っています（3 回）" while the reply is written.
+  static String title(List<ToolActivity> activities, {required bool live}) {
+    final count = activities.length;
+    final failed = activities.where((a) => a.failed).length;
+    final failures = failed > 0 ? '・失敗 $failed' : '';
+    return live ? 'ツールを使っています（$count 回$failures）' : 'ツールを $count 回使いました${failed > 0 ? '（失敗 $failed）' : ''}';
+  }
+
+  @override
+  State<ActivityGroup> createState() => _ActivityGroupState();
+}
+
+class _ActivityGroupState extends State<ActivityGroup> {
+  bool? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final open = _open ?? widget.live;
+    final failed = widget.activities.any((a) => a.failed);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const ValueKey('activity-group'),
+            borderRadius: BorderRadius.circular(ArceColors.radius),
+            onTap: () => setState(() => _open = !open),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: context.touch(0)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        ActivityGroup.title(widget.activities, live: widget.live),
+                        style: ts(context, 13, weight: FontWeight.w700, color: failed ? c.amber : (widget.live ? c.ink : c.muted)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ArceIcon(open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 12, color: c.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: Column(children: [for (final activity in widget.activities) ActivityView(activity: activity)]),
             ),
         ],
       ),
@@ -1023,7 +1088,7 @@ class _QuestionCardState extends State<QuestionCard> {
   }
 }
 
-/// The size of the next request in tokens, under the input box: what is typed counts too, so a long
+/// The size of the next request in tokens, above the input box: what is typed counts too, so a long
 /// paste shows its cost before it is sent. "約 12,340 トークン（会話 8,000・入力 340・指示 1,500・道具 2,500）／
 /// 文脈 131,072（9%）"; amber when it takes most of the context, red when it does not fit. An estimate
 /// (a third of the UTF-8 bytes), meant to show the size and the trend, not the exact bill.
