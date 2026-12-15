@@ -252,6 +252,21 @@ void main() {
   });
 
   group('the composer', () {
+    for (final size in [const Size(1280, 800), const Size(390, 844)]) {
+      testWidgets('the line under the composer says who answers and, for an online provider, （外部送信） (at $size)', (tester) async {
+        final app = await _open(tester, size);
+        final line = find.descendant(of: find.byKey(const ValueKey('engine-line')), matching: find.byType(Text));
+        expect(line, findsOneWidget);
+        expect(tester.widget<Text>(line).data, 'ローカルモデル未接続 · デモ応答のみ', reason: 'no provider: the device model');
+        await app.providers.save(_gem);
+        await tester.runAsync(() => app.providers.setKey('gem', 'k'));
+        await app.providers.setActive('gem');
+        await tester.pump();
+        expect(tester.widget<Text>(line).data, 'Gemini · gemini-2.5-flash（外部送信）');
+        expect(tester.widget<Text>(line).style?.fontSize, greaterThanOrEqualTo(11));
+      });
+    }
+
     testWidgets('a pill with the placeholder, text-only tools (+, モデル, 思考, 検索, 分担) and a round send button', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       await app.providers.save(_gem);

@@ -414,7 +414,41 @@ class _ChatPageState extends State<ChatPage> {
         ),
         const SizedBox(height: 8),
         PromptTokenLine(app: app, draft: _draft),
+        EngineLine(app: app),
       ]),
+    );
+  }
+}
+
+/// The line under the composer: who answers and, for an online provider, （外部送信）, so that a phone (which has
+/// no tooltip) also shows that the conversation leaves the device. The dot is green when the answers leave the
+/// device or the device model is loaded, amber while nothing is loaded.
+class EngineLine extends StatelessWidget {
+  const EngineLine({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return ListenableBuilder(
+      listenable: Listenable.merge([app, app.providers, app.models]),
+      builder: (context, _) {
+        final online = app.providers.active != null;
+        final ready = online || app.engine.isLoaded;
+        return Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 20),
+            child: Row(key: const ValueKey('engine-line'), mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: ready ? c.green : c.amber, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(app.engineLabel, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: ts(context, 11, color: c.faint)),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }
