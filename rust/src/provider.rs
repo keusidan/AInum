@@ -96,23 +96,23 @@ impl ProviderConfig {
             || n.contains("secret")
     }
 
-    /// Problems of the configuration that make it unusable or unsafe, in Japanese.
+    /// Problems of the configuration that make it unusable or unsafe.
     pub fn problems(&self) -> Vec<String> {
         let mut out = vec![];
         if self.id.is_empty() || !crate::secrets::valid_id(&self.id) {
-            out.push(format!("プロバイダの id「{}」は使えません（小文字の英数字と - _ .）", self.id));
+            out.push(format!("provider id \"{}\" is not allowed (use lowercase letters, digits, - _ .)", self.id));
         }
         if url::Url::parse(&self.base_url).is_err() {
-            out.push(format!("{}: base_url が URL ではありません", self.id));
+            out.push(format!("{}: base_url is not a URL", self.id));
         }
         if let Ok(u) = url::Url::parse(&self.base_url)
             && (!u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some())
         {
-            out.push(format!("{}: base_url にユーザー名・?・# を書かないでください（キーは秘密として別に入れます）", self.id));
+            out.push(format!("{}: do not put a user name, ? or # in base_url (store the key as a secret instead)", self.id));
         }
         for name in self.headers.keys() {
             if Self::sensitive_header(name) {
-                out.push(format!("{}: ヘッダー {name} には秘密が入りうるので、headers には書けません", self.id));
+                out.push(format!("{}: header {name} may hold a secret, so it cannot go in headers", self.id));
             }
         }
         const RESERVED: [&str; 4] = ["model", "messages", "tools", "stream"];
@@ -120,7 +120,7 @@ impl ProviderConfig {
             && (RESERVED.contains(&self.prompt_cache_field.as_str())
                 || !self.prompt_cache_field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
         {
-            out.push(format!("{}: prompt_cache_field「{}」は使えません", self.id, self.prompt_cache_field));
+            out.push(format!("{}: prompt_cache_field \"{}\" is not allowed", self.id, self.prompt_cache_field));
         }
         out
     }
@@ -355,70 +355,70 @@ static RE_MODEL_NOT_FOUND: LazyLock<Regex> = LazyLock::new(|| {
 static RE_MODEL_INVALID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(invalid|unknown|unsupported) model").unwrap());
 static RE_NOT_AVAILABLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"not (available|supported|allowed)").unwrap());
 
-/// What a failed request says about the model, with a short reason in Japanese.
+/// What a failed request says about the model, with a short reason.
 pub fn classify(status: Option<u16>, body: &str) -> (Availability, String) {
     use Availability::*;
-    let Some(status) = status else { return (Temporary, "接続できませんでした".into()) };
+    let Some(status) = status else { return (Temporary, "Could not connect".into()) };
     if (200..300).contains(&status) {
-        return (Usable, "使えます".into());
+        return (Usable, "Usable".into());
     }
     let text = body.to_lowercase();
     let has = |p: &str| text.contains(p);
     let key_words = RE_KEY_WORDS.is_match(&text);
     if status == 401 || ((status == 400 || status == 403) && key_words) {
-        return (KeyRejected, "API キーが受け付けられませんでした".into());
+        return (KeyRejected, "The API key was not accepted".into());
     }
     let free_tier = has("free tier") || has("free_tier") || has("free plan");
     let plan_words = RE_PLAN_WORDS.is_match(&text);
     let model_words = RE_MODEL_WORDS.is_match(&text);
     match status {
-        402 => (Blocked, "残高（クレジット）が足りません".into()),
+        402 => (Blocked, "Not enough balance (credits)".into()),
         429 => {
             if RE_LIMIT_ZERO.is_match(&text) {
-                (Blocked, "このキー（無料枠）では、このモデルの利用枠が 0 です".into())
+                (Blocked, "This key (free tier) has a zero allowance for this model".into())
             } else if has("insufficient_quota") || RE_INSUFFICIENT_FUNDS.is_match(&text) {
-                (Blocked, "利用枠（クレジット）を使い切っています。プランや請求を確認してください".into())
+                (Blocked, "The allowance (credits) is used up. Check your plan or billing".into())
             } else if free_tier && RE_FREE_NOT_AVAIL.is_match(&text) {
-                (Blocked, "無料枠では使えないモデルです".into())
+                (Blocked, "This model is not available on the free tier".into())
             } else if RE_DAILY.is_match(&text) {
-                (Temporary, "今日の分の回数制限に達しました（日が変わると戻ります）".into())
+                (Temporary, "Daily rate limit reached (resets tomorrow)".into())
             } else {
-                (Temporary, "回数制限です（少し待てば使えます）".into())
+                (Temporary, "Rate limited (try again shortly)".into())
             }
         }
         403 => {
             if plan_words || free_tier || RE_PERMISSION_DENIED.is_match(&text) {
                 let why = if free_tier {
-                    "無料枠では使えないモデルです"
+                    "This model is not available on the free tier"
                 } else if plan_words {
-                    "このキー（プラン）では使えません（請求や有効化が必要です）"
+                    "Not available with this key (plan): billing or activation is needed"
                 } else {
-                    "このキーには、このモデルを使う権限がありません"
+                    "This key has no permission to use this model"
                 };
                 (Blocked, why.into())
             } else {
-                (Unknown, "拒否されました（HTTP 403）".into())
+                (Unknown, "Refused (HTTP 403)".into())
             }
         }
         404 => {
             if model_words || has("no endpoints") {
-                (Blocked, "このモデルは、この提供元・このキーにはありません（またはもう使えません）".into())
+                (Blocked, "This model is not offered by this provider or key (or is no longer available)".into())
             } else {
-                (Unknown, "接続先が見つかりません（URL を確認してください）".into())
+                (Unknown, "Endpoint not found (check the URL)".into())
             }
         }
         400 | 422 => {
             if RE_MODEL_NOT_FOUND.is_match(&text) || RE_MODEL_INVALID.is_match(&text) {
-                (Blocked, "このモデルは使えません（提供元が受け付けませんでした）".into())
+                (Blocked, "This model cannot be used (the provider did not accept it)".into())
             } else if free_tier && RE_NOT_AVAILABLE.is_match(&text) {
-                (Blocked, "無料枠では使えないモデルです".into())
+                (Blocked, "This model is not available on the free tier".into())
             } else {
-                (Unknown, format!("リクエストの形が、このモデルに合いませんでした（HTTP {status}）"))
+                (Unknown, format!("The request did not fit this model (HTTP {status})"))
             }
         }
-        408 => (Temporary, "時間切れです".into()),
-        s if s >= 500 => (Temporary, format!("提供元の側で失敗しました（HTTP {s}）。あとで試してください")),
-        s => (Unknown, format!("失敗しました（HTTP {s}）")),
+        408 => (Temporary, "Timed out".into()),
+        s if s >= 500 => (Temporary, format!("The provider failed on its side (HTTP {s}). Try again later")),
+        s => (Unknown, format!("Failed (HTTP {s})")),
     }
 }
 

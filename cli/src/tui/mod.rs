@@ -93,10 +93,10 @@ struct TermGuard {
 
 impl TermGuard {
     fn enter(mouse: bool) -> Result<TermGuard> {
-        enable_raw_mode().context("端末を raw モードにできません")?;
+        enable_raw_mode().context("Cannot put the terminal in raw mode")?;
         let mut out = std::io::stdout();
         let mut guard = TermGuard { active: true, mouse: false };
-        execute!(out, EnterAlternateScreen, EnableBracketedPaste, cursor::Hide).context("全画面に切り替えられません")?;
+        execute!(out, EnterAlternateScreen, EnableBracketedPaste, cursor::Hide).context("Cannot switch to the full-screen view")?;
         guard.set_mouse(mouse);
         // a panic must not leave the terminal in raw mode on the alternate screen
         let previous = std::panic::take_hook();
@@ -182,7 +182,7 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
         Effect::AddProvider { preset, id, url, key } => {
             let mut list = crate::cli::user_providers(paths)?;
             if list.iter().any(|p| p.id == id) {
-                anyhow::bail!("{id} はもうあります");
+                anyhow::bail!("{id} already exists");
             }
             let mut p = preset.as_ref().and_then(|pid| provider::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
             p.id = id.clone();
@@ -200,14 +200,14 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
                 store.items.insert(id.clone(), entry);
                 store.save()?;
             }
-            Ok(format!("プロバイダ {id} を足しました"))
+            Ok(format!("Added provider {id}"))
         }
         Effect::EditProvider { id, url, key } => {
             let mut list = crate::cli::user_providers(paths)?;
             let p = list
                 .iter_mut()
                 .find(|p| p.id == id)
-                .with_context(|| format!("{id} はユーザーの設定ファイルにありません（変えられるのはそこにあるものだけです）"))?;
+                .with_context(|| format!("{id} is not in the user settings file (only providers there can be changed)"))?;
             if !url.is_empty() {
                 p.base_url = url;
             }
@@ -223,11 +223,11 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
                 store.items.insert(id.clone(), entry);
                 store.save()?;
             }
-            Ok(format!("プロバイダ {id} を更新しました"))
+            Ok(format!("Updated provider {id}"))
         }
         Effect::AddModel { provider: pid, model, context, max_output } => {
             let mut list = crate::cli::user_providers(paths)?;
-            let p = list.iter_mut().find(|p| p.id == pid).with_context(|| format!("{pid} はユーザーの設定ファイルにありません"))?;
+            let p = list.iter_mut().find(|p| p.id == pid).with_context(|| format!("{pid} is not in the user settings file"))?;
             let mut m = p.models.iter().find(|m| m.id == model).cloned().unwrap_or(ModelConfig { id: model.clone(), ..Default::default() });
             if let Some(c) = context {
                 m.context_tokens = c as _;
@@ -238,7 +238,7 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
             p.models.retain(|x| x.id != model);
             p.models.push(m);
             crate::cli::save_providers(paths, &list)?;
-            Ok(format!("{pid}|{model} を足しました"))
+            Ok(format!("Added {pid}|{model}"))
         }
         _ => Ok(String::new()),
     }
@@ -249,7 +249,7 @@ fn start_probe(tx: UnboundedSender<AppEvent>, paths: &Paths, cwd: &std::path::Pa
     let list = settings::load(paths, cwd).map(|l| l.settings.providers).unwrap_or_default();
     let found = list.into_iter().chain(crate::provider::presets()).find(|p| p.id == id);
     let Some(p) = found else {
-        let _ = tx.send(AppEvent::Probe { id: id.into(), result: Err("このプロバイダが見つかりません".into()) });
+        let _ = tx.send(AppEvent::Probe { id: id.into(), result: Err("This provider was not found".into()) });
         return;
     };
     let store = SecretStore::load(paths.secrets_file());
@@ -438,7 +438,7 @@ pub async fn run(
     let styles = Styles::current();
     let (jobs_tx, jobs_rx) = unbounded_channel::<Job>();
     let mut guard = TermGuard::enter(extras.mouse)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout())).context("画面を用意できません")?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout())).context("Cannot set up the screen")?;
     terminal.clear().ok();
     let stop = Arc::new(AtomicBool::new(false));
     let reader = spawn_reader(tx.clone(), stop.clone());
@@ -460,7 +460,7 @@ pub async fn run(
     loop {
         if dirty && last_draw.elapsed() >= FRAME {
             if let Err(e) = terminal.draw(|f| view::draw(f, &mut app)) {
-                failure = Some(anyhow::Error::new(e).context("画面を描けません"));
+                failure = Some(anyhow::Error::new(e).context("Cannot draw the screen"));
                 break;
             }
             dirty = false;
@@ -529,7 +529,7 @@ pub async fn run(
     if app.snap.history_len > 0 || !app.snap.session_id.is_empty() {
         let id = &app.snap.session_id;
         if !id.is_empty() {
-            println!("{}", crate::theme::faint(&format!("セッション {id}（arce -r {id} で続きから）")));
+            println!("{}", crate::theme::faint(&format!("Session {id} (continue with arce -r {id})")));
         }
     }
     match failure {

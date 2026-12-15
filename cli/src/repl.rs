@@ -23,28 +23,28 @@ use crate::tools;
 use crate::ui::{Level, pad};
 
 pub const COMMANDS: &[(&str, &str)] = &[
-    ("/help", "コマンドの一覧"),
-    ("/model", "モデルを替える（/model provider|model、番号でも）"),
-    ("/models", "使えるモデルの一覧"),
-    ("/mode", "承認のモード（ask / auto-edit / plan / yolo）"),
-    ("/agent", "エージェントを固定（auto / general / coding / research / artifact / file-analysis）"),
-    ("/think", "思考（on / off / 0〜1 の速度⇔精度）"),
-    ("/coding", "コーディングモード（分担）を on / off"),
-    ("/compact", "会話の前半を今すぐ要約"),
-    ("/context", "送る前のトークン数の内訳"),
-    ("/undo", "最後に変えたターンのファイルを元に戻す"),
-    ("/new", "新しいセッションを始める"),
-    ("/sessions", "セッションの一覧（/sessions 語 で検索）"),
-    ("/resume", "セッションを開く（/resume <id>）"),
-    ("/export", "会話を Markdown に書き出す（/export file.md）"),
-    ("/add-dir", "作業フォルダを足す"),
-    ("/permissions", "モードと規則を見る"),
-    ("/settings", "設定を見る・変える（/settings key value、この実行の間だけ）"),
-    ("/mcp", "MCP サーバーと道具"),
-    ("/memory", "AGENTS.md に 1 行足す（/memory 文）"),
-    ("/init", "このリポジトリの AGENTS.md を作ってもらう"),
-    ("/status", "今のモデル・モード・セッション"),
-    ("/exit", "終わる"),
+    ("/help", "List commands"),
+    ("/model", "Switch model (/model provider|model, or a number)"),
+    ("/models", "List available models"),
+    ("/mode", "Approval mode (ask / auto-edit / plan / yolo)"),
+    ("/agent", "Pin the agent (auto / general / coding / research / artifact / file-analysis)"),
+    ("/think", "Thinking (on / off / 0-1 for speed <-> accuracy)"),
+    ("/coding", "Turn coding mode (task split) on / off"),
+    ("/compact", "Summarize the earlier conversation now"),
+    ("/context", "Token breakdown before sending"),
+    ("/undo", "Restore the files changed in the last turn"),
+    ("/new", "Start a new session"),
+    ("/sessions", "List sessions (/sessions <word> to search)"),
+    ("/resume", "Open a session (/resume <id>)"),
+    ("/export", "Export the conversation as Markdown (/export file.md)"),
+    ("/add-dir", "Add a working folder"),
+    ("/permissions", "Show the mode and rules"),
+    ("/settings", "Show or change settings (/settings key value, for this run only)"),
+    ("/mcp", "MCP servers and tools"),
+    ("/memory", "Add a line to AGENTS.md (/memory <text>)"),
+    ("/init", "Have AGENTS.md written for this repository"),
+    ("/status", "Current model, mode and session"),
+    ("/exit", "Exit"),
 ];
 
 struct ArceHelper {
@@ -79,15 +79,15 @@ fn banner(c: &Controller) {
     let logo = paint("AInum", Style::fg(Token::Accent).bold());
     println!("{logo} {}", faint(&format!("cli {}", env!("CARGO_PKG_VERSION"))));
     let mode = c.perms.mode;
-    println!("{} {}  {} {}  {} {}", muted("モデル"), c.settings.model, muted("モード"), mode_badge(mode), muted("場所"), c.cwd.display());
+    println!("{} {}  {} {}  {} {}", muted("Model"), c.settings.model, muted("Mode"), mode_badge(mode), muted("Folder"), c.cwd.display());
     if c.settings.model.starts_with("demo|") {
-        println!("{}", faint("いまはデモのモデルです。`arce providers add --preset openrouter` などで本物のモデルをつなげます。"));
+        println!("{}", faint("This is the demo model. Connect a real model with `arce providers add --preset openrouter` or similar."));
     }
     if !c.instructions.is_empty() {
         let names: Vec<String> = c.instructions.iter().map(|(p, _)| tools::shown_path(&c.cwd, p)).collect();
-        println!("{} {}", muted("指示ファイル"), names.join(", "));
+        println!("{} {}", muted("Instruction files"), names.join(", "));
     }
-    println!("{}", faint("/help でコマンド · Enter で送信 · 行末の \\ で改行 · Ctrl-C で返信を止める · Ctrl-D で終わる"));
+    println!("{}", faint("/help for commands · Enter to send · \\ at line end for a newline · Ctrl-C stops the reply · Ctrl-D exits"));
 }
 
 fn mode_badge(m: PermissionMode) -> String {
@@ -97,7 +97,7 @@ fn mode_badge(m: PermissionMode) -> String {
         PermissionMode::Plan => Style::fg(Token::Accent2),
         PermissionMode::Yolo => Style::fg(Token::Amber).bold(),
     };
-    paint(&format!("{}（{}）", m.as_str(), m.label()), style)
+    paint(&format!("{} ({})", m.as_str(), crate::tui::commands::mode_label(m)), style)
 }
 
 /// Sends with Ctrl-C wired to stopping the reply.
@@ -154,7 +154,7 @@ pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
                 }
                 Err(ReadlineError::Interrupted) => {
                     if input.is_empty() {
-                        println!("{}", faint("（終わるには Ctrl-D か /exit）"));
+                        println!("{}", faint("(to exit: Ctrl-D or /exit)"));
                     }
                     break Some(String::new());
                 }
@@ -187,7 +187,7 @@ pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
         }
         send(&mut c, &text).await;
     }
-    println!("{}", faint(&format!("セッション {}（arce -r {} で続きから）", c.session.id, c.session.id)));
+    println!("{}", faint(&format!("Session {} (continue with arce -r {})", c.session.id, c.session.id)));
     Ok(())
 }
 
@@ -223,9 +223,9 @@ async fn shell(c: &mut Controller, cmd: &str) {
                 tools::clip_middle(&format!("{stdout}{stderr}"), max)
             );
             let _ = c.session.push(Message::user(c.book().redact(&note)));
-            println!("{}", faint(&format!("終了コード {code}（出力は会話に入りました）")));
+            println!("{}", faint(&format!("Exit code {code} (output added to the conversation)")));
         }
-        Err(e) => c.ui.notice(Level::Error, &format!("実行できません: {e}")),
+        Err(e) => c.ui.notice(Level::Error, &format!("Cannot run: {e}")),
     }
 }
 
@@ -240,13 +240,13 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             }
             let custom = app::custom_commands(&c.paths, &c.root);
             if !custom.is_empty() {
-                println!("{}", muted("自作のコマンド"));
+                println!("{}", muted("Custom commands"));
                 for (n, _, d) in custom {
                     println!("  {} {}", accent(&pad(&format!("/{n}"), 14)), muted(&d));
                 }
             }
-            println!("  {} {}", accent(&pad("!コマンド", 14)), muted("シェルで実行（出力は会話に入る）"));
-            println!("  {} {}", accent(&pad("@パス", 14)), muted("ファイルやフォルダを添付"));
+            println!("  {} {}", accent(&pad("!command", 14)), muted("Run in the shell (output goes into the conversation)"));
+            println!("  {} {}", accent(&pad("@path", 14)), muted("Attach a file or folder"));
         }
         "/models" => list_models(c),
         "/model" => {
@@ -258,34 +258,34 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             let chosen = rest.parse::<usize>().ok().and_then(|n| refs.get(n.wrapping_sub(1)).cloned()).unwrap_or_else(|| rest.to_string());
             c.resolve(&chosen).map_err(anyhow::Error::msg)?;
             c.settings.model = chosen.clone();
-            println!("{} {}", muted("モデル →"), chosen);
-            println!("{}", faint("（この実行の間だけ。保存するには arce config set model \"…\"）"));
+            println!("{} {}", muted("Model →"), chosen);
+            println!("{}", faint("(for this run only. To save it: arce config set model \"…\")"));
         }
         "/mode" => {
             if rest.is_empty() {
-                println!("{} {}", muted("モード"), mode_badge(c.perms.mode));
+                println!("{} {}", muted("Mode"), mode_badge(c.perms.mode));
                 for m in [PermissionMode::Ask, PermissionMode::AutoEdit, PermissionMode::Plan, PermissionMode::Yolo] {
-                    println!("  {} {}", accent(&pad(m.as_str(), 10)), muted(m.label()));
+                    println!("  {} {}", accent(&pad(m.as_str(), 10)), muted(crate::tui::commands::mode_label(m)));
                 }
                 return Ok(false);
             }
-            let m = PermissionMode::parse(rest).ok_or_else(|| anyhow::anyhow!("モード「{rest}」はありません"))?;
+            let m = PermissionMode::parse(rest).ok_or_else(|| anyhow::anyhow!("no mode \"{rest}\""))?;
             c.set_mode(m);
-            println!("{} {}", muted("モード →"), mode_badge(m));
+            println!("{} {}", muted("Mode →"), mode_badge(m));
         }
         "/agent" => {
             if rest.is_empty() {
-                println!("{} {}", muted("エージェント"), c.settings.agent);
+                println!("{} {}", muted("Agent"), c.settings.agent);
                 for a in agents::all() {
                     println!("  {} {}", accent(&pad(a.id, 14)), muted(a.name));
                 }
                 return Ok(false);
             }
             if rest != "auto" && agents::by_id(rest).is_none() {
-                anyhow::bail!("エージェント「{rest}」はありません");
+                anyhow::bail!("no agent \"{rest}\"");
             }
             c.settings.agent = rest.to_string();
-            println!("{} {rest}", muted("エージェント →"));
+            println!("{} {rest}", muted("Agent →"));
         }
         "/think" => {
             match rest {
@@ -293,16 +293,16 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                 "on" => c.settings.thinking = true,
                 "off" => c.settings.thinking = false,
                 n => {
-                    let v: f64 = n.parse().map_err(|_| anyhow::anyhow!("on / off / 0〜1 で書いてください"))?;
+                    let v: f64 = n.parse().map_err(|_| anyhow::anyhow!("use on / off / 0-1"))?;
                     c.settings.effort = v.clamp(0.0, 1.0);
                     c.settings.thinking = true;
                 }
             }
             println!(
                 "{} {}  {} {:.2}",
-                muted("思考"),
+                muted("Thinking"),
                 if c.settings.thinking { "on" } else { "off" },
-                muted("速度⇔精度"),
+                muted("Speed <-> accuracy"),
                 c.settings.effort
             );
         }
@@ -315,13 +315,13 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             let devs = c.settings.coding.developer_refs();
             println!(
                 "{} {}  {} {}",
-                muted("コーディングモード"),
+                muted("Coding mode"),
                 if c.settings.coding.enabled { "on" } else { "off" },
-                muted("開発モデル"),
-                if devs.is_empty() { "（未設定: coding.developers）".to_string() } else { devs.join(", ") }
+                muted("Developer models"),
+                if devs.is_empty() { "(not set: coding.developers)".to_string() } else { devs.join(", ") }
             );
             if c.settings.coding.enabled && !c.coding_ready() {
-                c.ui.notice(Level::Warn, "開発モデルが決まっていないので、まだ分担できません（settings.toml の [coding] developers）");
+                c.ui.notice(Level::Warn, "No developer models are set, so work cannot be split yet ([coding] developers in settings.toml)");
             }
         }
         "/compact" => {
@@ -336,23 +336,23 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         }
         "/undo" => match c.undo()? {
             Some((turn, paths)) => {
-                println!("{} {turn} {}", muted("ターン"), muted("のファイルを元に戻しました:"));
+                println!("{} {turn} {}", muted("Files from turn"), muted("restored:"));
                 for p in paths {
                     println!("  {}", tools::shown_path(&c.cwd, &p));
                 }
             }
-            None => println!("{}", muted("元に戻せる変更はありません")),
+            None => println!("{}", muted("No changes to undo")),
         },
         "/new" | "/clear" => {
             c.session = Session::create(&c.paths.sessions_dir(), &c.cwd, &c.settings.model, c.session.ephemeral)?;
             c.last_agent = None;
-            println!("{} {}", muted("新しいセッション"), c.session.id);
+            println!("{} {}", muted("New session"), c.session.id);
         }
         "/sessions" => {
             let dir = c.paths.sessions_dir();
             if rest.is_empty() {
                 for i in session::list(&dir).into_iter().take(20) {
-                    println!("  {} {} {}", accent(&i.id), pad(&i.title, 40), faint(&format!("{} 件 · {}", i.messages, i.cwd)));
+                    println!("  {} {} {}", accent(&i.id), pad(&i.title, 40), faint(&format!("messages: {} · {}", i.messages, i.cwd)));
                 }
             } else {
                 for (i, hit) in session::search(&dir, rest).into_iter().take(20) {
@@ -362,12 +362,12 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         }
         "/resume" => {
             let id = if rest.is_empty() {
-                Session::latest(&c.paths.sessions_dir(), &c.cwd).ok_or_else(|| anyhow::anyhow!("このフォルダのセッションがありません"))?
+                Session::latest(&c.paths.sessions_dir(), &c.cwd).ok_or_else(|| anyhow::anyhow!("no sessions in this folder"))?
             } else {
                 rest.to_string()
             };
             c.session = Session::open(&c.paths.sessions_dir(), &id)?;
-            println!("{} {}（{} 件）", muted("セッション"), c.session.title, c.session.history.len());
+            println!("{} {} (messages: {})", muted("Session"), c.session.title, c.session.history.len());
             for m in c.session.history.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev() {
                 let (who, t) = match m {
                     Message::User { content, .. } => ("›", content.as_str()),
@@ -382,62 +382,62 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             let file = if rest.is_empty() { format!("arce-{}.md", c.session.id) } else { rest.to_string() };
             let path = c.cwd.join(&file);
             std::fs::write(&path, session::to_markdown(&c.session.title, &c.session.history))?;
-            println!("{} {}", muted("書き出しました:"), path.display());
+            println!("{} {}", muted("Exported:"), path.display());
         }
         "/add-dir" => {
             let p = c.add_dir(&c.cwd.join(rest))?;
-            println!("{} {}", muted("作業フォルダに足しました:"), p.display());
+            println!("{} {}", muted("Added working folder:"), p.display());
         }
         "/permissions" => {
-            println!("{} {}", muted("モード"), mode_badge(c.perms.mode));
+            println!("{} {}", muted("Mode"), mode_badge(c.perms.mode));
             for (label, rules) in [("allow", &c.perms.allow), ("ask", &c.perms.ask), ("deny", &c.perms.deny)] {
                 let list: Vec<&str> = rules.iter().map(|r| r.text.as_str()).collect();
-                println!("  {} {}", accent(&pad(label, 6)), if list.is_empty() { faint("なし") } else { list.join(", ") });
+                println!("  {} {}", accent(&pad(label, 6)), if list.is_empty() { faint("none") } else { list.join(", ") });
             }
             let roots: Vec<String> = c.perms.roots.iter().map(|p| p.display().to_string()).collect();
             println!("  {} {}", accent(&pad("folders", 6)), roots.join(", "));
             let approved: Vec<&String> = c.perms.approved.iter().collect();
             if !approved.is_empty() {
-                println!("  {} {:?}", accent("この実行で聞かない道具"), approved);
+                println!("  {} {:?}", accent("Tools approved for this run"), approved);
             }
         }
         "/settings" => {
             if rest.is_empty() {
-                for (k, label) in settings::CHAT_CHANGEABLE {
+                for (k, _) in settings::CHAT_CHANGEABLE {
                     let v = settings::get_value(&c.settings, k).map(|v| v.to_string()).unwrap_or_default();
-                    println!("  {} {} {}", accent(&pad(k, 34)), pad(&v, 14), faint(label));
+                    println!("  {} {} {}", accent(&pad(k, 34)), pad(&v, 14), faint(settings::chat_label(k)));
                 }
-                println!("{}", faint(&format!("ファイル: {}", c.paths.settings_file().display())));
+                println!("{}", faint(&format!("File: {}", c.paths.settings_file().display())));
                 return Ok(false);
             }
             let (key, value) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(a, b)| (a, b.trim()));
             if value.is_empty() {
-                println!("{}", settings::get_value(&c.settings, key).map(|v| v.to_string()).unwrap_or_else(|| "（ありません）".into()));
+                println!("{}", settings::get_value(&c.settings, key).map(|v| v.to_string()).unwrap_or_else(|| "(not set)".into()));
             } else {
                 c.settings = settings::set_value(&c.settings, key, value)?;
                 if key == "mode" {
                     c.perms.mode = c.settings.mode;
                 }
-                println!("{} {key} = {value}", muted("この実行の間:"));
+                println!("{} {key} = {value}", muted("For this run:"));
             }
         }
         "/mcp" => {
             if c.mcp.clients.is_empty() {
-                println!("{}", muted("MCP サーバーはありません（settings.toml の [[mcp.servers]]）"));
+                println!("{}", muted("No MCP servers ([[mcp.servers]] in settings.toml)"));
             }
             for client in &c.mcp.clients {
-                println!("  {} {}", accent(&client.id), faint(&format!("{} 個の道具", client.tools.len())));
+                println!("  {} {}", accent(&client.id), faint(&format!("tools: {}", client.tools.len())));
                 for t in &client.tools {
                     println!("    {} {}", t.name, faint(t.description.lines().next().unwrap_or("")));
                 }
             }
             if c.mcp.lazy {
-                println!("{}", faint("道具が多いので、モデルには mcp_find / mcp_describe / mcp_call で渡しています"));
+                println!("{}", faint("There are many tools, so the model gets them through mcp_find / mcp_describe / mcp_call"));
             }
         }
         "/memory" => {
             if rest.is_empty() {
-                anyhow::bail!("/memory のあとに、覚えさせる文を書いてください");
+                anyhow::bail!("write the text to remember after /memory");
             }
             let path = c.root.join("AGENTS.md");
             let mut text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -447,7 +447,7 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             text.push_str(&format!("- {rest}\n"));
             std::fs::write(&path, text)?;
             c.reload_instructions();
-            println!("{} {}", muted("足しました:"), path.display());
+            println!("{} {}", muted("Added:"), path.display());
         }
         "/init" => {
             let prompt = "Look through this repository (its layout, build files, how it is built and tested, its conventions) and write AGENTS.md at the project root for coding agents: the commands to build, test and lint, the layout, the rules that are easy to break, and the style to follow. Keep it short and concrete. If AGENTS.md exists, improve it instead of replacing what the user wrote.";
@@ -455,12 +455,12 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             c.reload_instructions();
         }
         "/status" => {
-            println!("{} {}", muted("モデル"), c.settings.model);
-            println!("{} {}", muted("モード"), mode_badge(c.perms.mode));
-            println!("{} {}（{} 件）", muted("セッション"), c.session.id, c.session.history.len());
-            println!("{} {}", muted("エージェント"), c.last_agent.map_or(c.settings.agent.clone(), |a| a.id.to_string()));
+            println!("{} {}", muted("Model"), c.settings.model);
+            println!("{} {}", muted("Mode"), mode_badge(c.perms.mode));
+            println!("{} {} (messages: {})", muted("Session"), c.session.id, c.session.history.len());
+            println!("{} {}", muted("Agent"), c.last_agent.map_or(c.settings.agent.clone(), |a| a.id.to_string()));
             if let Some(m) = &c.last_meter {
-                println!("{} {}", muted("前の返信"), m.line());
+                println!("{} {}", muted("Last reply"), m.line());
             }
         }
         other => {
@@ -472,7 +472,7 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                     let msg = app::expand_command(&body, rest);
                     send(c, &msg).await;
                 }
-                None => anyhow::bail!("{other} というコマンドはありません（/help）"),
+                None => anyhow::bail!("no command {other} (see /help)"),
             }
         }
     }
@@ -484,5 +484,5 @@ fn list_models(c: &Controller) {
         let mark = if *r == c.settings.model { paint("●", Style::fg(Token::Accent)) } else { " ".into() };
         println!("  {mark} {} {r}", faint(&format!("{:>2}.", i + 1)));
     }
-    println!("{}", faint("/model 番号 か /model provider|model で替えます。一覧にないモデルも provider|model で使えます"));
+    println!("{}", faint("Switch with /model <number> or /model provider|model. Models not listed also work as provider|model"));
 }

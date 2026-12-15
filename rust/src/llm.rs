@@ -30,8 +30,8 @@ impl ToolCall {
         }
         match serde_json::from_str::<Value>(text) {
             Ok(Value::Object(m)) => Ok(m),
-            Ok(_) => Err("引数が JSON のオブジェクトではありません".into()),
-            Err(e) => Err(format!("引数の JSON が読めません: {e}")),
+            Ok(_) => Err("the arguments are not a JSON object".into()),
+            Err(e) => Err(format!("cannot parse the arguments as JSON: {e}")),
         }
     }
 }
@@ -159,7 +159,7 @@ impl ProviderError {
         ProviderError { status, body, message, before_output: true, aborted: false }
     }
     pub fn aborted() -> ProviderError {
-        ProviderError { status: None, body: String::new(), message: "止めました".into(), before_output: true, aborted: true }
+        ProviderError { status: None, body: String::new(), message: "Stopped".into(), before_output: true, aborted: true }
     }
 }
 
@@ -500,8 +500,8 @@ pub async fn stream_chat(
     let resp = tokio::select! {
         _ = cancel.cancelled() => return Err(ProviderError::aborted()),
         r = tokio::time::timeout(idle_timeout, send) => match r {
-            Err(_) => return Err(ProviderError::new(None, String::new(), "応答がありませんでした（時間切れ）".into())),
-            Ok(Err(e)) => return Err(ProviderError::new(None, String::new(), format!("接続できませんでした: {}", without_url(&e)))),
+            Err(_) => return Err(ProviderError::new(None, String::new(), "No response (timed out)".into())),
+            Ok(Err(e)) => return Err(ProviderError::new(None, String::new(), format!("Could not connect: {}", without_url(&e)))),
             Ok(Ok(r)) => r,
         }
     };
@@ -510,10 +510,10 @@ pub async fn stream_chat(
         let text = resp.text().await.unwrap_or_default();
         let body: String = text.chars().take(4000).collect();
         let (_, reason) = crate::provider::classify(Some(status.as_u16()), &body);
-        let said = crate::provider::provider_message(&body, 300).map(|m| format!("。提供元の答え: {m}")).unwrap_or_else(|| {
-            if body.trim().is_empty() { String::new() } else { format!("。本文: {}", body.chars().take(120).collect::<String>()) }
+        let said = crate::provider::provider_message(&body, 300).map(|m| format!(". Provider said: {m}")).unwrap_or_else(|| {
+            if body.trim().is_empty() { String::new() } else { format!(". Body: {}", body.chars().take(120).collect::<String>()) }
         });
-        return Err(ProviderError::new(Some(status.as_u16()), body, format!("{reason}（HTTP {}）{said}", status.as_u16())));
+        return Err(ProviderError::new(Some(status.as_u16()), body, format!("{reason} (HTTP {}){said}", status.as_u16())));
     }
     let is_json =
         resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("application/json"));
@@ -527,7 +527,7 @@ pub async fn stream_chat(
     let mut handle =
         |v: &Value, out: &mut Completion, any: &mut bool, on_event: &mut (dyn FnMut(StreamEvent) + Send)| -> Result<(), ProviderError> {
             if let Some(err) = v.get("error") {
-                let msg = err.get("message").and_then(Value::as_str).unwrap_or("提供元がエラーを返しました").to_string();
+                let msg = err.get("message").and_then(Value::as_str).unwrap_or("The provider returned an error").to_string();
                 let mut e = ProviderError::new(err.get("code").and_then(Value::as_u64).map(|c| c as u16), v.to_string(), msg);
                 e.before_output = !*any;
                 return Err(e);
@@ -576,10 +576,12 @@ pub async fn stream_chat(
         };
 
     if is_json {
-        let text =
-            resp.text().await.map_err(|e| ProviderError::new(None, String::new(), format!("応答を読めません: {}", without_url(&e))))?;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| ProviderError::new(None, String::new(), format!("Cannot read the response: {}", without_url(&e))))?;
         let v: Value = serde_json::from_str(&text).map_err(|_| {
-            ProviderError::new(None, text.clone(), format!("応答が JSON ではありません: {}", text.chars().take(120).collect::<String>()))
+            ProviderError::new(None, text.clone(), format!("The response is not JSON: {}", text.chars().take(120).collect::<String>()))
         })?;
         handle(&v, &mut out, &mut any_output, on_event)?;
     } else {
@@ -596,13 +598,13 @@ pub async fn stream_chat(
             };
             let chunk = match next {
                 Err(_) => {
-                    let mut e = ProviderError::new(None, String::new(), "提供元からの応答が途中で止まりました（時間切れ）".into());
+                    let mut e = ProviderError::new(None, String::new(), "The provider response stalled (timed out)".into());
                     e.before_output = !any_output;
                     return Err(e);
                 }
                 Ok(None) => break,
                 Ok(Some(Err(e))) => {
-                    let mut e = ProviderError::new(None, String::new(), format!("通信が切れました: {}", without_url(&e)));
+                    let mut e = ProviderError::new(None, String::new(), format!("Connection lost: {}", without_url(&e)));
                     e.before_output = !any_output;
                     return Err(e);
                 }

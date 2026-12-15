@@ -100,7 +100,7 @@ impl Session {
 
     pub fn open(sessions_dir: &Path, id: &str) -> Result<Session> {
         let file = sessions_dir.join(format!("{id}.jsonl"));
-        let text = fs::read_to_string(&file).with_context(|| format!("セッション {id} が見つかりません"))?;
+        let text = fs::read_to_string(&file).with_context(|| format!("session {id} not found"))?;
         let mut s = Session {
             dir: sessions_dir.join(id),
             file,
@@ -181,7 +181,7 @@ impl Session {
         let existed = path.is_file();
         let backup = format!("{}.bak", manifest.len());
         if existed {
-            fs::copy(path, dir.join(&backup)).with_context(|| format!("{} を控えられません", path.display()))?;
+            fs::copy(path, dir.join(&backup)).with_context(|| format!("cannot back up {}", path.display()))?;
         }
         manifest.push(Saved { path: path.to_path_buf(), existed, backup });
         fs::write(manifest_path, serde_json::to_string_pretty(&manifest)?)?;
@@ -320,18 +320,18 @@ pub fn to_markdown(title: &str, history: &[Message]) -> String {
     let mut b = format!("# {}\n\n", if title.is_empty() { "AInum" } else { title });
     for m in history {
         match m {
-            Message::User { content, .. } => b.push_str(&format!("## ユーザー\n\n{content}\n\n")),
+            Message::User { content, .. } => b.push_str(&format!("## User\n\n{content}\n\n")),
             Message::Assistant { content, tool_calls, .. } => {
                 if !content.trim().is_empty() {
                     b.push_str(&format!("## AInum\n\n{content}\n\n"));
                 }
                 for c in tool_calls {
-                    b.push_str(&format!("> 道具 `{}` {}\n\n", c.name, c.arguments.chars().take(200).collect::<String>()));
+                    b.push_str(&format!("> Tool `{}` {}\n\n", c.name, c.arguments.chars().take(200).collect::<String>()));
                 }
             }
             Message::Tool { name, content, .. } => {
                 let head: String = content.chars().take(600).collect();
-                b.push_str(&format!("<details><summary>{name} の結果</summary>\n\n```\n{head}\n```\n\n</details>\n\n"));
+                b.push_str(&format!("<details><summary>{name} result</summary>\n\n```\n{head}\n```\n\n</details>\n\n"));
             }
         }
     }
@@ -351,12 +351,12 @@ mod tests {
         s.push(Message::Assistant { content: "hi".into(), reasoning: None, tool_calls: vec![] }).unwrap();
         s.replace(vec![Message::user("summary")]).unwrap();
         s.push(Message::user("again")).unwrap();
-        s.set_title("題").unwrap();
+        s.set_title("Title").unwrap();
         let back = Session::open(dir.path(), &s.id).unwrap();
         assert_eq!(back.history, vec![Message::user("summary"), Message::user("again")]);
-        assert_eq!(back.title, "題");
+        assert_eq!(back.title, "Title");
         assert_eq!(Session::latest(dir.path(), Path::new("/w")), Some(s.id.clone()));
-        assert_eq!(list(dir.path())[0].title, "題");
+        assert_eq!(list(dir.path())[0].title, "Title");
         assert_eq!(search(dir.path(), "AGAIN").len(), 1);
         assert!(search(dir.path(), "again nothing").is_empty());
     }
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn titles_are_the_first_line() {
-        assert_eq!(title_from("\n  直して\nほか", 10), "直して");
+        assert_eq!(title_from("\n  fix it\nmore", 10), "fix it");
         assert_eq!(title_from("abcdefghijk", 3), "abc…");
     }
 }

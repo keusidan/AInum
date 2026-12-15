@@ -38,28 +38,28 @@ pub fn enabled_models(settings: &ShareSettings, providers: &[ProviderConfig]) ->
     for entry in &settings.models {
         let Some((pid, model)) = entry.split_once('|').map(|(p, m)| (p.trim(), m.trim())).filter(|(p, m)| !p.is_empty() && !m.is_empty())
         else {
-            out.problems.push(format!("{entry}: プロバイダ|モデル の形にしてください"));
+            out.problems.push(format!("{entry}: use the form provider|model"));
             continue;
         };
         if is_shared_provider(pid) {
-            out.problems.push(format!("{entry}: 共有してもらったものは、さらに共有できません"));
+            out.problems.push(format!("{entry}: a model shared with you can't be shared again"));
             continue;
         }
         let Some(p) = providers.iter().find(|p| p.id == pid) else {
-            out.problems.push(format!("{entry}: プロバイダ {pid} がありません（arce providers list）"));
+            out.problems.push(format!("{entry}: no provider {pid} (arce providers list)"));
             continue;
         };
         if p.model(model).is_none() && !p.models.is_empty() {
-            out.problems.push(format!("{entry}: {pid} にこのモデルはありません（arce providers add-model {pid} {model}）"));
+            out.problems.push(format!("{entry}: {pid} has no such model (arce providers add-model {pid} {model})"));
             continue;
         }
         if provider::sends_secrets_in_the_clear(&p.base_url) {
-            out.problems.push(format!("{entry}: {pid} の接続先は暗号化されません（https にしてください）"));
+            out.problems.push(format!("{entry}: the endpoint of {pid} is not encrypted (use https)"));
             continue;
         }
         match out.models.get(model) {
             Some(prev) if prev != pid => {
-                out.problems.push(format!("{entry}: モデル名 {model} は {prev} でも出しています（名前が同じものは 1 つだけ）"))
+                out.problems.push(format!("{entry}: model name {model} is also shared from {prev} (only one model per name)"))
             }
             _ => {
                 out.models.insert(model.to_string(), pid.to_string());

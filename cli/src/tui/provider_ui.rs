@@ -83,12 +83,15 @@ impl Form {
     pub fn add_provider(preset: Option<&ProviderConfig>) -> Form {
         let (id, url) = preset.map(|p| (p.id.as_str(), p.base_url.as_str())).unwrap_or(("", ""));
         Form {
-            title: "プロバイダを足す".into(),
+            title: "Add a provider".into(),
             kind: FormKind::AddProvider { preset: preset.map(|p| p.id.clone()) },
             fields: vec![
-                Field::new("ID", id).hint("小文字の英数字と - _ ."),
-                Field::new("URL", url).hint("例: https://openrouter.ai/api/v1（OpenAI 互換）"),
-                Field::new("API キー", "").masked().optional().hint("この端末の secrets.json にだけ保存。ローカルのサーバーは空で可"),
+                Field::new("ID", id).hint("lowercase letters, digits and - _ ."),
+                Field::new("URL", url).hint("e.g. https://openrouter.ai/api/v1 (OpenAI-compatible)"),
+                Field::new("API key", "")
+                    .masked()
+                    .optional()
+                    .hint("Saved only in secrets.json on this machine. May be empty for a local server"),
             ],
             focus: if preset.is_some() { 2 } else { 0 },
             error: None,
@@ -97,11 +100,11 @@ impl Form {
 
     pub fn edit_provider(id: &str, url: &str) -> Form {
         Form {
-            title: format!("{id} を直す"),
+            title: format!("Edit {id}"),
             kind: FormKind::EditProvider { id: id.into() },
             fields: vec![
                 Field::new("URL", url),
-                Field::new("API キー", "").masked().optional().hint("空のまま Enter なら、キーは今のまま"),
+                Field::new("API key", "").masked().optional().hint("Leave empty and press Enter to keep the current key"),
             ],
             focus: 0,
             error: None,
@@ -110,9 +113,11 @@ impl Form {
 
     pub fn set_key(id: &str) -> Form {
         Form {
-            title: format!("{id} の API キー"),
+            title: format!("API key for {id}"),
             kind: FormKind::SetKey { id: id.into() },
-            fields: vec![Field::new("API キー", "").masked().hint("貼り付けできます。画面には出ません。secrets.json にだけ保存します")],
+            fields: vec![
+                Field::new("API key", "").masked().hint("You can paste it. It is not shown on screen and is saved only in secrets.json"),
+            ],
             focus: 0,
             error: None,
         }
@@ -120,12 +125,12 @@ impl Form {
 
     pub fn add_model(provider: &str) -> Form {
         Form {
-            title: format!("{provider} にモデルを足す"),
+            title: format!("Add a model to {provider}"),
             kind: FormKind::AddModel { provider: provider.into() },
             fields: vec![
-                Field::new("モデル ID", "").hint("例: deepseek/deepseek-chat"),
-                Field::new("文脈（トークン）", "").optional().hint("分かれば。空でも使えます"),
-                Field::new("最大出力（トークン）", "").optional(),
+                Field::new("Model ID", "").hint("e.g. deepseek/deepseek-chat"),
+                Field::new("Context (tokens)", "").optional().hint("If known. Works when empty"),
+                Field::new("Max output (tokens)", "").optional(),
             ],
             focus: 0,
             error: None,
@@ -180,9 +185,9 @@ impl Form {
     pub fn submit(&self, ctx: &Ctx) -> Result<Effect, String> {
         let v = |i: usize| self.fields[i].value.trim().to_string();
         let url_ok = |u: &str| -> Result<(), String> {
-            let parsed = reqwest::Url::parse(u).map_err(|_| "URL の形が正しくありません（https://… で始めてください）".to_string())?;
+            let parsed = reqwest::Url::parse(u).map_err(|_| "The URL is not valid (start it with https://…)".to_string())?;
             if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-                return Err("URL は http:// か https:// で始めてください".into());
+                return Err("Start the URL with http:// or https://".into());
             }
             Ok(())
         };
@@ -190,10 +195,10 @@ impl Form {
             FormKind::AddProvider { preset } => {
                 let id = v(0).to_lowercase();
                 if !crate::secrets::valid_id(&id) {
-                    return Err("ID は小文字の英数字と - _ . にしてください".into());
+                    return Err("Use only lowercase letters, digits and - _ . in the ID".into());
                 }
                 if ctx.snap.providers.iter().any(|p| p.id == id) {
-                    return Err(format!("{id} はもうあります"));
+                    return Err(format!("{id} already exists"));
                 }
                 let url = v(1);
                 url_ok(&url)?;
@@ -216,7 +221,7 @@ impl Form {
             FormKind::SetKey { id } => {
                 let key = v(0);
                 if key.is_empty() {
-                    return Err("キーが空です".into());
+                    return Err("The key is empty".into());
                 }
                 let url = ctx.snap.providers.iter().find(|p| p.id == *id).map(|p| p.base_url.clone()).unwrap_or_default();
                 Ok(Effect::EditProvider { id: id.clone(), url, key: Some(Secret::new(key)) })
@@ -224,14 +229,14 @@ impl Form {
             FormKind::AddModel { provider } => {
                 let model = v(0);
                 if model.is_empty() || model.contains(char::is_whitespace) || model.contains('|') {
-                    return Err("モデル ID は空白と | を含まない文字にしてください".into());
+                    return Err("The model ID must not contain spaces or |".into());
                 }
                 let num = |i: usize| -> Result<Option<u64>, String> {
                     let t = v(i);
                     if t.is_empty() {
                         Ok(None)
                     } else {
-                        t.parse::<u64>().map(Some).map_err(|_| "トークンは整数で書いてください".to_string())
+                        t.parse::<u64>().map(Some).map_err(|_| "Enter tokens as a whole number".to_string())
                     }
                 };
                 Ok(Effect::AddModel { provider: provider.clone(), model, context: num(1)?, max_output: num(2)? })
@@ -252,14 +257,14 @@ impl Form {
         let mut lines: Vec<Line<'static>> = vec![];
         for (i, fld) in self.fields.iter().enumerate() {
             let focus = i == self.focus;
-            let opt = if fld.optional { "（任意）" } else { "" };
+            let opt = if fld.optional { " (optional)" } else { "" };
             lines.push(Line::from(vec![
                 Span::styled(if focus { "▸ " } else { "  " }, styles.bold(Token::Accent)),
                 Span::styled(format!("{}{opt}", fld.label), if focus { styles.bold(Token::Ink) } else { styles.fg(Token::Muted) }),
             ]));
             let shown = if fld.masked {
                 let n = fld.value.chars().count();
-                if n == 0 { String::new() } else { format!("{}  （{n} 文字）", "•".repeat(n.min(40))) }
+                if n == 0 { String::new() } else { format!("{}  ({n} chars)", "•".repeat(n.min(40))) }
             } else {
                 fld.value.clone()
             };
@@ -285,7 +290,7 @@ impl Form {
         while lines.len() + 1 < rows {
             lines.push(Line::default());
         }
-        lines.push(Line::from(Span::styled("Tab 次の欄 · Enter 決定 · Esc 戻る", styles.fg(Token::Faint))));
+        lines.push(Line::from(Span::styled("Tab next field · Enter confirm · Esc back", styles.fg(Token::Faint))));
         f.render_widget(Paragraph::new(lines), inner);
     }
 }
@@ -321,7 +326,7 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
         .iter()
         .map(|p| {
             let mut it = Item::new(p.id.clone(), format!("{}  {}", p.id, p.label)).detail(if p.demo {
-                "ネットワークなし".into()
+                "no network".into()
             } else {
                 host(&p.base_url)
             });
@@ -329,13 +334,13 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
                 return it.dim(true);
             }
             match ctx.probes.get(&p.id) {
-                Some(ProbeState::Pending) => it = it.badge("… 確認中", Token::Muted),
-                Some(ProbeState::Ok { millis, count }) => it = it.badge(format!("● {millis}ms · {count} 件"), Token::Green),
-                Some(ProbeState::Err(_)) => it = it.badge("● エラー", Token::Red),
-                None => it = it.badge("○ 未確認", Token::Faint),
+                Some(ProbeState::Pending) => it = it.badge("… checking", Token::Muted),
+                Some(ProbeState::Ok { millis, count }) => it = it.badge(format!("● {millis}ms · models: {count}"), Token::Green),
+                Some(ProbeState::Err(_)) => it = it.badge("● error", Token::Red),
+                None => it = it.badge("○ unchecked", Token::Faint),
             }
             if !p.has_key {
-                it = it.badge("キーなし", Token::Amber);
+                it = it.badge("no key", Token::Amber);
             }
             it
         })
@@ -343,9 +348,9 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
 }
 
 fn list_picker(ctx: &Ctx) -> ListPicker<String> {
-    let mut p = ListPicker::new("プロバイダ", FilterMode::OnSlash, provider_rows(ctx))
-        .hint("t テスト · r モデル一覧 · k キー · e URL · a 追加 · Enter モデル · Esc");
-    p.empty = "プロバイダがありません（a で足す）".into();
+    let mut p = ListPicker::new("Providers", FilterMode::OnSlash, provider_rows(ctx))
+        .hint("t test · r model list · k key · e URL · a add · Enter models · Esc");
+    p.empty = "No providers (a to add)".into();
     p
 }
 
@@ -354,12 +359,12 @@ fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
     let provider = ctx.snap.providers.iter().find(|p| p.id == pid);
     if let Some(p) = provider {
         for m in &p.models {
-            let mut it = Item::new(ModelAdd::Use(format!("{}|{}", p.id, m.id)), m.id.clone()).badge("✓ 登録済み", Token::Green);
+            let mut it = Item::new(ModelAdd::Use(format!("{}|{}", p.id, m.id)), m.id.clone()).badge("✓ added", Token::Green);
             if m.context > 0 {
-                it = it.detail(format!("文脈 {}", tokens(m.context as u64)));
+                it = it.detail(format!("context {}", tokens(m.context as u64)));
             }
             if format!("{}|{}", p.id, m.id) == ctx.snap.model {
-                it = it.badge("● 使用中", Token::Accent);
+                it = it.badge("● in use", Token::Accent);
             }
             items.push(it);
         }
@@ -368,18 +373,18 @@ fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
                 continue;
             }
             let mut it = Item::new(ModelAdd::Add { provider: pid.into(), model: id.clone(), context: *c, max_output: *o }, id.clone())
-                .badge("＋ Enter で追加", Token::Accent)
+                .badge("+ Enter to add", Token::Accent)
                 .dim(true);
             if let Some(c) = c {
-                it = it.detail(format!("文脈 {}", tokens(*c)));
+                it = it.detail(format!("context {}", tokens(*c)));
             }
             items.push(it);
         }
     }
-    items.push(Item::new(ModelAdd::Manual, "＋ モデル ID を入力して足す…").dim(true));
-    let mut p = ListPicker::new(format!("{pid} のモデル"), FilterMode::Always, items)
-        .hint("文字で絞り込み · Enter 使う／足す · r 一覧を取り直す · Esc");
-    p.empty = "モデルがありません（r で provider の一覧を取得）".into();
+    items.push(Item::new(ModelAdd::Manual, "+ Enter a model ID to add…").dim(true));
+    let mut p = ListPicker::new(format!("Models of {pid}"), FilterMode::Always, items)
+        .hint("Type to filter · Enter use or add · r refetch the list · Esc");
+    p.empty = "No models (r to fetch the provider's list)".into();
     p
 }
 
@@ -458,7 +463,7 @@ impl ProviderOverlay {
                     Ok(effect) => {
                         // the form (and the key in it) is dropped here
                         self.mode = PMode::List(list_picker(ctx));
-                        self.message = Some(("保存しています…".into(), false));
+                        self.message = Some(("Saving…".into(), false));
                         Out::effect(effect)
                     }
                     Err(e) => {
@@ -488,12 +493,12 @@ impl ProviderOverlay {
                         Out::stay()
                     }
                     PickerKey::Select => match picker.selected().map(|i| i.value.clone()) {
-                        Some(ModelAdd::Use(_)) if ctx.busy => Out::message("返信中はモデルを替えられません"),
+                        Some(ModelAdd::Use(_)) if ctx.busy => Out::message("The model cannot be changed while a reply is running"),
                         Some(ModelAdd::Use(r)) => {
                             Out { close: true, effects: vec![Effect::SetModel { model: r, save: false }], ..Out::default() }
                         }
                         Some(ModelAdd::Add { provider, model, context, max_output }) => {
-                            self.message = Some((format!("{model} を足しています…"), false));
+                            self.message = Some((format!("Adding {model}…"), false));
                             Out::effect(Effect::AddModel { provider, model, context, max_output })
                         }
                         Some(ModelAdd::Manual) => {
@@ -526,18 +531,20 @@ impl ProviderOverlay {
                             self.mode = PMode::Presets(presets_picker());
                             Out::stay()
                         }
-                        (KeyCode::Char('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => Out::message("デモは設定できません"),
+                        (KeyCode::Char('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => {
+                            Out::message("The demo provider cannot be configured")
+                        }
                         (KeyCode::Char('t'), Some(id)) => {
-                            self.message = Some((format!("{id} を確かめています…"), false));
+                            self.message = Some((format!("Checking {id}…"), false));
                             Out::effect(Effect::Probe(id))
                         }
                         (KeyCode::Char('r'), Some(id)) => {
                             self.open_models = Some(id.clone());
-                            self.message = Some((format!("{id} のモデル一覧を取っています…"), false));
+                            self.message = Some((format!("Fetching the model list of {id}…"), false));
                             Out::effect(Effect::Probe(id))
                         }
                         (KeyCode::Char('k' | 'e'), Some(id)) if crate::share::is_shared_provider(&id) => {
-                            Out::message("共有のプロバイダにキーはありません（やめるには arce share leave）")
+                            Out::message("A shared provider has no key (to stop using it: arce share leave)")
                         }
                         (KeyCode::Char('k'), Some(id)) => {
                             self.mode = PMode::Form(Form::set_key(&id));
@@ -591,8 +598,8 @@ fn presets_picker() -> ListPicker<Option<String>> {
         .into_iter()
         .map(|p| Item::new(Some(p.id.clone()), p.id.clone()).detail(p.name.clone()).search(p.base_url))
         .collect();
-    items.push(Item::new(None, "カスタム（URL を入力）").dim(true));
-    ListPicker::new("プロバイダを足す", FilterMode::Always, items).hint("文字で絞り込み · Enter 選ぶ · Esc 戻る")
+    items.push(Item::new(None, "Custom (enter a URL)").dim(true));
+    ListPicker::new("Add a provider", FilterMode::Always, items).hint("Type to filter · Enter choose · Esc back")
 }
 
 impl From<ProviderOverlay> for Overlay {
@@ -623,7 +630,7 @@ mod tests {
                 },
                 ProviderInfo {
                     id: "demo".into(),
-                    label: "デモ".into(),
+                    label: "Demo".into(),
                     base_url: String::new(),
                     has_key: true,
                     local: true,
@@ -696,7 +703,7 @@ mod tests {
             let screen: String = crate::tui::text::buffer_rows(&buf, 80, 16).concat();
             assert!(!screen.contains("sk-test"), "the key must not be drawn");
             assert!(screen.contains("•"), "{screen}");
-            assert!(screen.contains("18 文字"), "{screen}");
+            assert!(screen.contains("18 chars"), "{screen}");
             // its Debug does not show it either
             assert!(!format!("{:?}", o.in_form().unwrap()).contains("sk-test"));
             let out = o.handle_key(key(KeyCode::Enter), ctx);
@@ -716,7 +723,7 @@ mod tests {
             let mut o = ProviderOverlay::set_key(ctx, "or");
             let out = o.handle_key(key(KeyCode::Enter), ctx);
             assert!(out.effects.is_empty());
-            assert!(o.in_form().unwrap().error.as_deref().is_some_and(|e| e.contains("空")));
+            assert!(o.in_form().unwrap().error.as_deref().is_some_and(|e| e.contains("empty")));
         });
     }
 
@@ -738,7 +745,7 @@ mod tests {
             bad.fields[1].value = "https://x.test/v1".into();
             assert!(bad.submit(ctx).is_err());
             bad.fields[0].value = "or".into();
-            assert!(bad.submit(ctx).unwrap_err().contains("もう"));
+            assert!(bad.submit(ctx).unwrap_err().contains("already"));
             bad.fields[0].value = "mine".into();
             bad.fields[1].value = "ftp://x".into();
             assert!(bad.submit(ctx).is_err());
@@ -761,7 +768,7 @@ mod tests {
             o.handle_key(key(KeyCode::Enter), ctx); // the models of "or"
             let PMode::Models { picker, .. } = &o.mode else { panic!("not the models view") };
             let labels: Vec<&str> = picker.items().iter().map(|i| i.label.as_str()).collect();
-            assert_eq!(labels, vec!["a/b", "new/model", "＋ モデル ID を入力して足す…"]);
+            assert_eq!(labels, vec!["a/b", "new/model", "+ Enter a model ID to add…"]);
             o.handle_key(key(KeyCode::Down), ctx);
             let out = o.handle_key(key(KeyCode::Enter), ctx);
             assert_eq!(
@@ -788,7 +795,7 @@ mod tests {
             let mut o = ProviderOverlay::new(ctx);
             o.handle_key(key(KeyCode::Char('r')), ctx);
             let mut probes = HashMap::new();
-            probes.insert("or".to_string(), ProbeState::Err("401: キーが拒否されました".into()));
+            probes.insert("or".to_string(), ProbeState::Err("401: the key was rejected".into()));
             let share = NotConnected.state();
             o.refresh(&Ctx { snap: &s, busy: false, probes: &probes, remote: &remote, sessions: None, share: &share });
             assert!(matches!(o.mode, PMode::List(_)));

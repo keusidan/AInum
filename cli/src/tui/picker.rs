@@ -93,7 +93,7 @@ impl<T> ListPicker<T> {
         let mut p = ListPicker {
             title: title.into(),
             hint: String::new(),
-            empty: "（なし）".into(),
+            empty: "(none)".into(),
             items,
             mode,
             filter: String::new(),
@@ -304,7 +304,7 @@ impl<T> ListPicker<T> {
         } else if !self.filter.is_empty() {
             Line::from(vec![Span::styled("/ ", styles.fg(Token::Faint)), Span::styled(self.filter.clone(), styles.fg(Token::Muted))])
         } else if self.mode == FilterMode::OnSlash {
-            Line::from(Span::styled("/ で絞り込み", styles.fg(Token::Faint)))
+            Line::from(Span::styled("/ to filter", styles.fg(Token::Faint)))
         } else {
             Line::default()
         };
@@ -326,7 +326,7 @@ impl<T> ListPicker<T> {
         while lines.len() < rows + 1 {
             lines.push(Line::default());
         }
-        let hint = if self.hint.is_empty() { "↑↓ 選ぶ · Enter 決定 · Esc 閉じる".to_string() } else { self.hint.clone() };
+        let hint = if self.hint.is_empty() { "↑↓ choose · Enter confirm · Esc close".to_string() } else { self.hint.clone() };
         lines.push(Line::from(Span::styled(truncate(&hint, w), styles.fg(Token::Faint))));
         f.render_widget(Paragraph::new(lines), inner);
     }
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn typing_filters_in_always_mode_and_ranks() {
-        let mut p = ListPicker::new("モデル", FilterMode::Always, items());
+        let mut p = ListPicker::new("Models", FilterMode::Always, items());
         assert_eq!(p.len(), 3);
         for c in "llama".chars() {
             assert_eq!(p.handle_key(key(KeyCode::Char(c))), PickerKey::Handled);
@@ -460,14 +460,14 @@ mod tests {
 
     #[test]
     fn draws_title_rows_badges_details_and_the_hint() {
-        let mut p = ListPicker::new("モデル", FilterMode::Always, items()).hint("Enter この実行 · Ctrl+S 既定にする");
+        let mut p = ListPicker::new("Models", FilterMode::Always, items()).hint("Enter this run · Ctrl+S make default");
         let rows = screen(&mut p, 60, 10);
         let all = rows.join("\n");
-        assert!(rows[0].contains("モデル"), "{all}");
+        assert!(rows[0].contains("Models"), "{all}");
         assert!(rows[2].starts_with("│▸ openai/gpt-4o remote"), "{all}");
         assert!(rows[2].contains("128k"), "{all}");
         assert!(all.contains("ollama/llama3.1:8b local"), "{all}");
-        assert!(all.contains("Ctrl+S 既定にする"), "{all}");
+        assert!(all.contains("Ctrl+S make default"), "{all}");
         // every row has the same display width: the box is not distorted by wide characters
         assert!(rows.iter().all(|r| width(r) == 60), "{all}");
     }
@@ -485,8 +485,8 @@ mod tests {
     #[test]
     fn empty_list_says_so() {
         let mut p: ListPicker<u32> = ListPicker::new("x", FilterMode::Always, vec![]);
-        p.empty = "モデルがありません".into();
-        assert!(screen(&mut p, 40, 6).join("\n").contains("モデルがありません"));
+        p.empty = "No models".into();
+        assert!(screen(&mut p, 40, 6).join("\n").contains("No models"));
         assert_eq!(p.handle_key(key(KeyCode::Enter)), PickerKey::Handled);
     }
 }

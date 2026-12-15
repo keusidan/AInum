@@ -103,9 +103,9 @@ impl OwnerIdentity {
 /// Reads a JSON file; a missing file is `None`, an unreadable one is an error.
 pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>> {
     match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(serde_json::from_str(&text).with_context(|| format!("{} を読めません", path.display()))?)),
+        Ok(text) => Ok(Some(serde_json::from_str(&text).with_context(|| format!("Can't read {}", path.display()))?)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("{} を読めません", path.display())),
+        Err(e) => Err(e).with_context(|| format!("Can't read {}", path.display())),
     }
 }
 
@@ -116,11 +116,11 @@ pub fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 /// Atomic write with owner-only permissions (Unix).
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("{} を作れません", dir.display()))?;
+        std::fs::create_dir_all(dir).with_context(|| format!("Can't create {}", dir.display()))?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    write_file_private(&tmp, bytes).with_context(|| format!("{} に書けません", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("{} に書けません", path.display()))?;
+    write_file_private(&tmp, bytes).with_context(|| format!("Can't write {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("Can't write {}", path.display()))?;
     Ok(())
 }
 
@@ -155,12 +155,12 @@ pub fn default_display_name() -> String {
 /// `https://relay.example.com/` -> `https://relay.example.com`. Only http and https, no user name,
 /// query or fragment.
 pub fn normalize_relay_url(raw: &str) -> Result<String> {
-    let u = url::Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!("リレーのアドレスが URL ではありません: {}", raw.trim()))?;
+    let u = url::Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!("The relay address is not a URL: {}", raw.trim()))?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none_or(str::is_empty) {
-        anyhow::bail!("リレーのアドレスは http:// か https:// で始めてください");
+        anyhow::bail!("The relay address must start with http:// or https://");
     }
     if !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() {
-        anyhow::bail!("リレーのアドレスにユーザー名・?・# は書けません");
+        anyhow::bail!("The relay address can't contain a user name, ? or #");
     }
     Ok(u.as_str().trim_end_matches('/').to_string())
 }

@@ -306,7 +306,7 @@ impl World {
         assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
         let invite = find_invite(&r.stdout);
         let serve = self.owner.spawn(&["share", "owner", "serve"], "serve");
-        serve.wait_for("リレーにつながりました", 1).await;
+        serve.wait_for("Connected to the relay", 1).await;
         (invite, serve)
     }
 
@@ -372,7 +372,7 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
     let listed = w.owner.run(&["share", "owner", "requests"]).await;
     assert!(listed.stdout.contains("ゲスト花子"), "{}", listed.stdout);
     assert!(listed.stdout.contains("テスト用の申し込みです"), "the note is shown");
-    let fingerprint = listed.stdout.split("指紋 ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let fingerprint = listed.stdout.split("fingerprint ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
     assert_eq!(fingerprint.split('-').count(), 4, "{fingerprint}");
 
     // attacker-style approvals: each is rejected (not clamped) and the request stays open
@@ -396,7 +396,7 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
     }
     let after = w.owner.run(&["share", "owner", "requests"]).await;
     assert!(after.stdout.contains(&req), "a rejected approval leaves the request pending");
-    assert!(w.owner.run(&["share", "owner", "grants"]).await.stdout.contains("許可はありません"), "nothing was granted");
+    assert!(w.owner.run(&["share", "owner", "grants"]).await.stdout.contains("No grants"), "nothing was granted");
 
     // a proper approval
     let ok = w
@@ -419,7 +419,7 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
         ])
         .await;
     assert_eq!(ok.code, 0, "{}{}", ok.stdout, ok.stderr);
-    assert!(ok.stdout.contains("動いているエージェントに伝えました"), "{}", ok.stdout);
+    assert!(ok.stdout.contains("Told the running agent"), "{}", ok.stdout);
     let grant_id = first_word_starting(&ok.stdout, "grt_");
 
     // the guest's join finishes by itself and added the read-only provider
@@ -429,7 +429,7 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
     assert!(st.success(), "{join_out}");
     assert!(join_out.contains("shared-"), "{join_out}");
     let providers = w.guest.run(&["providers", "list"]).await;
-    assert!(providers.stdout.contains("共有: おーなー") && providers.stdout.contains("キーあり"), "{}", providers.stdout);
+    assert!(providers.stdout.contains("Shared: おーなー") && providers.stdout.contains("key set"), "{}", providers.stdout);
     let rm = w.guest.run(&["providers", "remove", "shared-owner"]).await;
     assert_ne!(rm.code, 0);
     assert!(rm.stderr.contains("share leave"), "a shared provider is left with `share leave`: {}", rm.stderr);
@@ -459,8 +459,8 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
 
     // usage is counted on both sides
     let guest_status = w.guest.run(&["share", "status"]).await;
-    assert!(guest_status.stdout.contains("有効") && guest_status.stdout.contains("残り"), "{}", guest_status.stdout);
-    assert!(!guest_status.stdout.contains("残り 50,000 / 50,000"), "the budget went down: {}", guest_status.stdout);
+    assert!(guest_status.stdout.contains("active") && guest_status.stdout.contains("tokens left"), "{}", guest_status.stdout);
+    assert!(!guest_status.stdout.contains("50,000 / 50,000 tokens left"), "the budget went down: {}", guest_status.stdout);
     let usage = w.owner.run(&["share", "owner", "usage", &grant_id]).await;
     assert!(usage.stdout.contains("m1") && usage.stdout.contains("HTTP 200"), "{}", usage.stdout);
     assert!(!usage.stdout.contains("SECRET-PROMPT"), "no content in the usage log");
@@ -502,7 +502,7 @@ async fn request_approve_stream_pause_revoke_and_the_key_never_leaves_the_owner(
         .unwrap();
     assert_eq!(raw.status().as_u16(), 401, "the revoked token is a 401 on the wire");
     let g = w.guest.run(&["share", "status"]).await;
-    assert!(g.stdout.contains("使えません") || g.stdout.contains("取り消し"), "{}", g.stdout);
+    assert!(g.stdout.contains("unusable") || g.stdout.contains("revoked"), "{}", g.stdout);
 
     // the agent stops cleanly: state saved, lock removed
     let code = serve.stop().await;
@@ -630,8 +630,8 @@ async fn the_agent_reconnects_after_the_relay_restarts_and_an_offline_owner_is_a
         }
     }
     w.relay = Some(again.expect("the relay could not be restarted on its port"));
-    serve.wait_for("リレーにつながりました", 2).await;
-    assert!(serve.output().contains("つながっていません"), "the drop was reported: {}", serve.output());
+    serve.wait_for("Connected to the relay", 2).await;
+    assert!(serve.output().contains("Not connected"), "the drop was reported: {}", serve.output());
     let r = w.chat("shared-owner|m1", "two").await;
     assert_eq!(r.code, 0, "after the reconnect: {}{}", r.stdout, r.stderr);
 
@@ -652,7 +652,7 @@ async fn the_owner_can_deny_and_block_and_a_second_agent_cannot_run() {
     // a second agent for the same owner is refused
     let second = w.owner.run(&["share", "owner", "serve"]).await;
     assert_ne!(second.code, 0);
-    assert!(second.stderr.contains("もう動いています"), "{}", second.stderr);
+    assert!(second.stderr.contains("already running"), "{}", second.stderr);
 
     let mut join = w.guest.spawn(&["share", "join", &invite, "--note", "断られる"], "join");
     let req = w.pending_id().await;
@@ -660,10 +660,10 @@ async fn the_owner_can_deny_and_block_and_a_second_agent_cannot_run() {
     assert_eq!(d.code, 0, "{}{}", d.stdout, d.stderr);
     let st = tokio::time::timeout(Duration::from_secs(30), join.child.wait()).await.expect("join did not end").unwrap();
     assert!(!st.success(), "a blocked guest does not join");
-    assert!(join.output().contains("断りました"), "{}", join.output());
+    assert!(join.output().contains("The owner declined"), "{}", join.output());
     // nothing was left behind on the guest's side
     let status = w.guest.run(&["share", "status"]).await;
-    assert!(status.stdout.contains("参加している共有はありません"), "{}", status.stdout);
+    assert!(status.stdout.contains("You haven't joined any shares"), "{}", status.stdout);
     let secrets = std::fs::read_to_string(w.guest.secrets_file()).unwrap_or_default();
     assert!(!secrets.contains("share-seed-"), "the guest key was removed with the request");
 
@@ -679,7 +679,7 @@ async fn the_owner_can_deny_and_block_and_a_second_agent_cannot_run() {
     let bad = invite.split("&code=").next().unwrap().to_string() + "&code=AAAAA-AAAAA";
     let r = w.guest.run(&["share", "join", &bad]).await;
     assert_ne!(r.code, 0);
-    assert!(r.stderr.contains("招待が正しくありません"), "{}", r.stderr);
+    assert!(r.stderr.contains("Invalid invite"), "{}", r.stderr);
     serve.stop().await;
     w.scan_for_the_key();
 }
@@ -748,7 +748,7 @@ async fn the_full_screens_backend_shows_the_request_approves_it_and_revokes_it()
     assert_eq!(tokio::task::spawn_blocking(move || s.refresh().unwrap()).await.unwrap().pending.len(), 1);
 
     let done = call(Box::new(move |s| s.approve(&i3, Some("models=m1 budget=50000/1d rpm=5 conc=1 ttl=1h")))).await.unwrap();
-    assert!(done.contains("承認しました"), "{done}");
+    assert!(done.contains("Approved"), "{done}");
     let st = tokio::time::timeout(Duration::from_secs(30), join.child.wait()).await.expect("join did not finish").unwrap();
     assert!(st.success(), "{}", join.output());
     w.printed.lock().unwrap().push(join.output());
@@ -758,7 +758,7 @@ async fn the_full_screens_backend_shows_the_request_approves_it_and_revokes_it()
     assert!(state.pending.is_empty());
     assert_eq!(state.grants.len(), 1);
     let gid = state.grants[0].id.clone();
-    assert_eq!(state.grants[0].state, "有効");
+    assert_eq!(state.grants[0].state, "active");
     assert_eq!(w.chat("shared-owner|m1", "from the screen").await.code, 0);
 
     let g = gid.clone();
@@ -873,13 +873,13 @@ async fn an_approval_the_relay_answers_with_a_bigger_scope_is_revoked_and_never_
     let req = w.pending_id().await;
     let ok = w.owner.run(&["share", "owner", "approve", &req, "--models", "m1", "--budget-tokens", "50000", "--ttl", "1h"]).await;
     assert_ne!(ok.code, 0, "{}{}", ok.stdout, ok.stderr);
-    assert!(ok.stderr.contains("違っていました"), "{}", ok.stderr);
+    assert!(ok.stderr.contains("didn't match"), "{}", ok.stderr);
     assert_eq!(*tampered.lock().unwrap(), 1, "the proxy did tamper with the answer");
     // nothing was handed to an agent, and the grant the relay made is not usable
     let spool = w.owner.home.join("data/share/spool");
     assert!(std::fs::read_dir(&spool).map(|d| d.flatten().count()).unwrap_or(0) == 0, "no grant was spooled for the agent");
     let grants = w.owner.run(&["share", "owner", "grants"]).await;
-    assert!(!grants.stdout.contains("有効"), "{}", grants.stdout);
+    assert!(!grants.stdout.contains("active"), "{}", grants.stdout);
     let _ = join.child.start_kill();
     w.scan_for_the_key();
 }

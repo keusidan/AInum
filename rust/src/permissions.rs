@@ -205,7 +205,7 @@ impl PermissionState {
                 .filter_map(|t| {
                     let r = Rule::parse(t);
                     if r.is_none() {
-                        bad.push(format!("権限の規則「{t}」を読めません"));
+                        bad.push(format!("cannot read the permission rule \"{t}\""));
                     }
                     r
                 })
@@ -270,7 +270,7 @@ impl PermissionState {
                     || subjects.is_empty() && rules.iter().any(|r| r.matches(tool, "")))
         };
         if let Some(r) = any(&self.deny) {
-            return Decision::Deny(format!("設定の規則 {r} で禁止されています"));
+            return Decision::Deny(format!("Denied by the settings rule {r}"));
         }
         let yolo = self.mode == PermissionMode::Yolo;
         let after_external = self.confirm_after_external && self.external_seen;
@@ -279,24 +279,24 @@ impl PermissionState {
         }
         if self.mode == PermissionMode::Plan {
             match kind {
-                ToolKind::Write => return Decision::Deny("計画モードでは、ファイルを変更できません（/mode で切り替えられます）".into()),
+                ToolKind::Write => return Decision::Deny("Files cannot be changed in plan mode (switch with /mode)".into()),
                 ToolKind::Command if !all(&self.allow) => {
-                    return Decision::Deny("計画モードでは、許可の規則にないコマンドは動かせません".into());
+                    return Decision::Deny("In plan mode, only commands in the allow rules can run".into());
                 }
                 _ => {}
             }
         }
         if let Some(r) = any(&self.ask) {
-            return Decision::Ask(format!("設定の規則 {r} で、確認することになっています"));
+            return Decision::Ask(format!("The settings rule {r} requires confirmation"));
         }
         if kind == ToolKind::Command && secret && !yolo {
-            return Decision::Ask("秘密を環境変数かコマンドに入れます。コマンドは値をどこへでも送れます".into());
+            return Decision::Ask("Puts a secret into an environment variable or command. The command can send the value anywhere".into());
         }
         if kind == ToolKind::Command && after_external && !yolo {
-            return Decision::Ask("外部の内容（Web・HTTP・MCP）を読んだあとのコマンドです".into());
+            return Decision::Ask("A command after reading external content (web, HTTP, MCP)".into());
         }
         if outside && !yolo && kind != ToolKind::Network {
-            return Decision::Ask("作業フォルダの外のパスです".into());
+            return Decision::Ask("The path is outside the working folder".into());
         }
         if all(&self.allow) {
             return Decision::Allow;
@@ -321,7 +321,7 @@ impl PermissionState {
                 _ if yolo => Decision::Allow,
                 HttpConfirm::Never => Decision::Allow,
                 HttpConfirm::WithSecrets if !secret => Decision::Allow,
-                _ => Decision::Ask(if secret { "秘密を送ります".into() } else { String::new() }),
+                _ => Decision::Ask(if secret { "Sends a secret".into() } else { String::new() }),
             },
             ToolKind::Mcp => {
                 if yolo || self.trusted_mcp.contains(tool) {

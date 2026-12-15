@@ -22,47 +22,47 @@ use crate::theme::{accent, faint, green, muted, red};
 use crate::ui::{JsonUi, TerminalUi, Ui, pad};
 
 #[derive(Parser)]
-#[command(name = "arce", version, about = "AInum — ターミナルで使うコーディング／チャットのアシスタント", long_about = None)]
+#[command(name = "arce", version, about = "AInum — a coding and chat assistant for the terminal", long_about = None)]
 struct Cli {
-    /// 最初に送るメッセージ（-p のときは、送って終わる）
+    /// The first message to send (with -p: send it and exit)
     prompt: Vec<String>,
-    /// 非対話：送って、答えを出して終わる（標準入力も読む）
+    /// Non-interactive: send, print the answer and exit (also reads stdin)
     #[arg(short = 'p', long)]
     print: bool,
-    /// -p の出力の形
+    /// Output format for -p
     #[arg(long, value_enum, default_value = "text")]
     output_format: OutputFormat,
-    /// このフォルダの最後のセッションの続きから
+    /// Continue the last session in this folder
     #[arg(short = 'c', long = "continue")]
     continue_last: bool,
-    /// セッションを id で開く
+    /// Open a session by id
     #[arg(short = 'r', long)]
     resume: Option<String>,
-    /// 使うモデル（provider|model）
+    /// Model to use (provider|model)
     #[arg(short = 'm', long)]
     model: Option<String>,
-    /// 承認のモード: ask / auto-edit / plan / yolo
+    /// Approval mode: ask / auto-edit / plan / yolo
     #[arg(long)]
     mode: Option<String>,
-    /// エージェントを固定: auto / general / coding / research / artifact / file-analysis
+    /// Pin the agent: auto / general / coding / research / artifact / file-analysis
     #[arg(long)]
     agent: Option<String>,
-    /// 作業フォルダに足す（何度でも）
+    /// Add a working folder (repeatable)
     #[arg(long = "add-dir")]
     add_dir: Vec<PathBuf>,
-    /// この実行だけの許可の規則（例: "run_command(cargo test*)"）
+    /// Allow rule for this run only (e.g. "run_command(cargo test*)")
     #[arg(long)]
     allow: Vec<String>,
-    /// この実行だけの禁止の規則
+    /// Deny rule for this run only
     #[arg(long)]
     deny: Vec<String>,
-    /// セッションを保存しない
+    /// Do not save the session
     #[arg(long)]
     no_session: bool,
-    /// 全画面ではなく、1 行ずつの表示で使う
+    /// Use line-by-line output instead of the full-screen view
     #[arg(long)]
     no_tui: bool,
-    /// 作業フォルダ（既定は今のフォルダ）
+    /// Working folder (default: the current folder)
     #[arg(short = 'C', long)]
     cwd: Option<PathBuf>,
     #[command(subcommand)]
@@ -78,41 +78,41 @@ enum OutputFormat {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 設定を読む・変える（settings.toml）
+    /// Read or change settings (settings.toml)
     Config {
         #[command(subcommand)]
         action: ConfigCmd,
     },
-    /// プロバイダ（OpenAI 互換の接続先）
+    /// Providers (OpenAI-compatible endpoints)
     Providers {
         #[command(subcommand)]
         action: ProvidersCmd,
     },
-    /// API キーとトークン（secrets.json、所有者だけが読める）
+    /// API keys and tokens (secrets.json, readable by the owner only)
     Secrets {
         #[command(subcommand)]
         action: SecretsCmd,
     },
-    /// 保存したセッション
+    /// Saved sessions
     Sessions {
         #[command(subcommand)]
         action: SessionsCmd,
     },
-    /// このフォルダ（プロジェクト）を信頼する。信頼すると .arce/settings.toml の送り先・フック・権限も読む
+    /// Trust this folder (project). A trusted project also has the destinations, hooks and permissions in .arce/settings.toml read
     Trust {
         path: Option<PathBuf>,
-        /// 信頼をやめる
+        /// Stop trusting it
         #[arg(long)]
         off: bool,
     },
-    /// 共有（キーを渡さずに、モデルをほかの人に使ってもらう・使わせてもらう）
+    /// Sharing (let others use your models, or use theirs, without handing over keys)
     Share {
         #[command(subcommand)]
         action: crate::share::cmd::ShareCmd,
     },
-    /// 設定・キー・接続を確かめる
+    /// Check settings, keys and connections
     Doctor {
-        /// 各プロバイダの /models に問い合わせる
+        /// Query each provider's /models
         #[arg(long)]
         ping: bool,
     },
@@ -120,26 +120,26 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ConfigCmd {
-    /// 値を出す（キーは a.b の形）
+    /// Print a value (key in a.b form)
     Get { key: String },
-    /// 値を変える（JSON として読めればその型、読めなければ文字列）
+    /// Change a value (parsed as JSON if possible, otherwise a string)
     Set {
         key: String,
         value: String,
-        /// プロジェクトの .arce/settings.toml に書く
+        /// Write to the project's .arce/settings.toml
         #[arg(long)]
         project: bool,
     },
-    /// すべての設定（合わせたあと）
+    /// All settings (after merging)
     List,
-    /// 設定ファイルの場所
+    /// Path of the settings file
     Path,
 }
 
 #[derive(Subcommand)]
 enum ProvidersCmd {
     List,
-    /// 足す（--preset か、--id と --url）
+    /// Add one (--preset, or --id and --url)
     Add {
         #[arg(long)]
         preset: Option<String>,
@@ -149,19 +149,19 @@ enum ProvidersCmd {
         url: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        /// function calling がないサーバー
+        /// The server has no function calling
         #[arg(long)]
         text_tools: bool,
     },
-    /// 消す
+    /// Remove one
     Remove {
         id: String,
     },
-    /// 提供元の /models を読んで並べる
+    /// List the provider's /models
     Models {
         id: String,
     },
-    /// モデルを足す（上限が分かれば一緒に）
+    /// Add a model (with its limits, if known)
     AddModel {
         provider: String,
         model: String,
@@ -169,24 +169,24 @@ enum ProvidersCmd {
         context: Option<u32>,
         #[arg(long)]
         max_output: Option<u32>,
-        /// 思考の送り方: none / deepseek / zai / chat_template / openai / openrouter
+        /// How thinking is sent: none / deepseek / zai / chat_template / openai / openrouter
         #[arg(long)]
         thinking: Option<String>,
     },
-    /// 用意されたプロバイダの一覧
+    /// List the built-in provider presets
     Presets,
 }
 
 #[derive(Subcommand)]
 enum SecretsCmd {
-    /// 値を入れる（画面に出さずに読む。標準入力からも可）
+    /// Set a value (read without echo; stdin also works)
     Set {
         id: String,
-        /// この秘密を送ってよいホスト（何度でも）。プロバイダのキーは自動で、その base_url のホスト
+        /// Host this secret may be sent to (repeatable). A provider key gets its base_url host automatically
         #[arg(long)]
         host: Vec<String>,
     },
-    /// 名前・ホスト・値があるかだけを出す（値は出さない）
+    /// Show only the name, hosts and whether a value is set (never the value)
     List,
     Rm {
         id: String,
@@ -244,7 +244,7 @@ async fn run(cli: Cli) -> Result<i32> {
             }
         }
         if prompt.trim().is_empty() {
-            bail!("-p には、送るメッセージが要ります（引数か標準入力）");
+            bail!("-p needs a message to send (as an argument or on stdin)");
         }
         return headless(&cli, &prompt).await;
     }
@@ -335,7 +335,7 @@ fn user_file_value(paths: &Paths) -> Result<Value> {
 pub(crate) fn user_providers(paths: &Paths) -> Result<Vec<ProviderConfig>> {
     let v = user_file_value(paths)?;
     Ok(match v.get("providers") {
-        Some(p) => serde_json::from_value(p.clone()).context("settings.toml の providers が読めません")?,
+        Some(p) => serde_json::from_value(p.clone()).context("cannot read providers in settings.toml")?,
         None => vec![],
     })
 }
@@ -379,13 +379,13 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 let loaded = settings::load(&paths, &cwd)?;
                 match settings::get_value(&loaded.settings, key) {
                     Some(v) => println!("{}", if let Value::String(s) = &v { s.clone() } else { v.to_string() }),
-                    None => bail!("{key} は設定の名前ではありません"),
+                    None => bail!("{key} is not a setting name"),
                 }
             }
             ConfigCmd::Set { key, value, project } if settings::is_share_key(key) => {
                 if *project {
                     bail!(
-                        "{key} はあなた自身の設定です。プロジェクトの設定には書けません（共有の設定は、複製したプロジェクトからは決められません）"
+                        "{key} is your own setting and cannot be written to project settings (sharing settings cannot be decided by a cloned project)"
                     );
                 }
                 let kind = settings::SHARE_KEYS.iter().find(|(k, _, _)| k == key).map(|(_, _, k)| *k);
@@ -401,7 +401,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 let parsed: Value = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.clone()));
                 if settings::is_cli_only(key) {
                     if !parsed.is_boolean() {
-                        bail!("{key} は true か false です");
+                        bail!("{key} must be true or false");
                     }
                 } else {
                     settings::set_json(&settings::Settings::default(), key, parsed.clone())?;
@@ -423,7 +423,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                             "{} {} {}",
                             accent(&i.id),
                             pad(&i.title, 40),
-                            faint(&format!("{} 件 · {} · {}", i.messages, i.model, i.cwd))
+                            faint(&format!("messages: {} · {} · {}", i.messages, i.model, i.cwd))
                         );
                     }
                 }
@@ -438,21 +438,21 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 }
                 SessionsCmd::Rm { id } => {
                     if !crate::secrets::valid_id(id) {
-                        bail!("id が正しくありません");
+                        bail!("invalid id");
                     }
-                    std::fs::remove_file(dir.join(format!("{id}.jsonl"))).with_context(|| format!("セッション {id} がありません"))?;
+                    std::fs::remove_file(dir.join(format!("{id}.jsonl"))).with_context(|| format!("no session {id}"))?;
                     let sub = dir.join(id);
                     if sub.is_dir() {
                         std::fs::remove_dir_all(sub)?;
                     }
-                    println!("{} 消しました", green("✓"));
+                    println!("{} Removed", green("✓"));
                 }
             }
         }
         Command::Trust { path, off } => {
             let root = settings::project_root(&path.clone().map_or(cwd.clone(), |p| cwd.join(p)));
             settings::trust(&paths, &root, !off)?;
-            println!("{} {} を{}", green("✓"), root.display(), if *off { "信頼しないことにしました" } else { "信頼しました" });
+            println!("{} {} {}", green("✓"), root.display(), if *off { "is no longer trusted" } else { "is now trusted" });
         }
         Command::Doctor { ping } => doctor(&paths, &cwd, *ping).await?,
     }
@@ -478,19 +478,19 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             let store = SecretStore::load(paths.secrets_file());
             let list = user_providers(paths)?;
             if list.is_empty() {
-                println!("{}", muted("プロバイダはありません（arce providers add --preset openrouter など）"));
+                println!("{}", muted("No providers (try arce providers add --preset openrouter)"));
             }
             for p in list {
                 let key = if !p.api_key_env.is_empty() && std::env::var(&p.api_key_env).is_ok() || store.value(&p.id).is_some() {
-                    green("キーあり")
+                    green("key set")
                 } else {
-                    red("キーなし")
+                    red("no key")
                 };
                 println!("{} {} {} {}", accent(&pad(&p.id, 12)), pad(p.label(), 24), key, faint(&p.base_url));
                 for m in &p.models {
                     let limits = match (m.context_tokens, m.max_output_tokens) {
                         (0, 0) => String::new(),
-                        (c, o) => format!("文脈 {c} · 出力 {o}"),
+                        (c, o) => format!("context {c} · output {o}"),
                     };
                     println!("    {} {}", m.id, faint(&limits));
                 }
@@ -501,10 +501,10 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 Some(pid) => provider::presets()
                     .into_iter()
                     .find(|p| p.id == *pid)
-                    .with_context(|| format!("プリセット {pid} はありません（arce providers presets）"))?,
+                    .with_context(|| format!("no preset {pid} (see arce providers presets)"))?,
                 None => ProviderConfig {
-                    id: id.clone().context("--id が要ります")?,
-                    base_url: url.clone().context("--url が要ります")?,
+                    id: id.clone().context("--id is required")?,
+                    base_url: url.clone().context("--url is required")?,
                     ..Default::default()
                 },
             };
@@ -526,19 +526,19 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             }
             let mut list = user_providers(paths)?;
             if list.iter().any(|x| x.id == p.id) {
-                bail!("{} はもうあります（消すには arce providers remove {}）", p.id, p.id);
+                bail!("{} already exists (to remove it: arce providers remove {})", p.id, p.id);
             }
             if provider::sends_secrets_in_the_clear(&p.base_url) {
-                eprintln!("{} このアドレスは暗号化されません（キーが読まれるおそれがあります）", crate::theme::amber("▲"));
+                eprintln!("{} This address is not encrypted (the key could be read)", crate::theme::amber("▲"));
             }
             let id = p.id.clone();
             list.push(p);
             save_providers(paths, &list)?;
-            println!("{} {id} を足しました", green("✓"));
+            println!("{} Added {id}", green("✓"));
             println!(
                 "{}",
                 faint(&format!(
-                    "次に: arce secrets set {id}  →  arce providers models {id}  →  arce providers add-model {id} <モデル>  →  arce config set model \"{id}|<モデル>\""
+                    "Next: arce secrets set {id}  →  arce providers models {id}  →  arce providers add-model {id} <model>  →  arce config set model \"{id}|<model>\""
                 ))
             );
         }
@@ -547,20 +547,20 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             let before = list.len();
             if crate::share::is_shared_provider(id) {
                 bail!(
-                    "{id} は共有で借りているプロバイダです。やめるには `arce share leave {}` を使ってください（許可の記録も一緒に片付きます）",
+                    "{id} is a provider borrowed through sharing. To stop, use `arce share leave {}` (this also cleans up the grant record)",
                     id.trim_start_matches(crate::share::SHARED_PROVIDER_PREFIX)
                 );
             }
             list.retain(|p| p.id != *id);
             if list.len() == before {
-                bail!("{id} はありません");
+                bail!("no provider {id}");
             }
             save_providers(paths, &list)?;
-            println!("{} {id} を消しました（キーは arce secrets rm {id} で消せます）", green("✓"));
+            println!("{} Removed {id} (remove its key with arce secrets rm {id})", green("✓"));
         }
         ProvidersCmd::AddModel { provider: pid, model, context, max_output, thinking } => {
             let mut list = user_providers(paths)?;
-            let p = list.iter_mut().find(|p| p.id == *pid).with_context(|| format!("{pid} はありません"))?;
+            let p = list.iter_mut().find(|p| p.id == *pid).with_context(|| format!("no provider {pid}"))?;
             let mut m =
                 p.models.iter().find(|m| m.id == *model).cloned().unwrap_or(ModelConfig { id: model.clone(), ..Default::default() });
             if let Some(c) = context {
@@ -570,16 +570,16 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 m.max_output_tokens = *o;
             }
             if let Some(t) = thinking {
-                m.thinking.format = serde_json::from_value(json!(t)).with_context(|| format!("思考の送り方「{t}」はありません"))?;
+                m.thinking.format = serde_json::from_value(json!(t)).with_context(|| format!("no thinking format \"{t}\""))?;
             }
             p.models.retain(|x| x.id != *model);
             p.models.push(m);
             save_providers(paths, &list)?;
-            println!("{} {pid}|{model} を足しました", green("✓"));
+            println!("{} Added {pid}|{model}", green("✓"));
         }
         ProvidersCmd::Models { id } => {
             let list = user_providers(paths)?;
-            let p = list.iter().find(|p| p.id == *id).with_context(|| format!("{id} はありません"))?;
+            let p = list.iter().find(|p| p.id == *id).with_context(|| format!("no provider {id}"))?;
             let store = SecretStore::load(paths.secrets_file());
             let key = if p.api_key_env.is_empty() {
                 store.value(&p.id)
@@ -591,7 +591,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 let limits = match (ctx, out) {
                     (None, None) => String::new(),
                     (c, o) => {
-                        format!("文脈 {} · 出力 {}", c.map_or("?".into(), |x| x.to_string()), o.map_or("?".into(), |x| x.to_string()))
+                        format!("context {} · output {}", c.map_or("?".into(), |x| x.to_string()), o.map_or("?".into(), |x| x.to_string()))
                     }
                 };
                 println!("{id} {}", faint(&limits));
@@ -609,14 +609,14 @@ pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Res
     if let Some(k) = key {
         req = req.bearer_auth(k);
     }
-    let resp = req.send().await.context("接続できませんでした")?;
+    let resp = req.send().await.context("could not connect")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
         let (_, why) = provider::classify(Some(status.as_u16()), &text);
-        bail!("{why}（HTTP {}）", status.as_u16());
+        bail!("{why} (HTTP {})", status.as_u16());
     }
-    let v: Value = serde_json::from_str(&text).context("一覧が JSON ではありません")?;
+    let v: Value = serde_json::from_str(&text).context("the list is not JSON")?;
     let items = v.get("data").or_else(|| v.get("models")).and_then(Value::as_array).cloned().unwrap_or_default();
     let n = |m: &Value, keys: &[&str]| keys.iter().find_map(|k| m.get(*k).and_then(Value::as_u64));
     let mut out: Vec<(String, Option<u64>, Option<u64>)> = items
@@ -642,10 +642,10 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
         SecretsCmd::Set { id, host } => {
             let id = id.to_lowercase();
             if !crate::secrets::valid_id(&id) {
-                bail!("id は小文字の英数字と - _ . にしてください");
+                bail!("use lowercase letters, digits and - _ . for the id");
             }
             let value = if std::io::stdin().is_terminal() {
-                rpassword::prompt_password(format!("{id} の値（画面には出ません）: "))?
+                rpassword::prompt_password(format!("Value for {id} (not shown): "))?
             } else {
                 let mut s = String::new();
                 std::io::stdin().read_to_string(&mut s)?;
@@ -653,7 +653,7 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
             };
             let value = value.trim().to_string();
             if value.is_empty() {
-                bail!("値が空です");
+                bail!("the value is empty");
             }
             let mut entry = store.items.remove(&id).unwrap_or_default();
             entry.value = value;
@@ -664,27 +664,32 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
             }
             store.items.insert(id.clone(), entry);
             store.save()?;
-            println!("{} {id} を保存しました（{}）", green("✓"), faint(&paths.secrets_file().display().to_string()));
+            println!("{} Saved {id} ({})", green("✓"), faint(&paths.secrets_file().display().to_string()));
         }
         SecretsCmd::List => {
             if store.items.is_empty() {
-                println!("{}", muted("秘密はありません"));
+                println!("{}", muted("No secrets"));
             }
             for (id, s) in &store.items {
                 let hosts = if s.hosts.is_empty() {
-                    "（ホスト未指定：プロバイダのキーならその接続先、それ以外は http_request で使えません）".to_string()
+                    "(no hosts: a provider key goes to its endpoint, anything else cannot be used with http_request)".to_string()
                 } else {
                     s.hosts.join(", ")
                 };
-                println!("{} {} {}", accent(&pad(id, 16)), if s.value.is_empty() { red("値なし") } else { green("値あり") }, faint(&hosts));
+                println!(
+                    "{} {} {}",
+                    accent(&pad(id, 16)),
+                    if s.value.is_empty() { red("no value") } else { green("value set") },
+                    faint(&hosts)
+                );
             }
         }
         SecretsCmd::Rm { id } => {
             if store.items.remove(id).is_none() {
-                bail!("{id} はありません");
+                bail!("no secret {id}");
             }
             store.save()?;
-            println!("{} {id} を消しました", green("✓"));
+            println!("{} Removed {id}", green("✓"));
         }
     }
     Ok(())
@@ -693,10 +698,10 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
 async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> {
     let ok = |s: &str| println!("{} {s}", green("✓"));
     let warn = |s: &str| println!("{} {s}", crate::theme::amber("▲"));
-    println!("{} {}", muted("設定"), paths.settings_file().display());
+    println!("{} {}", muted("Settings"), paths.settings_file().display());
     let loaded = match settings::load(paths, cwd) {
         Ok(l) => {
-            ok("設定を読めました");
+            ok("Settings loaded");
             l
         }
         Err(e) => {
@@ -708,28 +713,28 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
         warn(w);
     }
     let root = settings::project_root(cwd);
-    println!("{} {}（{}）", muted("プロジェクト"), root.display(), if loaded.trusted { "信頼済み" } else { "未信頼" });
+    println!("{} {} ({})", muted("Project"), root.display(), if loaded.trusted { "trusted" } else { "untrusted" });
     let store = SecretStore::load(paths.secrets_file());
     #[cfg(unix)]
     if let Ok(md) = std::fs::metadata(paths.secrets_file()) {
         use std::os::unix::fs::PermissionsExt;
         if md.permissions().mode() & 0o077 != 0 {
-            warn("secrets.json が所有者以外にも読めます（chmod 600 にしてください）");
+            warn("secrets.json is readable by others besides the owner (run chmod 600 on it)");
         } else {
-            ok("secrets.json は所有者だけが読めます");
+            ok("secrets.json is readable by the owner only");
         }
     }
-    println!("{} {}", muted("モデル"), loaded.settings.model);
+    println!("{} {}", muted("Model"), loaded.settings.model);
     for p in &loaded.settings.providers {
         let key = if !p.api_key_env.is_empty() { std::env::var(&p.api_key_env).ok() } else { None }.or_else(|| store.value(&p.id));
         if key.is_some() {
-            ok(&format!("{}: キーあり", p.id))
+            ok(&format!("{}: key set", p.id))
         } else {
-            warn(&format!("{}: キーなし（arce secrets set {}）", p.id, p.id))
+            warn(&format!("{}: no key (arce secrets set {})", p.id, p.id))
         }
         if ping {
             match fetch_models(p, key).await {
-                Ok(list) => ok(&format!("{}: /models に {} 件", p.id, list.len())),
+                Ok(list) => ok(&format!("{}: /models lists {}", p.id, list.len())),
                 Err(e) => warn(&format!("{}: {e:#}", p.id)),
             }
         }
@@ -738,6 +743,6 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
         println!("{} MCP {}: {} {}", muted("·"), s.id, s.command, s.args.join(" "));
     }
     let sessions = session::list(&paths.sessions_dir());
-    println!("{} {} 件（{}）", muted("セッション"), sessions.len(), paths.sessions_dir().display());
+    println!("{} {} ({})", muted("Sessions"), sessions.len(), paths.sessions_dir().display());
     Ok(())
 }

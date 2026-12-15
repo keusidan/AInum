@@ -21,30 +21,30 @@ use crate::ui::pad;
 
 #[derive(Subcommand)]
 pub enum ShareCmd {
-    /// 自分のキーで、ほかの人にモデルを使ってもらう（キーは渡しません）
+    /// Let other people use a model with your key (the key is never handed over)
     Owner {
         #[command(subcommand)]
         action: OwnerCmd,
     },
-    /// 招待を受けて、誰かのモデルを使わせてもらう
+    /// Accept an invite and use someone else's model
     Join {
-        /// 招待のテキスト（ainum-collab://invite?...）
+        /// The invite text (ainum-collab://invite?...)
         invite: String,
-        /// オーナーに見せる一言（誰で、何に使うか）
+        /// A note for the owner (who you are, what it's for)
         #[arg(long)]
         note: Option<String>,
-        /// 使い道（短く）
+        /// Intended use (short)
         #[arg(long = "use")]
         intended_use: Option<String>,
-        /// オーナーに見せる自分の名前
+        /// Your name as the owner sees it
         #[arg(long)]
         name: Option<String>,
     },
-    /// 使わせてもらっている共有の様子（残りの予算・期限）
+    /// The shares you use (remaining budget, expiry)
     Status,
-    /// 共有から抜ける（プロバイダとトークンを消す）
+    /// Leave a share (removes the provider and the token)
     Leave {
-        /// プロバイダ id かオーナー名（1 件だけなら省略可）
+        /// Provider id or owner name (optional when there is only one)
         who: Option<String>,
     },
 }
@@ -52,28 +52,28 @@ pub enum ShareCmd {
 /// The limits of an approval or an edit. What is left out stays as it is (the template, or the grant).
 #[derive(Args, Default, Clone)]
 pub struct FormArgs {
-    /// 使わせるモデル（カンマ区切り。共有に出しているものだけ）
+    /// Models to grant (comma-separated, shared models only)
     #[arg(long, value_delimiter = ',')]
     pub models: Vec<String>,
-    /// 予算（トークン）
+    /// Budget (tokens)
     #[arg(long)]
     pub budget_tokens: Option<u64>,
-    /// 予算の期間（1d・12h・none=許可の間ずっと）
+    /// Budget period (1d, 12h, none = for the whole grant)
     #[arg(long)]
     pub period: Option<String>,
-    /// 1 分あたりの回数
+    /// Requests per minute
     #[arg(long)]
     pub rpm: Option<u32>,
-    /// 同時に動かす数
+    /// Concurrent requests
     #[arg(long)]
     pub concurrency: Option<u32>,
-    /// 許可の長さ（24h・7d。編集のときは今から数える）
+    /// Grant length (24h, 7d; when editing, counted from now)
     #[arg(long)]
     pub ttl: Option<String>,
-    /// 道具（tools）の利用を許す
+    /// Allow tool use
     #[arg(long)]
     pub allow_tools: bool,
-    /// すべてのリクエストに署名を求める（いまの AInum の標準の接続では署名できないので、署名できる相手だけに）
+    /// Require a signature on every request (the standard AInum connection can't sign yet, so only for guests that can)
     #[arg(long)]
     pub require_signature: bool,
 }
@@ -96,62 +96,62 @@ impl FormArgs {
 
 #[derive(Subcommand)]
 pub enum OwnerCmd {
-    /// リレーに登録する（鍵を作り、招待を出す。コードはこのとき 1 回だけ表示）
+    /// Register with a relay (creates a key and an invite; the code is shown only this once)
     Register {
         #[arg(long)]
         relay: Option<String>,
-        /// ゲストに見せる名前
+        /// Name shown to guests
         #[arg(long)]
         name: Option<String>,
-        /// リレーが登録コードを求めるとき
+        /// When the relay asks for a registration code
         #[arg(long)]
         registration_code: Option<String>,
     },
-    /// 共有エージェントを動かす（リレーにつなぎ、ゲストのリクエストをあなたのキーで処理する）
+    /// Run the sharing agent (connects to the relay and serves guest requests with your key)
     Serve,
-    /// 状態（登録・エージェント・共有に出すモデル・上限）
+    /// Status (registration, agent, shared models, limits)
     Status,
-    /// 承認待ちのリクエスト
+    /// Requests waiting for approval
     Requests,
-    /// 承認する（上限を超える値は断ります。丸めません）
+    /// Approve (values over the limits are rejected, not rounded down)
     Approve {
         id: String,
         #[command(flatten)]
         form: FormArgs,
     },
-    /// 断る
+    /// Decline
     Deny { id: String },
-    /// 断って、この鍵からの申し込みを今後受けない
+    /// Decline and block future requests from this key
     Block { id: String },
-    /// 許可の一覧（使用量つき）
+    /// List grants (with usage)
     Grants,
-    /// 一時停止（次のリクエストから）
+    /// Pause (from the next request)
     Pause { grant: String },
-    /// 再開
+    /// Resume
     Resume { grant: String },
-    /// 取り消す（次のリクエストから使えなくなります）
+    /// Revoke (unusable from the next request)
     Revoke { grant: String },
-    /// 上限を変える
+    /// Change the limits
     Edit {
         grant: String,
         #[command(flatten)]
         form: FormArgs,
     },
-    /// 使用の履歴（時刻・モデル・トークン数。中身は残りません）
+    /// Usage history (time, model, tokens; content is not kept)
     Usage {
         grant: String,
         #[arg(long, default_value_t = 20)]
         limit: u32,
     },
-    /// 招待コードを作り直す（古いコードは使えなくなります）
+    /// Make a new invite code (the old code stops working)
     RotateCode,
-    /// 共有に出しているモデルと、その状態
+    /// Shared models and their status
     Models,
-    /// モデルを共有に出す（プロバイダ|モデル）
+    /// Share a model (provider|model)
     Enable { entry: String },
-    /// 共有から外す（プロバイダ|モデル か モデル名）
+    /// Stop sharing a model (provider|model or model name)
     Disable { entry: String },
-    /// リレーから抜ける（許可はすべて取り消され、鍵を消します）
+    /// Leave the relay (revokes every grant and deletes the key)
     Unregister,
 }
 
@@ -162,8 +162,13 @@ pub async fn run(cmd: &ShareCmd, paths: &Paths) -> Result<()> {
         ShareCmd::Status => status_cmd(paths).await,
         ShareCmd::Leave { who } => {
             let who = guest::leave(paths, who.as_deref()).await?;
-            println!("{} {who} の共有から抜けました", green("✓"));
-            println!("{}", faint("オーナー側の許可はオーナーが取り消すまで残ります。トークンとプロバイダはこの端末から消しました"));
+            println!("{} Left the share from {who}", green("✓"));
+            println!(
+                "{}",
+                faint(
+                    "The grant on the owner's side stays until the owner revokes it. The token and provider were removed from this device"
+                )
+            );
             Ok(())
         }
     }
@@ -177,10 +182,10 @@ pub fn fmt_time(secs: u64) -> String {
 
 pub fn state_label(s: GrantState) -> &'static str {
     match s {
-        GrantState::Active => "有効",
-        GrantState::Paused => "一時停止",
-        GrantState::Expired => "期限切れ",
-        GrantState::Revoked => "取り消し済み",
+        GrantState::Active => "active",
+        GrantState::Paused => "paused",
+        GrantState::Expired => "expired",
+        GrantState::Revoked => "revoked",
     }
 }
 
@@ -193,33 +198,33 @@ fn state_painted(s: GrantState) -> String {
 }
 
 fn print_request(r: &AccessRequestView) {
-    println!("{} {}  {}", accent(&r.request_id), r.guest_name, faint(&format!("鍵の指紋 {}", r.guest_fingerprint)));
+    println!("{} {}  {}", accent(&r.request_id), r.guest_name, faint(&format!("key fingerprint {}", r.guest_fingerprint)));
     if !r.note.is_empty() {
-        println!("    一言: {}", r.note);
+        println!("    Note: {}", r.note);
     }
     if !r.intended_use.is_empty() {
-        println!("    使い道: {}", r.intended_use);
+        println!("    Intended use: {}", r.intended_use);
     }
     if let Some(s) = &r.requested {
-        println!("    希望: {}", describe_scope(s));
+        println!("    Requested: {}", describe_scope(s));
     }
 }
 
 fn print_grant(g: &GrantView) {
     let remaining = match g.scope.budget.period_secs {
-        Some(_) => format!("この期間の残り {} / {} トークン", group(g.usage.remaining_tokens), group(g.scope.budget.tokens)),
-        None => format!("残り {} / {} トークン", group(g.usage.remaining_tokens), group(g.scope.budget.tokens)),
+        Some(_) => format!("{} / {} tokens left this period", group(g.usage.remaining_tokens), group(g.scope.budget.tokens)),
+        None => format!("{} / {} tokens left", group(g.usage.remaining_tokens), group(g.scope.budget.tokens)),
     };
     println!(
         "{} {} {} {}",
         accent(&g.grant_id),
         pad(&g.guest_name, 16),
         state_painted(g.state),
-        faint(&format!("指紋 {}", g.guest_fingerprint))
+        faint(&format!("fingerprint {}", g.guest_fingerprint))
     );
     println!("    {}", describe_scope(&g.scope));
     println!(
-        "    {} · 合計 {} 回 {} トークン · 期限 {}",
+        "    {} · total {} requests, {} tokens · expires {}",
         remaining,
         g.usage.total_requests,
         group(g.usage.total_tokens),
@@ -231,27 +236,24 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
     match action {
         OwnerCmd::Register { relay, name, registration_code } => {
             let r = owner::register(paths, relay.as_deref(), name.as_deref(), registration_code.as_deref()).await?;
-            println!("{} オーナーとして登録しました: {}", green("✓"), accent(&r.identity.owner_id));
-            println!("  リレー: {}   名前: {}", r.identity.relay_url, r.identity.name);
+            println!("{} Registered as owner: {}", green("✓"), accent(&r.identity.owner_id));
+            println!("  Relay: {}   Name: {}", r.identity.relay_url, r.identity.name);
             println!(
-                "  招待コード: {}   {}",
+                "  Invite code: {}   {}",
                 accent(&r.pairing_code),
-                faint("（表示はこの 1 回だけ。作り直すなら arce share owner rotate-code）")
+                faint("(shown only this once; to make a new one: arce share owner rotate-code)")
             );
-            println!("  招待テキスト（ゲストに送ってください）:");
+            println!("  Invite text (send it to your guest):");
             println!("  {}", r.invite);
-            println!("{}", faint("鍵（シード）はキーの保管庫にだけ置きました。あなたの API キーはゲストにも、リレーにも渡りません"));
+            println!("{}", faint("The key (seed) is stored only in the key store. Your API key never goes to the guest or the relay"));
             if arce_base::provider::sends_secrets_in_the_clear(&r.identity.relay_url) {
-                eprintln!(
-                    "{} このリレーのアドレスは暗号化されません（トークンやリクエストが読まれるおそれがあります。https にしてください）",
-                    amber("▲")
-                );
+                eprintln!("{} This relay address is not encrypted (tokens and requests could be read; use https)", amber("▲"));
             }
             let s = ShareSettings::load(paths);
             if s.models.is_empty() {
-                println!("{}", faint("次に: arce share owner enable <プロバイダ|モデル>  →  arce share owner serve"));
+                println!("{}", faint("Next: arce share owner enable <provider|model>  →  arce share owner serve"));
             } else {
-                println!("{}", faint("次に: arce share owner serve"));
+                println!("{}", faint("Next: arce share owner serve"));
             }
         }
         OwnerCmd::Serve => serve_cmd(paths).await?,
@@ -260,36 +262,36 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
             let ctx = OwnerCtx::load(paths)?;
             let list = ctx.pending().await?;
             if list.is_empty() {
-                println!("{}", muted("承認待ちはありません"));
+                println!("{}", muted("No requests waiting for approval"));
             }
             for r in &list {
                 print_request(r);
             }
             if !list.is_empty() {
-                println!("{}", faint("承認: arce share owner approve <id>   断る: deny <id>   断って今後も受けない: block <id>"));
+                println!("{}", faint("Approve: arce share owner approve <id>   Decline: deny <id>   Decline and block: block <id>"));
             }
         }
         OwnerCmd::Approve { id, form } => {
             let ctx = OwnerCtx::load(paths)?;
             let view = ctx.approve(id, &form.to_form()?).await?;
-            println!("{} 承認しました: {} → {}（指紋 {}）", green("✓"), accent(&view.grant_id), view.guest_name, view.guest_fingerprint);
+            println!("{} Approved: {} → {} (fingerprint {})", green("✓"), accent(&view.grant_id), view.guest_name, view.guest_fingerprint);
             println!("    {}", describe_scope(&view.scope));
-            println!("    期限 {}（{}）", fmt_time(view.expires_at), jp_duration(view.expires_at.saturating_sub(view.created_at)));
+            println!("    Expires {} ({})", fmt_time(view.expires_at), jp_duration(view.expires_at.saturating_sub(view.created_at)));
             agent_note(&ctx);
         }
         OwnerCmd::Deny { id } => {
             OwnerCtx::load(paths)?.deny(id, false).await?;
-            println!("{} 断りました", green("✓"));
+            println!("{} Declined", green("✓"));
         }
         OwnerCmd::Block { id } => {
             OwnerCtx::load(paths)?.deny(id, true).await?;
-            println!("{} 断って、この鍵からの申し込みを今後受けないことにしました", green("✓"));
+            println!("{} Declined, and future requests from this key will be blocked", green("✓"));
         }
         OwnerCmd::Grants => {
             let ctx = OwnerCtx::load(paths)?;
             let list = ctx.grants().await?;
             if list.is_empty() {
-                println!("{}", muted("許可はありません"));
+                println!("{}", muted("No grants"));
             }
             for g in &list {
                 print_grant(g);
@@ -298,38 +300,38 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
         OwnerCmd::Pause { grant } => {
             let ctx = OwnerCtx::load(paths)?;
             let g = ctx.set_paused(grant, true).await?;
-            println!("{} {} を一時停止しました（次のリクエストから）", green("✓"), g.grant_id);
+            println!("{} Paused {} (from the next request)", green("✓"), g.grant_id);
             agent_note(&ctx);
         }
         OwnerCmd::Resume { grant } => {
             let ctx = OwnerCtx::load(paths)?;
             let g = ctx.set_paused(grant, false).await?;
-            println!("{} {} を再開しました", green("✓"), g.grant_id);
+            println!("{} Resumed {}", green("✓"), g.grant_id);
             agent_note(&ctx);
         }
         OwnerCmd::Revoke { grant } => {
             let ctx = OwnerCtx::load(paths)?;
             let g = ctx.revoke(grant).await?;
-            println!("{} {} を取り消しました（次のリクエストから使えません）", green("✓"), g.grant_id);
+            println!("{} Revoked {} (unusable from the next request)", green("✓"), g.grant_id);
             agent_note(&ctx);
         }
         OwnerCmd::Edit { grant, form } => {
             let ctx = OwnerCtx::load(paths)?;
             let g = ctx.edit(grant, &form.to_form()?).await?;
-            println!("{} {} を変えました", green("✓"), g.grant_id);
+            println!("{} Changed {}", green("✓"), g.grant_id);
             println!("    {}", describe_scope(&g.scope));
-            println!("    期限 {}", fmt_time(g.expires_at));
+            println!("    Expires {}", fmt_time(g.expires_at));
             agent_note(&ctx);
         }
         OwnerCmd::Usage { grant, limit } => {
             let ctx = OwnerCtx::load(paths)?;
             let list = ctx.usage(grant, *limit).await?;
             if list.is_empty() {
-                println!("{}", muted("まだ使われていません"));
+                println!("{}", muted("Not used yet"));
             }
             for e in list {
                 println!(
-                    "{} {} 入力 {} 出力 {} {}",
+                    "{} {} in {} out {} {}",
                     fmt_time(e.time),
                     pad(&e.model, 24),
                     group(e.prompt_tokens),
@@ -337,19 +339,19 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
                     faint(&format!("HTTP {}", e.status))
                 );
             }
-            println!("{}", faint("中身（質問・答え）は記録していません"));
+            println!("{}", faint("Content (questions and answers) is not recorded"));
         }
         OwnerCmd::RotateCode => {
             let ctx = OwnerCtx::load(paths)?;
             let invite = ctx.rotate_code().await?;
-            println!("{} 招待コードを作り直しました（古いコードは使えません。表示はこの 1 回だけ）", green("✓"));
+            println!("{} Made a new invite code (the old code no longer works; shown only this once)", green("✓"));
             println!("  {invite}");
         }
         OwnerCmd::Models => {
             let s = ShareSettings::load(paths);
             let e = super::upstream::enabled_models(&s, &super::upstream::owner_providers(paths));
             if s.models.is_empty() {
-                println!("{}", muted("共有に出しているモデルはありません（arce share owner enable <プロバイダ|モデル>）"));
+                println!("{}", muted("No shared models (arce share owner enable <provider|model>)"));
             }
             for (m, p) in &e.models {
                 println!("{} {}", accent(&pad(m, 28)), faint(&format!("← {p}")));
@@ -370,24 +372,24 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
                 s.models.push(entry.clone());
             }
             settings::set_share_value(paths, "share.models", serde_json::json!(s.models))?;
-            println!("{} {entry} を共有に出しました（動いているエージェントは再起動で反映）", green("✓"));
+            println!("{} Shared {entry} (a running agent picks this up on restart)", green("✓"));
         }
         OwnerCmd::Disable { entry } => {
             let mut s = ShareSettings::load(paths);
             let before = s.models.len();
             s.models.retain(|m| m != entry && m.split_once('|').map(|(_, id)| id) != Some(entry.as_str()));
             if s.models.len() == before {
-                bail!("{entry} は共有に出していません");
+                bail!("{entry} is not shared");
             }
             settings::set_share_value(paths, "share.models", serde_json::json!(s.models))?;
             println!(
-                "{} {entry} を共有から外しました（すでにある許可は、次のリクエストで断られます。エージェントの再起動で確実に反映）",
+                "{} Stopped sharing {entry} (existing grants are refused on their next request; restart the agent to be sure)",
                 green("✓")
             );
         }
         OwnerCmd::Unregister => {
             owner::unregister(paths).await?;
-            println!("{} リレーから抜けました（許可はすべて取り消し済み。鍵は消しました）", green("✓"));
+            println!("{} Left the relay (all grants revoked, key deleted)", green("✓"));
         }
     }
     Ok(())
@@ -396,47 +398,43 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
 /// After a change that the running agent must pick up.
 fn agent_note(ctx: &OwnerCtx) {
     if ctx.agent_running() {
-        println!("{}", faint("動いているエージェントに伝えました"));
+        println!("{}", faint("Told the running agent"));
     } else {
-        println!("{}", amber("▲ 共有エージェントは動いていません。次に arce share owner serve を動かしたときに反映されます"));
+        println!("{}", amber("▲ The sharing agent is not running. This takes effect the next time you run arce share owner serve"));
     }
 }
 
 async fn owner_status(paths: &Paths) -> Result<()> {
     let ctx = OwnerCtx::load(paths)?;
-    println!("{} {}  {}", muted("オーナー"), accent(&ctx.identity.owner_id), faint(&ctx.identity.name));
-    println!("{} {}", muted("リレー  "), ctx.identity.relay_url);
-    println!(
-        "{} {}",
-        muted("エージェント"),
-        if ctx.agent_running() { green("動いています") } else { amber("止まっています（arce share owner serve）") }
-    );
+    println!("{} {}  {}", muted("Owner"), accent(&ctx.identity.owner_id), faint(&ctx.identity.name));
+    println!("{} {}", muted("Relay"), ctx.identity.relay_url);
+    println!("{} {}", muted("Agent"), if ctx.agent_running() { green("running") } else { amber("stopped (arce share owner serve)") });
     let e = ctx.enabled();
     println!(
         "{} {}",
-        muted("共有に出すモデル"),
-        if e.models.is_empty() { "なし".to_string() } else { e.models.keys().cloned().collect::<Vec<_>>().join("・") }
+        muted("Shared models"),
+        if e.models.is_empty() { "none".to_string() } else { e.models.keys().cloned().collect::<Vec<_>>().join(", ") }
     );
     for p in &e.problems {
         println!("{} {p}", amber("▲"));
     }
     let s = &ctx.settings;
     println!(
-        "{} 予算 {} トークン · {} 回/分 · 同時 {} · 長さ {} · tools {}",
-        muted("上限"),
+        "{} budget {} tokens · {} req/min · {} concurrent · length {} · tools {}",
+        muted("Limits"),
         group(s.cap_budget_tokens),
         s.cap_requests_per_minute,
         s.cap_concurrency,
         jp_duration(s.cap_ttl_secs),
-        if s.cap_allow_tools { "可" } else { "不可" }
+        if s.cap_allow_tools { "yes" } else { "no" }
     );
     let waiting = super::spool::waiting(&ctx.share.spool_dir());
     if waiting > 0 {
-        println!("{} エージェントへの指示が {waiting} 件、待っています", amber("▲"));
+        println!("{} Instructions waiting for the agent: {waiting}", amber("▲"));
     }
     match ctx.pending().await {
-        Ok(p) => println!("{} {} 件", muted("承認待ち"), p.len()),
-        Err(e) => println!("{} リレーに問い合わせられません: {e}", amber("▲")),
+        Ok(p) => println!("{} {}", muted("Pending approval:"), p.len()),
+        Err(e) => println!("{} Can't reach the relay: {e}", amber("▲")),
     }
     Ok(())
 }
@@ -444,30 +442,30 @@ async fn owner_status(paths: &Paths) -> Result<()> {
 fn print_serve_event(e: &ServeEvent) {
     match e {
         ServeEvent::Started { owner_id, relay, models } => {
-            println!("{} 共有エージェントを始めました（{owner_id} · {relay}）", green("✓"));
-            println!("  共有に出しているモデル: {}", models.join("・"));
-            println!("{}", faint("止めるには Ctrl+C。ゲストの質問と答えはここに表示も保存もしません"));
+            println!("{} Started the sharing agent ({owner_id} · {relay})", green("✓"));
+            println!("  Shared models: {}", models.join(", "));
+            println!("{}", faint("Ctrl+C to stop. Guest questions and answers are neither shown nor saved here"));
         }
         ServeEvent::Socket(SocketEvent::Connecting) => {}
-        ServeEvent::Socket(SocketEvent::Connected) => println!("{} リレーにつながりました", green("●")),
+        ServeEvent::Socket(SocketEvent::Connected) => println!("{} Connected to the relay", green("●")),
         ServeEvent::Socket(SocketEvent::Disconnected { reason, retry_in }) => {
-            println!("{} つながっていません: {reason}（{:.0} 秒後にやり直します）", amber("○"), retry_in.as_secs_f64())
+            println!("{} Not connected: {reason} (retrying in {:.0}s)", amber("○"), retry_in.as_secs_f64())
         }
         ServeEvent::Socket(SocketEvent::RequestPending(r)) => {
-            println!("{} 新しいリクエスト: {} {}", amber("▲"), r.guest_name, faint(&format!("指紋 {}", r.guest_fingerprint)));
+            println!("{} New request: {} {}", amber("▲"), r.guest_name, faint(&format!("fingerprint {}", r.guest_fingerprint)));
             if !r.note.is_empty() {
-                println!("    一言: {}", r.note);
+                println!("    Note: {}", r.note);
             }
-            println!("    承認: arce share owner approve {}   断る: arce share owner deny {}", r.request_id, r.request_id);
+            println!("    Approve: arce share owner approve {}   Decline: arce share owner deny {}", r.request_id, r.request_id);
         }
         ServeEvent::Socket(SocketEvent::RequestUpdated { request_id, status }) => {
             if matches!(status, RequestStatus::Cancelled | RequestStatus::Expired) {
-                println!("{} {request_id} は取り下げられました", muted("·"));
+                println!("{} {request_id} was withdrawn", muted("·"));
             }
         }
         ServeEvent::Note(t) => println!("{} {t}", muted("·")),
         ServeEvent::Warning(t) => eprintln!("{} {t}", amber("▲")),
-        ServeEvent::Stopped => println!("{} 止めました（状態を保存しました）", muted("·")),
+        ServeEvent::Stopped => println!("{} Stopped (state saved)", muted("·")),
     }
 }
 
@@ -508,7 +506,7 @@ async fn serve_cmd(paths: &Paths) -> Result<()> {
 async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_use: &Option<String>, name: &Option<String>) -> Result<()> {
     let parsed = guest::parse_invite(invite)?;
     if arce_base::provider::sends_secrets_in_the_clear(&parsed.relay_url) {
-        eprintln!("{} このリレーのアドレスは暗号化されません（トークンやリクエストが読まれるおそれがあります）", amber("▲"));
+        eprintln!("{} This relay address is not encrypted (tokens and requests could be read)", amber("▲"));
     }
     let opts = JoinOptions {
         note: note.clone().unwrap_or_default(),
@@ -520,34 +518,33 @@ async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_u
             println!(
                 "{} {} {}",
                 green("✓"),
-                if resumed {
-                    "送ってあったリクエストの返事を待ちます"
-                } else {
-                    "リクエストを送りました。オーナーの承認を待っています"
-                },
+                if resumed { "Waiting for a reply to the request already sent" } else { "Request sent. Waiting for the owner's approval" },
                 faint(&request_id)
             );
-            println!("{}", faint("（Ctrl+C で待つのをやめても、リクエストは残ります。同じコマンドか arce share status で続きができます）"));
+            println!(
+                "{}",
+                faint("(If you stop waiting with Ctrl+C, the request stays. Pick it up again with the same command or arce share status)")
+            );
         }
     })
     .await?;
     match result {
         Poll::Joined(j) => {
-            println!("{} {} さんの共有に参加しました", green("✓"), j.owner_name);
+            println!("{} Joined the share from {}", green("✓"), j.owner_name);
             println!("    {}", describe_scope(&j.grant.scope));
-            println!("    期限 {}", fmt_time(j.grant.expires_at));
-            println!("  プロバイダ {}（キーの欄はありません。トークンは保管庫にだけあります）", accent(&j.provider_id));
+            println!("    Expires {}", fmt_time(j.grant.expires_at));
+            println!("  Provider {} (it has no key field; the token is only in the key store)", accent(&j.provider_id));
             if let Some(m) = j.models.first() {
-                println!("{}", faint(&format!("使う: arce -m \"{}|{m}\"   （全画面では /model）", j.provider_id)));
+                println!("{}", faint(&format!("Use: arce -m \"{}|{m}\"   (in the full-screen view: /model)", j.provider_id)));
             }
         }
-        Poll::Ended(RequestStatus::Denied) => bail!("オーナーが断りました"),
-        Poll::Ended(RequestStatus::Cancelled) => bail!("リクエストは取り下げられました"),
-        Poll::Ended(_) => bail!("リクエストの期限が切れました。もう一度 arce share join してください"),
+        Poll::Ended(RequestStatus::Denied) => bail!("The owner declined"),
+        Poll::Ended(RequestStatus::Cancelled) => bail!("The request was withdrawn"),
+        Poll::Ended(_) => bail!("The request expired. Run arce share join again"),
         Poll::TokenLost => bail!(
-            "承認されましたが、トークンを受け取れませんでした（トークンは 1 回しか渡されません。リレーが再起動したか、前に受け取りに失敗した可能性があります）。もう一度 arce share join してください"
+            "Approved, but the token could not be received (it is handed over only once; the relay may have restarted, or an earlier pickup failed). Run arce share join again"
         ),
-        Poll::Pending => bail!("まだ返事がありません"),
+        Poll::Pending => bail!("No reply yet"),
     }
     Ok(())
 }
@@ -555,7 +552,7 @@ async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_u
 async fn status_cmd(paths: &Paths) -> Result<()> {
     let list = guest::status(paths).await;
     if list.is_empty() {
-        println!("{}", muted("参加している共有はありません（arce share join <招待>）"));
+        println!("{}", muted("You haven't joined any shares (arce share join <invite>)"));
         return Ok(());
     }
     for s in list {
@@ -563,19 +560,21 @@ async fn status_cmd(paths: &Paths) -> Result<()> {
         let who = if r.owner_name.is_empty() { r.owner_id.clone() } else { r.owner_name.clone() };
         match (r.state, &s.grant) {
             (GuestState::Pending, _) => {
-                println!("{} {} {}", accent(&pad(&who, 20)), amber("承認待ち"), faint(&r.request_id));
+                println!("{} {} {}", accent(&pad(&who, 20)), amber("pending approval"), faint(&r.request_id));
             }
             (GuestState::Active, Ok(Some(g))) => {
-                println!("{} {} {}", accent(&pad(&who, 20)), state_painted(g.state), faint(&format!("プロバイダ {}", r.provider_id)));
+                println!("{} {} {}", accent(&pad(&who, 20)), state_painted(g.state), faint(&format!("provider {}", r.provider_id)));
                 println!("    {}", describe_scope(&g.scope));
                 let remaining = group(g.usage.remaining_tokens);
-                let window =
-                    g.usage.window_ends_at.map_or("（全期間の予算）".to_string(), |t| format!("枠の終わり {}", fmt_time(t)));
-                println!("    残り {remaining} / {} トークン · {window} · 期限 {}", group(g.scope.budget.tokens), fmt_time(g.expires_at));
+                let window = g
+                    .usage
+                    .window_ends_at
+                    .map_or("(budget for the whole grant)".to_string(), |t| format!("allowance ends {}", fmt_time(t)));
+                println!("    {remaining} / {} tokens left · {window} · expires {}", group(g.scope.budget.tokens), fmt_time(g.expires_at));
             }
-            (GuestState::Active, Ok(None)) => println!("{} {}", accent(&pad(&who, 20)), muted("様子を読めませんでした")),
+            (GuestState::Active, Ok(None)) => println!("{} {}", accent(&pad(&who, 20)), muted("couldn't read the status")),
             (GuestState::Active, Err(e)) => {
-                println!("{} {} {}", accent(&pad(&who, 20)), red("使えません"), faint(&format!("プロバイダ {}", r.provider_id)));
+                println!("{} {} {}", accent(&pad(&who, 20)), red("unusable"), faint(&format!("provider {}", r.provider_id)));
                 println!("    {e}");
             }
         }

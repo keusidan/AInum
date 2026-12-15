@@ -31,7 +31,7 @@ pub enum SpoolOp {
 
 /// Leaves [op] for the agent. File names sort in the order the ops were made.
 pub fn push(dir: &Path, op: &SpoolOp) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("{} を作れません", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("Can't create {}", dir.display()))?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let name = format!("{nanos:039}-{:08x}.json", rand::random::<u32>());
     super::write_private(&dir.join(name), serde_json::to_string(op)?.as_bytes())

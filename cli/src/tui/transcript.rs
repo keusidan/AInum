@@ -374,7 +374,7 @@ fn diff_lines(styles: &Styles, diff: &str, max_rows: usize, expanded: bool) -> V
         out.push(Line::from(Span::styled((*l).to_string(), st)));
     }
     if all.len() > limit {
-        out.push(Line::from(Span::styled(format!("… ほか {} 行（Ctrl+O で全部）", all.len() - limit), styles.fg(Token::Faint))));
+        out.push(Line::from(Span::styled(format!("… {} more lines (Ctrl+O for all)", all.len() - limit), styles.fg(Token::Faint))));
     }
     out
 }
@@ -388,7 +388,7 @@ fn render_block(b: &Block, ctx: &Ctx) -> Vec<Line<'static>> {
             let mut lines: Vec<Line<'static>> =
                 text.split('\n').map(|l| Line::from(Span::styled(l.to_string(), st.fg(Token::Ink)))).collect();
             if *queued && let Some(first) = lines.first_mut() {
-                first.spans.push(Span::styled("  （順番待ち）", st.fg(Token::Faint)));
+                first.spans.push(Span::styled("  (queued)", st.fg(Token::Faint)));
             }
             let (a, r) = prefix(st, "›", Token::Accent);
             wrap_with_prefix(&lines, w, &a, &r)
@@ -418,7 +418,7 @@ fn render_block(b: &Block, ctx: &Ctx) -> Vec<Line<'static>> {
                 None => {
                     let spin = SPINNER[ctx.spinner % SPINNER.len()];
                     let head = thinking_headline(text);
-                    let line = format!("{spin} 考えています… {}秒", started.elapsed().as_secs());
+                    let line = format!("{spin} Thinking… {}s", started.elapsed().as_secs());
                     let mut spans = vec![Span::styled(line, st.fg(Token::Accent2))];
                     if !head.is_empty() {
                         spans.push(Span::styled(format!("  {}", truncate(&head, w.saturating_sub(28).max(8))), st.fg(Token::Faint)));
@@ -427,7 +427,10 @@ fn render_block(b: &Block, ctx: &Ctx) -> Vec<Line<'static>> {
                 }
                 Some(s) => {
                     let chars = text.chars().count();
-                    out.push(Line::from(Span::styled(format!("◇ 思考 {s:.1}秒 · {} 文字", thousands(chars as u64)), st.fg(Token::Faint))));
+                    out.push(Line::from(Span::styled(
+                        format!("◇ Thought for {s:.1}s · {} chars", thousands(chars as u64)),
+                        st.fg(Token::Faint),
+                    )));
                 }
             }
             if ctx.expanded && !text.trim().is_empty() {
@@ -502,7 +505,7 @@ fn render_block(b: &Block, ctx: &Ctx) -> Vec<Line<'static>> {
             wrap_with_prefix(&lines, w, &Span::styled("│ ", st.fg(Token::Line)), &Span::styled("│ ", st.fg(Token::Line)))
         }
         Block::Plan { items } => {
-            let mut out = vec![Line::from(Span::styled("計画", st.bold(Token::Accent)))];
+            let mut out = vec![Line::from(Span::styled("Plan", st.bold(Token::Accent)))];
             for it in items {
                 let (mark, tok) = match it.status.as_str() {
                     "completed" => ("☑", Token::Green),
@@ -544,9 +547,9 @@ fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> 
     let cols = X_MARK[0].chars().count();
     let info: Vec<Line<'static>> = vec![
         Line::from(vec![Span::styled("AInum", st.bold(Token::Ink)), Span::styled(format!("  cli {}", w.version), st.fg(Token::Faint))]),
-        Line::from(Span::styled(format!("モデル  {}", w.model), st.fg(Token::Muted))),
-        Line::from(Span::styled(format!("場所    {}", w.cwd), st.fg(Token::Muted))),
-        Line::from(Span::styled("/ でコマンド · @ でファイル · ! でシェル · ? でキー一覧", st.fg(Token::Faint))),
+        Line::from(Span::styled(format!("Model   {}", w.model), st.fg(Token::Muted))),
+        Line::from(Span::styled(format!("Folder  {}", w.cwd), st.fg(Token::Muted))),
+        Line::from(Span::styled("/ commands · @ files · ! shell · ? keys", st.fg(Token::Faint))),
         Line::default(),
     ];
     for (i, row) in X_MARK.iter().enumerate() {
@@ -566,10 +569,10 @@ fn welcome_lines(st: &Styles, w: &Welcome, width_: usize) -> Vec<Line<'static>> 
     }
     if w.demo {
         out.push(Line::default());
-        out.push(Line::from(Span::styled("いまはデモのモデルです。Ctrl+L か /provider で本物のモデルをつなげます。", st.fg(Token::Amber))));
+        out.push(Line::from(Span::styled("This is the demo model. Connect a real model with Ctrl+L or /provider", st.fg(Token::Amber))));
     }
     if !w.instructions.is_empty() {
-        out.push(Line::from(Span::styled(format!("指示ファイル  {}", w.instructions.join(", ")), st.fg(Token::Faint))));
+        out.push(Line::from(Span::styled(format!("Instruction files  {}", w.instructions.join(", ")), st.fg(Token::Faint))));
     }
     out.into_iter().flat_map(|l| wrap_line(&l, width_)).collect()
 }
@@ -596,10 +599,10 @@ mod tests {
         let st = styles();
         let wl = Welcome::default();
         let mut t = Transcript::new();
-        t.push(Block::User { text: "こんにちは\n二行目".into(), queued: false });
-        t.push(Block::Assistant { text: "**はい**、どうぞ".into(), streaming: false });
+        t.push(Block::User { text: "hello\nsecond line".into(), queued: false });
+        t.push(Block::Assistant { text: "**yes**, go ahead".into(), streaming: false });
         let lines = texts(&t.lines(&ctx(&st, 40, &wl)));
-        assert_eq!(lines, vec!["› こんにちは", "  二行目", "", "◆ はい、どうぞ"]);
+        assert_eq!(lines, vec!["› hello", "  second line", "", "◆ yes, go ahead"]);
     }
 
     #[test]
@@ -659,7 +662,7 @@ mod tests {
         });
         let lines = texts(&t.lines(&ctx(&st, 80, &wl)));
         assert!(lines.iter().any(|l| l.trim() == "- old"));
-        assert!(lines.iter().any(|l| l.contains("ほか 48 行")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("48 more lines")), "{lines:?}");
         let mut c = ctx(&st, 80, &wl);
         c.expanded = true;
         let lines = texts(&t.lines(&c));
@@ -674,11 +677,11 @@ mod tests {
         t.append_reasoning("**Plan the edit**\nmore");
         let lines = texts(&t.lines(&ctx(&st, 80, &wl)));
         assert_eq!(lines.len(), 1);
-        assert!(lines[0].starts_with("⠋ 考えています… 0秒"));
+        assert!(lines[0].starts_with("⠋ Thinking… 0s"));
         assert!(lines[0].contains("Plan the edit"));
         t.close_open();
         let lines = texts(&t.lines(&ctx(&st, 80, &wl)));
-        assert!(lines[0].starts_with("◇ 思考"));
+        assert!(lines[0].starts_with("◇ Thought"));
     }
 
     #[test]

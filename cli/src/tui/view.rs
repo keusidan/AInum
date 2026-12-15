@@ -46,7 +46,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let styles = app.styles;
     f.render_widget(Block::default().style(styles.base()), area);
     if area.width < HARD_MIN.0 || area.height < HARD_MIN.1 {
-        let msg = format!("画面が小さすぎます（{MIN_WIDTH}x{MIN_HEIGHT} 以上）");
+        let msg = format!("Screen too small (needs {MIN_WIDTH}x{MIN_HEIGHT} or more)");
         f.render_widget(Paragraph::new(truncate(&msg, area.width as usize)).style(styles.fg(Token::Amber)), area);
         return;
     }
@@ -104,7 +104,7 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App) {
     let cwd = app.snap.cwd.display().to_string();
     let branch = app.snap.branch.as_ref().map(|b| format!("  ⎇ {b}")).unwrap_or_default();
     let model = &app.snap.model;
-    let badge = if app.snap.model_local { "ローカル" } else { "リモート" };
+    let badge = if app.snap.model_local { "local" } else { "remote" };
     let right_w = width(model) + width(badge) + 5;
     let room = w.saturating_sub(width(" AInum ") + width(&branch) + right_w + 2);
     left.push(Span::styled(truncate_middle(&cwd, room.max(8)), st.fg(Token::Muted)));
@@ -156,7 +156,7 @@ fn draw_transcript(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     if view.pill {
-        let text = " ↓ 新しい出力（End で末尾へ） ";
+        let text = " ↓ New output (End to go to the bottom) ";
         let w = width(text) as u16;
         if area.width > w + 2 {
             let r = Rect { x: area.x + area.width.saturating_sub(w + 2), y: area.y + area.height - 1, width: w, height: 1 };
@@ -175,9 +175,9 @@ fn section(st: &Styles, title: &str) -> Line<'static> {
 pub fn sidebar_lines(app: &App, w: usize) -> Vec<Line<'static>> {
     let st = &app.styles;
     let mut out: Vec<Line<'static>> = vec![];
-    out.push(section(st, "触ったファイル"));
+    out.push(section(st, "Files touched"));
     if app.touched.is_empty() {
-        out.push(Line::from(Span::styled("（まだありません）", st.fg(Token::Faint))));
+        out.push(Line::from(Span::styled("(none yet)", st.fg(Token::Faint))));
     }
     for t in app.touched.iter().rev().take(12) {
         let counts = format!(" +{} -{}", t.added, t.removed);
@@ -189,9 +189,9 @@ pub fn sidebar_lines(app: &App, w: usize) -> Vec<Line<'static>> {
         ]));
     }
     out.push(Line::default());
-    out.push(section(st, "計画"));
+    out.push(section(st, "Plan"));
     if app.plan.is_empty() {
-        out.push(Line::from(Span::styled("（なし）", st.fg(Token::Faint))));
+        out.push(Line::from(Span::styled("(none)", st.fg(Token::Faint))));
     }
     for p in &app.plan {
         let (mark, tok) = match p.status.as_str() {
@@ -205,7 +205,7 @@ pub fn sidebar_lines(app: &App, w: usize) -> Vec<Line<'static>> {
         ]));
     }
     out.push(Line::default());
-    out.push(section(st, "コンテキスト"));
+    out.push(section(st, "Context"));
     match app.snap.context {
         Some((used, window)) if window > 0 => {
             let pct = (used * 100 / window).min(100) as usize;
@@ -226,9 +226,9 @@ pub fn sidebar_lines(app: &App, w: usize) -> Vec<Line<'static>> {
             out.push(Line::from(Span::styled(format!("{} / {}", thousands(used), thousands(window)), st.fg(Token::Faint))));
         }
         Some((used, _)) => {
-            out.push(Line::from(Span::styled(format!("{} トークン（上限は不明）", thousands(used)), st.fg(Token::Faint))));
+            out.push(Line::from(Span::styled(format!("{} tokens (limit unknown)", thousands(used)), st.fg(Token::Faint))));
         }
-        None => out.push(Line::from(Span::styled("（まだ計っていません）", st.fg(Token::Faint)))),
+        None => out.push(Line::from(Span::styled("(not measured yet)", st.fg(Token::Faint)))),
     }
     out
 }
@@ -282,8 +282,8 @@ fn draw_dock(f: &mut Frame, area: Rect, app: &App) {
 fn draw_popup(f: &mut Frame, area: Rect, p: &Popup, st: &Styles) {
     f.render_widget(Clear, area);
     let title = match p.kind {
-        PopupKind::Slash => " コマンド ",
-        PopupKind::File => " ファイル ",
+        PopupKind::Slash => " Commands ",
+        PopupKind::File => " Files ",
     };
     let block = Block::default()
         .borders(Borders::ALL)
@@ -338,9 +338,9 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App, rows: usize) {
         Token::Line
     };
     let title = if shell {
-        Span::styled(" シェル（Enter で実行・承認なし） ", st.bold(Token::Amber))
+        Span::styled(" Shell (Enter runs it, no approval) ", st.bold(Token::Amber))
     } else if app.busy() && focus {
-        Span::styled(" 返信中: Enter は順番待ち · Esc で止める ", st.fg(Token::Muted))
+        Span::styled(" Replying: Enter queues · Esc stops ", st.fg(Token::Muted))
     } else {
         Span::styled("", st.fg(Token::Muted))
     };
@@ -356,7 +356,7 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App, rows: usize) {
     if text.is_empty() {
         lines.push(Line::from(vec![
             Span::styled("› ", st.bold(Token::Accent)),
-            Span::styled(truncate("メッセージを入力 · / コマンド · @ ファイル · ! シェル · ? キー一覧", w), st.fg(Token::Faint)),
+            Span::styled(truncate("Type a message · / commands · @ files · ! shell · ? keys", w), st.fg(Token::Faint)),
         ]));
     } else {
         for (i, r) in ed_rows.iter().enumerate().skip(first).take(rows) {
@@ -386,7 +386,7 @@ pub fn status_line(app: &App, w: usize) -> Line<'static> {
     let mut left: Vec<Span<'static>> = vec![
         Span::styled(format!(" {} ", mode.as_str()), st.on(Token::Bg, mode_token(mode)).add_modifier(Modifier::BOLD)),
         Span::styled(
-            format!(" {}", if app.snap.model_local { "ローカル" } else { "リモート" }),
+            format!(" {}", if app.snap.model_local { "local" } else { "remote" }),
             st.fg(if app.snap.model_local { Token::Green } else { Token::Amber }),
         ),
     ];
@@ -402,30 +402,30 @@ pub fn status_line(app: &App, w: usize) -> Line<'static> {
     }
     if app.busy() {
         if let Some(t) = app.tokens_per_sec {
-            left.push(Span::styled(format!("  約{t:.0} tok/s"), st.fg(Token::Muted)));
+            left.push(Span::styled(format!("  ~{t:.0} tok/s"), st.fg(Token::Muted)));
         }
         left.push(Span::styled(
-            format!("  {} {}", SPINNER[app.spinner % SPINNER.len()], app.status_text.clone().unwrap_or_else(|| "返信中".into())),
+            format!("  {} {}", SPINNER[app.spinner % SPINNER.len()], app.status_text.clone().unwrap_or_else(|| "replying".into())),
             st.fg(Token::Accent2),
         ));
     } else if let Some(t) = app.tokens_per_sec {
         left.push(Span::styled(format!("  {t:.0} tok/s"), st.fg(Token::Faint)));
     }
     if !app.queue.is_empty() {
-        left.push(Span::styled(format!("  待ち {}", app.queue.len()), st.fg(Token::Amber)));
+        left.push(Span::styled(format!("  queued {}", app.queue.len()), st.fg(Token::Amber)));
     }
     let used: usize = left.iter().map(|s| width(&s.content)).sum();
     // the right side: a message, the quit hint or the key hints, whichever fits
     let right_text = if app.quit_armed() {
-        "もう一度 Ctrl+C で終了".to_string()
+        "Press Ctrl+C again to quit".to_string()
     } else if let Some(m) = app.message() {
         m.to_string()
     } else if app.approval.is_some() {
-        "y 今回だけ · s この実行の間 · n 断る · d 全文 · Esc 断る".to_string()
+        "y this time · s for this run · n deny · d full text · Esc deny".to_string()
     } else if app.busy() {
-        "Esc 止める · Enter 順番待ち".to_string()
+        "Esc stop · Enter queue".to_string()
     } else {
-        "? キー · Ctrl+P パレット · Shift+Tab モード · Ctrl+B 横の欄".to_string()
+        "? keys · Ctrl+P palette · Shift+Tab mode · Ctrl+B sidebar".to_string()
     };
     let room = w.saturating_sub(used + 2);
     let right = truncate(&right_text, room);
@@ -500,14 +500,14 @@ mod tests {
         let (rows, _) = draw_rows(&mut a, 80, 24);
         let all = rows.join("\n");
         assert!(rows[0].contains("AInum") && rows[0].contains("/work/app") && rows[0].contains("⎇ main"), "{all}");
-        assert!(rows[0].contains("ollama|llama3.1:8b") && rows[0].contains("ローカル"), "{all}");
+        assert!(rows[0].contains("ollama|llama3.1:8b") && rows[0].contains("local"), "{all}");
         // the splash is the first thing in the conversation
         assert!(all.contains("██╗  ██╗"), "{all}");
         // the input box sits above the status bar, three rows high when empty
         assert!(rows[20].starts_with('┌') && rows[22].starts_with('└'), "{all}");
-        assert!(rows[21].contains("メッセージを入力"), "{all}");
+        assert!(rows[21].contains("Type a message"), "{all}");
         let status = &rows[23];
-        assert!(status.contains("ask") && status.contains("ctx 32%") && status.contains("ローカル"), "{status}");
+        assert!(status.contains("ask") && status.contains("ctx 32%") && status.contains("local"), "{status}");
         assert!(rows.iter().all(|r| width(r) == 80), "every row is exactly 80 columns: {all}");
     }
 
@@ -516,28 +516,28 @@ mod tests {
         let mut a = app_with(sample());
         a.on_ui(UiEvent::ToolStart { name: "edit_file".into(), summary: "src/net.rs (+12 -2)".into() });
         a.on_ui(UiEvent::ToolEnd { name: "edit_file".into(), ok: true, summary: "ok".into() });
-        a.on_ui(UiEvent::Plan(vec![crate::ui::PlanItem { step: "テストを書く".into(), status: "in_progress".into() }]));
+        a.on_ui(UiEvent::Plan(vec![crate::ui::PlanItem { step: "write tests".into(), status: "in_progress".into() }]));
         let (rows, _) = draw_rows(&mut a, 120, 40);
-        assert!(!rows.join("\n").contains("触ったファイル"), "hidden by default");
+        assert!(!rows.join("\n").contains("Files touched"), "hidden by default");
         a.sidebar = true;
         let (rows, _) = draw_rows(&mut a, 120, 40);
         let all = rows.join("\n");
-        assert!(all.contains("触ったファイル") && all.contains("src/net.rs") && all.contains("+12"), "{all}");
-        assert!(all.contains("計画") && all.contains("テストを書く"), "{all}");
-        assert!(all.contains("コンテキスト") && all.contains("32%") && all.contains("42,000 / 128,000"), "{all}");
+        assert!(all.contains("Files touched") && all.contains("src/net.rs") && all.contains("+12"), "{all}");
+        assert!(all.contains("Plan") && all.contains("write tests"), "{all}");
+        assert!(all.contains("Context") && all.contains("32%") && all.contains("42,000 / 128,000"), "{all}");
         assert!(rows.iter().all(|r| width(r) == 120), "{all}");
         // narrower than 100 columns the sidebar hides itself even when it is on
         let (rows, _) = draw_rows(&mut a, 99, 30);
-        assert!(!rows.join("\n").contains("触ったファイル"));
+        assert!(!rows.join("\n").contains("Files touched"));
         let (rows, _) = draw_rows(&mut a, 100, 30);
-        assert!(rows.join("\n").contains("触ったファイル"));
+        assert!(rows.join("\n").contains("Files touched"));
     }
 
     #[test]
     fn a_screen_that_is_too_small_says_so() {
         let mut a = app_with(sample());
         let (rows, _) = draw_rows(&mut a, 20, 5);
-        assert!(rows.join("").contains("小さすぎ"), "{rows:?}");
+        assert!(rows.join("").contains("too small"), "{rows:?}");
         // a tight but usable terminal still draws the input and the status bar
         let (rows, _) = draw_rows(&mut a, 40, 10);
         assert!(rows[9].contains("ask"), "{rows:?}");
@@ -582,7 +582,7 @@ mod tests {
                 tool: "run_command".into(),
                 title: "$ rm -rf target && cargo build --release".into(),
                 detail: String::new(),
-                reason: "設定の規則で確認します".into(),
+                reason: "a settings rule asks to confirm".into(),
                 can_remember: false,
                 kind: ToolKind::Command,
                 outside: false,
@@ -592,12 +592,12 @@ mod tests {
         });
         let (rows, t) = draw_rows(&mut a, 80, 24);
         let all = rows.join("\n");
-        let top = rows.iter().position(|r| r.contains("確認: run_command")).expect(&all);
+        let top = rows.iter().position(|r| r.contains("Confirm: run_command")).expect(&all);
         let input = rows.iter().rposition(|r| r.starts_with('┌')).unwrap();
         assert!(top < input, "the dialog is above the input: {all}");
         assert!(all.contains("$ rm -rf target && cargo build --release") && all.contains("cwd: /work/app"), "{all}");
         assert!(all.contains("[y]") && all.contains("[n]") && !all.contains("[s]"), "{all}");
-        assert!(rows[23].contains("y 今回だけ"), "the status bar lists the keys: {}", rows[23]);
+        assert!(rows[23].contains("y this time"), "the status bar lists the keys: {}", rows[23]);
         // the input has no cursor while the dialog has the focus
         assert!(t.backend().buffer().area.height == 24);
     }
@@ -613,7 +613,7 @@ mod tests {
         let at = rows.iter().position(|r| r.contains("/settings")).expect(&all);
         let input = rows.iter().rposition(|r| r.starts_with('┌')).unwrap();
         assert!(at < input, "{all}");
-        assert!(rows.iter().any(|r| r.contains("コマンド")), "{all}");
+        assert!(rows.iter().any(|r| r.contains("Commands")), "{all}");
     }
 
     #[test]
@@ -637,24 +637,24 @@ mod tests {
     fn following_the_bottom_and_the_new_output_pill() {
         let mut a = app_with(sample());
         for i in 0..60 {
-            reply_with(&mut a, &format!("行 {i}\n\n"));
+            reply_with(&mut a, &format!("line {i}\n\n"));
         }
         let (rows, _) = draw_rows(&mut a, 80, 24);
         let all = rows.join("\n");
-        assert!(all.contains("行 59"), "following the bottom: {all}");
-        assert!(!all.contains("新しい出力"));
+        assert!(all.contains("line 59"), "following the bottom: {all}");
+        assert!(!all.contains("New output"));
         // scroll up: the text stays where it is and the pill appears when more arrives
         a.on_key(key(KeyCode::PageUp));
         let (rows, _) = draw_rows(&mut a, 80, 24);
-        assert!(!rows.join("\n").contains("行 59"));
-        reply_with(&mut a, "さらに\n\n");
+        assert!(!rows.join("\n").contains("line 59"));
+        reply_with(&mut a, "further\n\n");
         let (rows, _) = draw_rows(&mut a, 80, 24);
-        assert!(rows.join("\n").contains("新しい出力"), "{}", rows.join("\n"));
+        assert!(rows.join("\n").contains("New output"), "{}", rows.join("\n"));
         // End returns to the bottom and the pill goes
         a.on_key(key(KeyCode::End));
         let (rows, _) = draw_rows(&mut a, 80, 24);
         let all = rows.join("\n");
-        assert!(all.contains("さらに") && !all.contains("新しい出力"), "{all}");
+        assert!(all.contains("further") && !all.contains("New output"), "{all}");
     }
 
     #[test]
@@ -666,13 +666,13 @@ mod tests {
         a.on_key(key(KeyCode::Enter));
         a.tokens_per_sec = Some(42.0);
         let line = ansi_plain(&status_line(&a, 100));
-        assert!(line.contains("待ち 1") && line.contains("42 tok/s") && line.contains("返信中"), "{line}");
+        assert!(line.contains("queued 1") && line.contains("42 tok/s") && line.contains("replying"), "{line}");
         let mut b = app_with(sample());
         b.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
         let line = ansi_plain(&status_line(&b, 100));
-        assert!(line.contains("もう一度 Ctrl+C"), "{line}");
+        assert!(line.contains("Ctrl+C again"), "{line}");
         let remote = app_with(Snapshot { model_local: false, ..sample() });
-        assert!(ansi_plain(&status_line(&remote, 100)).contains("リモート"));
+        assert!(ansi_plain(&status_line(&remote, 100)).contains("remote"));
     }
 
     fn ansi_plain(l: &Line<'_>) -> String {

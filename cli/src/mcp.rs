@@ -83,7 +83,7 @@ impl Client {
         client
             .request("initialize", json!({ "protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": { "name": "arce-ai-cli", "version": env!("CARGO_PKG_VERSION") } }))
             .await
-            .with_context(|| format!("{} の初期化に失敗しました", server.id))?;
+            .with_context(|| format!("failed to initialize {}", server.id))?;
         client.notify("notifications/initialized", json!({})).await?;
         let mut cursor: Option<String> = None;
         loop {
@@ -147,9 +147,9 @@ impl StdioTransport {
         for (k, v) in &server.env {
             cmd.env(k, fill(v));
         }
-        let mut child = cmd.spawn().with_context(|| format!("MCP サーバー {} を始められません（{}）", server.id, server.command))?;
-        let stdin = child.stdin.take().ok_or_else(|| anyhow!("stdin がありません"))?;
-        let stdout = child.stdout.take().ok_or_else(|| anyhow!("stdout がありません"))?;
+        let mut child = cmd.spawn().with_context(|| format!("cannot start MCP server {} ({})", server.id, server.command))?;
+        let stdin = child.stdin.take().ok_or_else(|| anyhow!("no stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| anyhow!("no stdout"))?;
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let reader_pending = pending.clone();
         tokio::spawn(async move {
@@ -162,7 +162,7 @@ impl StdioTransport {
                 }
                 if let Some(tx) = reader_pending.lock().await.remove(&id) {
                     let r = match v.get("error") {
-                        Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("MCP のエラー").to_string()),
+                        Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("MCP error").to_string()),
                         None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                     };
                     let _ = tx.send(r);
@@ -170,7 +170,7 @@ impl StdioTransport {
             }
             // the server ended: everyone waiting gets an error
             for (_, tx) in reader_pending.lock().await.drain() {
-                let _ = tx.send(Err("MCP サーバーが終了しました".into()));
+                let _ = tx.send(Err("the MCP server exited".into()));
             }
         });
         Ok(StdioTransport { stdin: Mutex::new(stdin), pending, next: AtomicU64::new(1), _child: child })
@@ -188,9 +188,9 @@ impl StdioTransport {
         match tokio::time::timeout(client.timeout, rx).await {
             Err(_) => {
                 self.pending.lock().await.remove(&id);
-                bail!("MCP サーバー {} が {} 秒以内に答えませんでした", client.id, client.timeout.as_secs())
+                bail!("MCP server {} did not answer within {}s", client.id, client.timeout.as_secs())
             }
-            Ok(Err(_)) => bail!("MCP サーバー {} との接続が切れました", client.id),
+            Ok(Err(_)) => bail!("lost the connection to MCP server {}", client.id),
             Ok(Ok(Err(e))) => bail!("{e}"),
             Ok(Ok(Ok(v))) => Ok(v),
         }
@@ -200,12 +200,12 @@ impl StdioTransport {
 impl Http {
     async fn start(server: &McpServer, timeout: Duration) -> Result<Http> {
         let url =
-            url::Url::parse(&server.url).with_context(|| format!("MCP サーバー {} の url「{}」が読めません", server.id, server.url))?;
+            url::Url::parse(&server.url).with_context(|| format!("MCP server {} has an invalid url \"{}\"", server.id, server.url))?;
         let http = reqwest::Client::builder()
             .timeout(timeout)
             .user_agent(concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")))
             .build()
-            .context("HTTP クライアントを始められません")?;
+            .context("cannot start the HTTP client")?;
         Ok(Http { http, url, next: AtomicU64::new(1) })
     }
 
@@ -213,7 +213,7 @@ impl Http {
     async fn notify(&self, msg: Value) -> Result<()> {
         let r = self.http.post(self.url.as_str()).json(&msg).send().await?;
         if !r.status().is_success() && r.status() != reqwest::StatusCode::ACCEPTED {
-            bail!("MCP サーバーが {} を答えました", r.status());
+            bail!("the MCP server answered {}", r.status());
         }
         Ok(())
     }
@@ -224,7 +224,7 @@ impl Http {
         let r = self.http.post(self.url.as_str()).json(&msg).send().await?;
         let status = r.status();
         if !status.is_success() {
-            bail!("MCP サーバー {} が {} を答えました", client.id, status);
+            bail!("MCP server {} answered {}", client.id, status);
         }
         let body = r.text().await?;
         // the answer may be plain JSON or a server-sent event stream (one `data:` line per event)
@@ -233,9 +233,9 @@ impl Http {
         } else {
             body.lines().filter_map(|l| l.strip_prefix("data:").map(str::trim)).find(|l| l.starts_with('{')).unwrap_or("").to_string()
         };
-        let v: Value = serde_json::from_str(&text).with_context(|| format!("MCP サーバー {} の答えが読めません", client.id))?;
+        let v: Value = serde_json::from_str(&text).with_context(|| format!("cannot read the answer from MCP server {}", client.id))?;
         match v.get("error") {
-            Some(e) => bail!("{}", e.get("message").and_then(Value::as_str).unwrap_or("MCP のエラー")),
+            Some(e) => bail!("{}", e.get("message").and_then(Value::as_str).unwrap_or("MCP error")),
             None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
         }
     }
@@ -282,7 +282,7 @@ impl Manager {
         let mut errors = vec![];
         for s in servers.iter().filter(|s| s.enabled && (!s.command.is_empty() || !s.url.is_empty())) {
             if !crate::secrets::valid_id(&s.id) {
-                errors.push(format!("MCP サーバーの id「{}」は使えません", s.id));
+                errors.push(format!("MCP server id \"{}\" cannot be used", s.id));
                 continue;
             }
             match Client::start(s, fill, timeout).await {
@@ -350,13 +350,13 @@ impl Manager {
             .take(30)
             .map(|t| format!("{} — {}", t.full_name(), t.description.lines().next().unwrap_or("")))
             .collect();
-        if hits.is_empty() { "（見つかりません。別の語で探してください）".into() } else { hits.join("\n") }
+        if hits.is_empty() { "(nothing found. Try other words)".into() } else { hits.join("\n") }
     }
 
     pub fn describe(&self, name: &str) -> String {
         match self.find_tool(name) {
             Some((_, t)) => json!({ "name": t.full_name(), "description": t.description, "parameters": t.schema }).to_string(),
-            None => format!("{name} という MCP の道具はありません（mcp_find で探せます）"),
+            None => format!("there is no MCP tool named {name} (search with mcp_find)"),
         }
     }
 }

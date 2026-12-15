@@ -184,8 +184,8 @@ pub enum Scope {
 impl Scope {
     pub fn label(self) -> &'static str {
         match self {
-            Scope::User => "ユーザー",
-            Scope::Project => "プロジェクト",
+            Scope::User => "user",
+            Scope::Project => "project",
         }
     }
 }
@@ -468,17 +468,17 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
                 Ok(_) => {
                     c.settings.model = model.clone();
                     remember_model(&c, &model);
-                    let mut msg = format!("モデル → {model}");
+                    let mut msg = format!("Model → {model}");
                     if save {
                         match settings::persist(&c.paths.settings_file(), "model", Value::String(model.clone())) {
-                            Ok(()) => msg.push_str("（既定にしました）"),
+                            Ok(()) => msg.push_str(" (set as default)"),
                             Err(e) => {
                                 end = JobEnd::Failed;
-                                c.ui.notice(Level::Error, &format!("既定として保存できませんでした: {e:#}"));
+                                c.ui.notice(Level::Error, &format!("Could not save as the default: {e:#}"));
                             }
                         }
                     } else {
-                        msg.push_str("（この実行の間だけ）");
+                        msg.push_str(" (for this run only)");
                     }
                     let _ = tx.send(AppEvent::System(msg));
                 }
@@ -545,14 +545,14 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
     check_scope(key, scope, trusted)?;
     if settings::is_share_key(key) {
         settings::set_share_value(&c.paths, key, value.clone())?;
-        return Ok(format!("{key} = {value}（ユーザーの設定ファイルに書きました）"));
+        return Ok(format!("{key} = {value} (written to the user settings file)"));
     }
     if settings::is_cli_only(key) {
         if !value.is_boolean() {
-            anyhow::bail!("{key} は true か false です");
+            anyhow::bail!("{key} must be true or false");
         }
         settings::persist(&file, key, value.clone())?;
-        return Ok(format!("{key} = {value}（{}の設定ファイルに書きました）", scope.label()));
+        return Ok(format!("{key} = {value} (written to the {} settings file)", scope.label()));
     }
     let next = settings::set_json(&c.settings, key, value.clone())?;
     settings::persist(&file, key, value.clone())?;
@@ -561,22 +561,22 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
         c.perms.mode = c.settings.mode;
     }
     if key.starts_with("ui.theme") {
-        return Ok(format!("{key} = {value}（{}に書きました。色は次に起動したときから変わります）", scope.label()));
+        return Ok(format!("{key} = {value} (written to the {} settings. Colors change from the next start)", scope.label()));
     }
-    Ok(format!("{key} = {value}（{}に書きました）", scope.label()))
+    Ok(format!("{key} = {value} (written to the {} settings)", scope.label()))
 }
 
 /// Refuses a write the trust rules do not allow: an untrusted project's file may not set what the
 /// shared policy blocks (destinations, permissions, hooks, MCP, search, secrets).
 pub fn check_scope(key: &str, scope: Scope, project_trusted: bool) -> anyhow::Result<()> {
     if scope == Scope::Project && settings::is_share_key(key) {
-        anyhow::bail!("{key} はユーザーの設定ファイルにだけ書けます（プロジェクトの設定では共有を動かせません）");
+        anyhow::bail!("{key} can only be written to the user settings file (project settings cannot control sharing)");
     }
     if scope == Scope::Project && !project_trusted {
         let top = key.split('.').next().unwrap_or(key);
         if settings::UNTRUSTED_BLOCKED.contains(&top) {
             anyhow::bail!(
-                "{key} は、信頼していないプロジェクトには書けません（送り先や実行するものを決める設定です。`arce trust` で信頼してください）"
+                "{key} cannot be written to an untrusted project (it sets destinations or what runs. Trust the project with `arce trust`)"
             );
         }
     }
@@ -591,7 +591,7 @@ pub fn probe_provider(tx: UnboundedSender<AppEvent>, p: crate::provider::Provide
         let result = match result {
             Ok(Ok(models)) => Ok(Probe { millis: started.elapsed().as_millis(), models }),
             Ok(Err(e)) => Err(format!("{e:#}")),
-            Err(_) => Err("時間切れです（40 秒）".into()),
+            Err(_) => Err("Timed out (40s)".into()),
         };
         let _ = tx.send(AppEvent::Probe { id: p.id.clone(), result });
     });

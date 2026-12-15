@@ -128,7 +128,7 @@ impl Overlay {
             Overlay::Permissions(p) => match p.handle_key(key) {
                 PickerKey::Close => Out::close(),
                 PickerKey::Select => match p.selected().map(|i| i.value.clone()) {
-                    Some(PermRow::Mode(_)) if ctx.busy => Out::message("返信中はモードを替えられません"),
+                    Some(PermRow::Mode(_)) if ctx.busy => Out::message("The mode cannot be changed while a reply is running"),
                     Some(PermRow::Mode(m)) => Out::effect(Effect::SetMode(m)),
                     Some(PermRow::Revoke(tool)) => Out::effect(Effect::Revoke(tool)),
                     _ => Out::stay(),
@@ -149,7 +149,7 @@ impl Overlay {
             Overlay::Sessions(p) => match p.handle_key(key) {
                 PickerKey::Close => Out::close(),
                 PickerKey::Select => match p.selected().map(|i| i.value.clone()) {
-                    Some(_) if ctx.busy => Out::message("返信中は切り替えられません"),
+                    Some(_) if ctx.busy => Out::message("Cannot switch while a reply is running"),
                     Some(id) => Out { close: true, effects: vec![Effect::Resume(id)], ..Out::default() },
                     None => Out::stay(),
                 },
@@ -184,7 +184,7 @@ impl Overlay {
             Overlay::Status(p) => p.set_items(status_rows(ctx.snap)),
             Overlay::Sessions(p) => {
                 p.set_items(session_rows(ctx.sessions));
-                p.empty = if ctx.sessions.is_none() { "読み込み中…".into() } else { "セッションがありません".into() };
+                p.empty = if ctx.sessions.is_none() { "Loading…".into() } else { "No sessions".into() };
             }
             Overlay::Share(p) => p.refresh(ctx.share),
             _ => {}
@@ -216,26 +216,26 @@ impl Overlay {
 
 /// Every key of the full screen: shown by `?` and checked by tests against the real handlers.
 pub const KEYMAP: &[(&str, &str)] = &[
-    ("Enter", "送る（返信中は順番待ちに入れる）"),
-    ("Alt+Enter / Ctrl+J", "改行（行末の \\ のあとの Enter でも）"),
-    ("Esc", "返信を止める · ポップアップを閉じる"),
-    ("Ctrl+C", "返信を止める（続けてもう一度で終了）"),
-    ("Ctrl+D", "終了（入力が空のとき）"),
-    ("/", "コマンドの一覧（入力の先頭で。文字で絞り込み）"),
-    ("@", "ファイルを選んで添付"),
-    ("!", "シェルで実行（入力の先頭で）"),
-    ("Ctrl+P", "コマンドパレット"),
-    ("Ctrl+L", "モデルを選ぶ（/model）"),
-    ("F2", "最近使ったモデルへ切り替え"),
-    ("Shift+Tab", "承認モードを替える（ask → auto-edit → plan）"),
-    ("Ctrl+B", "サイドバーを出す・隠す（幅 100 以上）"),
-    ("Ctrl+O", "道具の出力・差分・思考をすべて開く／閉じる"),
-    ("PgUp / PgDn", "会話をスクロール"),
-    ("Home / End", "会話の先頭・末尾へ（入力が空のとき）"),
-    ("Ctrl+Home / Ctrl+End", "会話の先頭・末尾へ"),
-    ("↑ / ↓", "入力の履歴（入力の先頭行・末尾行で）"),
-    ("?", "この一覧（入力が空のとき）"),
-    ("確認の画面", "y 今回だけ · s この実行の間 · n 理由を伝えて断る · d 全文 · R 断って止める · Esc 断る"),
+    ("Enter", "Send (queued while a reply is running)"),
+    ("Alt+Enter / Ctrl+J", "New line (also Enter after a trailing \\)"),
+    ("Esc", "Stop the reply · close a popup"),
+    ("Ctrl+C", "Stop the reply (press again to quit)"),
+    ("Ctrl+D", "Quit (when the input is empty)"),
+    ("/", "Command list (at the start of the input. Type to filter)"),
+    ("@", "Pick a file to attach"),
+    ("!", "Run in the shell (at the start of the input)"),
+    ("Ctrl+P", "Command palette"),
+    ("Ctrl+L", "Choose a model (/model)"),
+    ("F2", "Switch to a recently used model"),
+    ("Shift+Tab", "Change the approval mode (ask → auto-edit → plan)"),
+    ("Ctrl+B", "Show or hide the sidebar (width 100 or more)"),
+    ("Ctrl+O", "Expand or collapse all tool output, diffs and thinking"),
+    ("PgUp / PgDn", "Scroll the conversation"),
+    ("Home / End", "Go to the top or bottom of the conversation (when the input is empty)"),
+    ("Ctrl+Home / Ctrl+End", "Go to the top or bottom of the conversation"),
+    ("↑ / ↓", "Input history (on the first or last line of the input)"),
+    ("?", "This list (when the input is empty)"),
+    ("Approval dialog", "y this time · s for this run · n deny with a reason · d full text · R deny and stop · Esc deny"),
 ];
 
 pub struct Help {
@@ -293,7 +293,7 @@ impl Help {
         }
         out.push(Line::default());
         out.push(Line::from(Span::styled(
-            "日本語の入力中は、文字キーはどこにも割り当てていません（入力が空のときの ? を除く）。",
+            "Letter keys are never shortcuts while you type (except ? when the input is empty)",
             styles.fg(Token::Faint),
         )));
         out
@@ -304,7 +304,7 @@ impl Help {
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(styles.fg(Token::Accent))
-            .title(Span::styled(" キー一覧 ", styles.bold(Token::Accent)))
+            .title(Span::styled(" Keys ", styles.bold(Token::Accent)))
             .style(styles.base());
         let inner = block.inner(area);
         f.render_widget(block, area);
@@ -316,7 +316,7 @@ impl Help {
         while shown.len() < rows {
             shown.push(Line::default());
         }
-        shown.push(Line::from(Span::styled("Esc か ? で閉じる · ↑↓ でスクロール", styles.fg(Token::Faint))));
+        shown.push(Line::from(Span::styled("Esc or ? to close · ↑↓ to scroll", styles.fg(Token::Faint))));
         f.render_widget(Paragraph::new(shown), inner);
     }
 }
@@ -331,21 +331,21 @@ impl Default for Help {
 
 pub fn palette(cmds: &[CmdInfo]) -> Overlay {
     let mut items: Vec<Item<PaletteAction>> = vec![
-        Item::new(PaletteAction::Sidebar, "サイドバーを出す・隠す").detail("Ctrl+B"),
-        Item::new(PaletteAction::Expand, "道具の出力・差分・思考を開く・閉じる").detail("Ctrl+O"),
-        Item::new(PaletteAction::CycleMode, "承認モードを替える").detail("Shift+Tab"),
-        Item::new(PaletteAction::Mouse, "マウスを使う・やめる").detail("ui.mouse"),
-        Item::new(PaletteAction::Help, "キー一覧").detail("?"),
+        Item::new(PaletteAction::Sidebar, "Show or hide the sidebar").detail("Ctrl+B"),
+        Item::new(PaletteAction::Expand, "Expand or collapse tool output, diffs and thinking").detail("Ctrl+O"),
+        Item::new(PaletteAction::CycleMode, "Change the approval mode").detail("Shift+Tab"),
+        Item::new(PaletteAction::Mouse, "Turn the mouse on or off").detail("ui.mouse"),
+        Item::new(PaletteAction::Help, "Keys").detail("?"),
     ];
     for (i, (name, _)) in super::settings_rows::CATEGORIES.iter().enumerate() {
-        items.push(Item::new(PaletteAction::Settings(i), format!("設定: {name}")).detail("/settings"));
+        items.push(Item::new(PaletteAction::Settings(i), format!("Settings: {name}")).detail("/settings"));
     }
     for c in cmds {
         items.push(
             Item::new(PaletteAction::Slash { name: c.name.clone(), takes_arg: c.takes_arg }, c.name.clone()).detail(truncate(&c.desc, 40)),
         );
     }
-    Overlay::Palette(ListPicker::new("コマンドパレット", FilterMode::Always, items).hint("文字で絞り込み · Enter 実行 · Esc 閉じる"))
+    Overlay::Palette(ListPicker::new("Command palette", FilterMode::Always, items).hint("Type to filter · Enter run · Esc close"))
 }
 
 // ---- models -------------------------------------------------------------------------------------
@@ -427,31 +427,31 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
         let mut it =
             Item::new(if m.has_key { ModelRow::Ref(m.r.clone()) } else { ModelRow::Setup(m.pid.clone()) }, label).search(m.r.clone());
         if current {
-            it = it.badge("● 使用中", Token::Accent);
+            it = it.badge("● in use", Token::Accent);
         } else if recent {
-            it = it.badge("最近", Token::Faint);
+            it = it.badge("recent", Token::Faint);
         }
         it = it.badge(if m.local { "local" } else { "remote" }, if m.local { Token::Green } else { Token::Muted });
         if m.fetched {
-            it = it.badge("取得済み", Token::Faint);
+            it = it.badge("fetched", Token::Faint);
         }
         if !m.has_key {
-            it = it.badge("キー未設定 · Enter で設定", Token::Amber).dim(true);
+            it = it.badge("no key · Enter to set", Token::Amber).dim(true);
         }
         if m.context > 0 {
-            it = it.detail(format!("文脈 {}", tokens(m.context)));
+            it = it.detail(format!("context {}", tokens(m.context)));
         }
         items.push(it);
     }
-    items.push(Item::new(ModelRow::AddProvider, "＋ プロバイダを足す…").dim(true));
+    items.push(Item::new(ModelRow::AddProvider, "+ Add a provider…").dim(true));
     items
 }
 
 impl ModelOverlay {
     pub fn new(ctx: &Ctx) -> ModelOverlay {
-        let mut picker = ListPicker::new("モデル", FilterMode::Always, model_rows(ctx))
-            .hint("文字で絞り込み · Enter この実行だけ · Ctrl+S 既定にして保存 · Esc");
-        picker.empty = "モデルがありません（＋ プロバイダを足す）".into();
+        let mut picker = ListPicker::new("Model", FilterMode::Always, model_rows(ctx))
+            .hint("Type to filter · Enter this run only · Ctrl+S save as default · Esc");
+        picker.empty = "No models (+ Add a provider)".into();
         if let Some((p, m)) = ctx.snap.model.split_once('|') {
             picker.select_label(&format!("{p}/{m}"));
         }
@@ -467,14 +467,14 @@ impl ModelOverlay {
         if save {
             return match self.picker.selected().map(|i| i.value.clone()) {
                 Some(ModelRow::Ref(r)) => Out { close: true, effects: vec![Effect::SetModel { model: r, save: true }], ..Out::default() },
-                Some(_) => Out::message("先にプロバイダのキーを設定してください"),
+                Some(_) => Out::message("Set the provider's key first"),
                 None => Out::stay(),
             };
         }
         match self.picker.handle_key(key) {
             PickerKey::Close => Out::close(),
             PickerKey::Select => match self.picker.selected().map(|i| i.value.clone()) {
-                Some(ModelRow::Ref(_)) if ctx.busy => Out::message("返信中はモデルを替えられません"),
+                Some(ModelRow::Ref(_)) if ctx.busy => Out::message("The model cannot be changed while a reply is running"),
                 Some(ModelRow::Ref(r)) => Out { close: true, effects: vec![Effect::SetModel { model: r, save: false }], ..Out::default() },
                 Some(ModelRow::Setup(pid)) => Out::open(Overlay::Provider(ProviderOverlay::set_key(ctx, &pid))),
                 Some(ModelRow::AddProvider) => Out::open(Overlay::Provider(ProviderOverlay::add(ctx))),
@@ -497,18 +497,18 @@ pub enum PermRow {
 pub fn permission_rows(snap: &Snapshot) -> Vec<Item<PermRow>> {
     let mut items = vec![];
     for m in [PermissionMode::Ask, PermissionMode::AutoEdit, PermissionMode::Plan, PermissionMode::Yolo] {
-        let mut it = Item::new(PermRow::Mode(m), format!("モード  {}", m.as_str())).detail(m.label());
+        let mut it = Item::new(PermRow::Mode(m), format!("Mode  {}", m.as_str())).detail(super::commands::mode_label(m));
         if m == snap.mode {
-            it = it.badge("● いま", Token::Accent);
+            it = it.badge("● current", Token::Accent);
         }
         if m == PermissionMode::Yolo {
-            it = it.badge("確認なし", Token::Amber);
+            it = it.badge("no confirmation", Token::Amber);
         }
         items.push(it);
     }
     for (label, list) in [("allow", &snap.allow), ("ask", &snap.ask), ("deny", &snap.deny)] {
         if list.is_empty() {
-            items.push(Item::new(PermRow::Info, format!("{label}  なし")).dim(true));
+            items.push(Item::new(PermRow::Info, format!("{label}  none")).dim(true));
         }
         for r in list {
             items.push(Item::new(PermRow::Info, format!("{label}  {r}")));
@@ -519,8 +519,8 @@ pub fn permission_rows(snap: &Snapshot) -> Vec<Item<PermRow>> {
     }
     for t in &snap.approved {
         items.push(
-            Item::new(PermRow::Revoke(t.clone()), format!("この実行で聞かない  {t}"))
-                .detail("Enter で聞くように戻す")
+            Item::new(PermRow::Revoke(t.clone()), format!("Not asked this run  {t}"))
+                .detail("Enter to ask again")
                 .badge("session", Token::Accent),
         );
     }
@@ -529,52 +529,55 @@ pub fn permission_rows(snap: &Snapshot) -> Vec<Item<PermRow>> {
 
 pub fn permissions(snap: &Snapshot) -> Overlay {
     Overlay::Permissions(
-        ListPicker::new("権限", FilterMode::OnSlash, permission_rows(snap))
-            .hint("Enter モードを選ぶ · 規則は設定の [permissions]（/settings）で編集 · Esc"),
+        ListPicker::new("Permissions", FilterMode::OnSlash, permission_rows(snap))
+            .hint("Enter choose a mode · edit rules in [permissions] of the settings (/settings) · Esc"),
     )
 }
 
 // ---- status -------------------------------------------------------------------------------------
 
 pub fn status_rows(snap: &Snapshot) -> Vec<Item<()>> {
-    let kv = |k: &str, v: String| Item::new((), format!("{k:<12}{v}"));
+    let kv = |k: &str, v: String| Item::new((), format!("{k:<14}{v}"));
     let mut rows = vec![
-        kv("モデル", format!("{}  ({})", snap.model, if snap.model_local { "local" } else { "remote" })),
-        kv("モード", format!("{}（{}）", snap.mode.as_str(), snap.mode.label())),
-        kv("エージェント", snap.agent.clone()),
-        kv("セッション", format!("{}（{} 件）", snap.session_id, snap.history_len)),
-        kv("場所", snap.cwd.display().to_string()),
+        kv("Model", format!("{}  ({})", snap.model, if snap.model_local { "local" } else { "remote" })),
+        kv("Mode", super::commands::mode_text(snap.mode)),
+        kv("Agent", snap.agent.clone()),
+        kv("Session", format!("{} ({} messages)", snap.session_id, snap.history_len)),
+        kv("Folder", snap.cwd.display().to_string()),
     ];
     if let Some(b) = &snap.branch {
-        rows.push(kv("ブランチ", b.clone()));
+        rows.push(kv("Branch", b.clone()));
     }
     if let Some((used, window)) = snap.context {
-        let pct = (used * 100).checked_div(window).map(|p| format!("（{p}%）")).unwrap_or_default();
+        let pct = (used * 100).checked_div(window).map(|p| format!(" ({p}%)")).unwrap_or_default();
         rows.push(kv(
-            "文脈",
-            format!("約 {} / {}{pct}", crate::ui::thousands(used), if window > 0 { crate::ui::thousands(window) } else { "?".into() }),
+            "Context",
+            format!("~{} / {}{pct}", crate::ui::thousands(used), if window > 0 { crate::ui::thousands(window) } else { "?".into() }),
         ));
     }
     if !snap.last_meter.is_empty() {
-        rows.push(kv("前の返信", snap.last_meter.clone()));
+        rows.push(kv("Last reply", snap.last_meter.clone()));
     }
     let l = &snap.settings.limits;
     rows.push(kv(
-        "上限",
-        format!("道具 {} 回 · 同じ呼び出し {} 回 · コマンド {} 秒", l.max_tool_rounds, l.repeat_limit, l.command_timeout_secs),
+        "Limits",
+        format!("tool calls {} · identical calls {} · command {}s", l.max_tool_rounds, l.repeat_limit, l.command_timeout_secs),
     ));
-    rows.push(kv("思考", format!("{}  速度⇔精度 {:.2}", if snap.settings.thinking { "on" } else { "off" }, snap.settings.effort)));
+    rows.push(kv(
+        "Thinking",
+        format!("{}  speed <-> accuracy {:.2}", if snap.settings.thinking { "on" } else { "off" }, snap.settings.effort),
+    ));
     for (id, n) in &snap.mcp {
-        rows.push(kv("MCP", format!("{id}  {n} 個の道具")));
+        rows.push(kv("MCP", format!("{id}  tools: {n}")));
     }
     if !snap.instructions.is_empty() {
-        rows.push(kv("指示ファイル", snap.instructions.join(", ")));
+        rows.push(kv("Instructions", snap.instructions.join(", ")));
     }
     rows
 }
 
 pub fn status(snap: &Snapshot) -> Overlay {
-    Overlay::Status(ListPicker::new("状態", FilterMode::OnSlash, status_rows(snap)).hint("Esc 閉じる"))
+    Overlay::Status(ListPicker::new("Status", FilterMode::OnSlash, status_rows(snap)).hint("Esc close"))
 }
 
 // ---- sessions -----------------------------------------------------------------------------------
@@ -583,17 +586,17 @@ pub fn session_rows(list: Option<&[session::Info]>) -> Vec<Item<String>> {
     list.unwrap_or_default()
         .iter()
         .map(|i| {
-            let title = if i.title.is_empty() { "（題なし）".to_string() } else { i.title.clone() };
+            let title = if i.title.is_empty() { "(untitled)".to_string() } else { i.title.clone() };
             Item::new(i.id.clone(), title)
-                .detail(format!("{} 件 · {}", i.messages, i.created.chars().take(16).collect::<String>()))
+                .detail(format!("{} messages · {}", i.messages, i.created.chars().take(16).collect::<String>()))
                 .search(format!("{} {} {}", i.id, i.cwd, i.model))
         })
         .collect()
 }
 
 pub fn sessions(list: Option<&[session::Info]>) -> Overlay {
-    let mut p = ListPicker::new("セッション", FilterMode::Always, session_rows(list)).hint("文字で絞り込み · Enter 開く · Esc");
-    p.empty = if list.is_none() { "読み込み中…".into() } else { "セッションがありません".into() };
+    let mut p = ListPicker::new("Sessions", FilterMode::Always, session_rows(list)).hint("Type to filter · Enter open · Esc");
+    p.empty = if list.is_none() { "Loading…".into() } else { "No sessions".into() };
     Overlay::Sessions(p)
 }
 
@@ -637,7 +640,7 @@ mod tests {
                 },
                 ProviderInfo {
                     id: "demo".into(),
-                    label: "デモ".into(),
+                    label: "Demo".into(),
                     base_url: String::new(),
                     has_key: true,
                     local: true,
@@ -666,15 +669,15 @@ mod tests {
         let s = snap();
         let rows = with_ctx(&s, false, model_rows);
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, vec!["demo/arce-demo", "local/llama", "or/deepseek/chat", "＋ プロバイダを足す…"]);
+        assert_eq!(labels, vec!["demo/arce-demo", "local/llama", "or/deepseek/chat", "+ Add a provider…"]);
         let local = &rows[1];
-        assert!(local.badges.iter().any(|(b, _)| b.contains("使用中")));
+        assert!(local.badges.iter().any(|(b, _)| b.contains("in use")));
         assert!(local.badges.iter().any(|(b, _)| b == "local"));
-        assert_eq!(local.detail, "文脈 32k");
+        assert_eq!(local.detail, "context 32k");
         let or = &rows[2];
-        assert!(or.dim && or.badges.iter().any(|(b, _)| b.contains("キー未設定")));
+        assert!(or.dim && or.badges.iter().any(|(b, _)| b.contains("no key")));
         assert_eq!(or.value, ModelRow::Setup("or".into()));
-        assert!(rows[0].badges.iter().any(|(b, _)| b == "最近"));
+        assert!(rows[0].badges.iter().any(|(b, _)| b == "recent"));
     }
 
     #[test]
@@ -730,9 +733,9 @@ mod tests {
         s.allow = vec!["run_command(cargo test*)".into()];
         s.approved = vec!["write_file".into()];
         let rows = permission_rows(&s);
-        assert!(rows.iter().any(|r| r.label == "モード  ask" && r.badges.iter().any(|(b, _)| b.contains("いま"))));
+        assert!(rows.iter().any(|r| r.label == "Mode  ask" && r.badges.iter().any(|(b, _)| b.contains("current"))));
         assert!(rows.iter().any(|r| r.label == "allow  run_command(cargo test*)"));
-        assert!(rows.iter().any(|r| r.label == "deny  なし"));
+        assert!(rows.iter().any(|r| r.label == "deny  none"));
         let revoke = rows.iter().find(|r| matches!(&r.value, PermRow::Revoke(t) if t == "write_file")).unwrap();
         assert!(revoke.label.contains("write_file"));
     }
@@ -748,16 +751,16 @@ mod tests {
 ",
         );
         assert!(all.contains("local|llama  (local)"), "{all}");
-        assert!(all.contains("ask（確認する）"), "{all}");
-        assert!(all.contains("約 41,000 / 100,000（41%）"), "{all}");
+        assert!(all.contains("ask (ask first)"), "{all}");
+        assert!(all.contains("~41,000 / 100,000 (41%)"), "{all}");
     }
 
     #[test]
     fn the_share_screen_says_it_is_not_connected_and_lists_nothing() {
         let rows = share_rows(&NotConnected.state());
         let text: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert!(text[0].contains("まだです"));
-        assert!(text.contains(&"承認待ち（0）") && text.contains(&"共有中（0）"));
+        assert!(text[0].contains("Not connected"));
+        assert!(text.contains(&"Waiting for approval (0)") && text.contains(&"Sharing (0)"));
     }
 
     #[test]

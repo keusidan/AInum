@@ -65,7 +65,7 @@ impl LockGuard {
             && l.pid != std::process::id()
             && now_secs().saturating_sub(l.at) <= stale_after(settings)
         {
-            bail!("共有エージェントはもう動いています（pid {}）。同じオーナーを 2 つで動かすことはできません", l.pid);
+            bail!("The sharing agent is already running (pid {}). The same owner can't run twice", l.pid);
         }
         let g = LockGuard { path: share.lock_file() };
         g.beat()?;
@@ -92,23 +92,22 @@ fn apply(agent: &OwnerAgent, op: SpoolOp) -> std::result::Result<String, String>
     match op {
         SpoolOp::AddGrant { grant } => {
             let id = grant.grant_id.clone();
-            agent.add_grant(grant).map(|_| format!("許可 {id} を記録しました")).map_err(|e| format!("許可 {id} を記録できません（{e}）"))
+            agent.add_grant(grant).map(|_| format!("Recorded grant {id}")).map_err(|e| format!("Can't record grant {id} ({e})"))
         }
         SpoolOp::Update { grant_id, update } => agent
             .apply_update(&grant_id, &update)
-            .map(|_| format!("許可 {grant_id} を更新しました"))
-            .map_err(|e| format!("許可 {grant_id} を更新できません（{e}）")),
-        SpoolOp::Revoke { grant_id } => agent
-            .revoke(&grant_id)
-            .map(|_| format!("許可 {grant_id} を取り消しました"))
-            .map_err(|e| format!("許可 {grant_id} を取り消せません（{e}）")),
+            .map(|_| format!("Updated grant {grant_id}"))
+            .map_err(|e| format!("Can't update grant {grant_id} ({e})")),
+        SpoolOp::Revoke { grant_id } => {
+            agent.revoke(&grant_id).map(|_| format!("Revoked grant {grant_id}")).map_err(|e| format!("Can't revoke grant {grant_id} ({e})"))
+        }
     }
 }
 
 fn drain_spool(share: &SharePaths, agent: &OwnerAgent, events: &mpsc::UnboundedSender<ServeEvent>) -> bool {
     let (ops, bad) = spool::take_all(&share.spool_dir());
     for name in bad {
-        let _ = events.send(ServeEvent::Warning(format!("読めない指示のファイルを捨てました: {name}")));
+        let _ = events.send(ServeEvent::Warning(format!("Discarded an unreadable instruction file: {name}")));
     }
     let changed = !ops.is_empty();
     for op in ops {
@@ -145,7 +144,7 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
         let _ = events.send(ServeEvent::Warning(p.clone()));
     }
     if enabled.models.is_empty() {
-        bail!("共有に出しているモデルがありません（arce share owner enable <プロバイダ|モデル>）");
+        bail!("No models are shared (arce share owner enable <provider|model>)");
     }
     let _lock = LockGuard::acquire(&ctx.share, &ctx.settings)?;
     let agent = build_agent(&ctx, enabled.models.clone());
@@ -154,7 +153,7 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
     }
     // what the owner decided while no agent was running
     drain_spool(&ctx.share, &agent, &events);
-    save_state(&ctx.share, &agent).context("状態を保存できません")?;
+    save_state(&ctx.share, &agent).context("Can't save the state")?;
     let _ = events.send(ServeEvent::Started {
         owner_id: ctx.identity.owner_id.clone(),
         relay: ctx.identity.relay_url.clone(),
@@ -166,7 +165,7 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
     let socket = tokio::spawn(owner_socket::run(
         SocketConfig::from_settings(&ctx.identity.relay_url, &ctx.settings),
         arce_base::collab::client::OwnerClient::new(
-            arce_base::collab::crypto::KeyPair::from_seed_b64(&ctx.client.key().seed()).context("オーナーの鍵が壊れています")?,
+            arce_base::collab::crypto::KeyPair::from_seed_b64(&ctx.client.key().seed()).context("The owner key is corrupt")?,
             &ctx.identity.owner_id,
         ),
         Arc::clone(&agent),
@@ -186,13 +185,13 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
                 if drain_spool(&ctx.share, &agent, &events)
                     && let Err(e) = save_state(&ctx.share, &agent)
                 {
-                    let _ = events.send(ServeEvent::Warning(format!("状態を保存できません: {e:#}")));
+                    let _ = events.send(ServeEvent::Warning(format!("Can't save the state: {e:#}")));
                 }
             }
             _ = save_tick.tick() => {
                 // the counters change with every request, so the state is also written on a timer
                 if let Err(e) = save_state(&ctx.share, &agent) {
-                    let _ = events.send(ServeEvent::Warning(format!("状態を保存できません: {e:#}")));
+                    let _ = events.send(ServeEvent::Warning(format!("Can't save the state: {e:#}")));
                 }
             }
             _ = beat_tick.tick() => { let _ = _lock.beat(); }
@@ -202,7 +201,7 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
     let _ = tokio::time::timeout(Duration::from_secs(5), socket).await;
     let saved = save_state(&ctx.share, &agent);
     let _ = events.send(ServeEvent::Stopped);
-    saved.context("状態を保存できません")
+    saved.context("Can't save the state")
 }
 
 #[cfg(test)]

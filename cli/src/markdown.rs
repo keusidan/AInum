@@ -116,10 +116,10 @@ fn code_footer(code: &Code) -> String {
         s.push_str(&format!(
             "{} {}\n",
             paint("│", Style::fg(Token::Line)),
-            paint(&format!("… {} 行を省略", code.hidden), Style::fg(Token::Faint))
+            paint(&format!("… {} line(s) hidden", code.hidden), Style::fg(Token::Faint))
         ));
     }
-    let what = if code.lang.is_empty() { format!("{} 行", code.lines) } else { format!("{} · {} 行", code.lang, code.lines) };
+    let what = if code.lang.is_empty() { format!("{} line(s)", code.lines) } else { format!("{} · {} line(s)", code.lang, code.lines) };
     s.push_str(&format!("{}\n", paint(&format!("╰─ {what}"), Style::fg(Token::Faint))));
     s
 }
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn code_blocks_are_framed_and_counted() {
         let out = render("```rust\nfn main() {}\n```\n");
-        assert_eq!(out, "╭─ rust \n│ fn main() {}\n╰─ rust · 1 行\n");
+        assert_eq!(out, "╭─ rust \n│ fn main() {}\n╰─ rust · 1 line(s)\n");
     }
 
     #[test]
@@ -407,7 +407,7 @@ mod tests {
         let mut r = Renderer::new(80, 2);
         let mut out = r.push("```\n1\n2\n3\n4\n```\n");
         out.push_str(&r.finish());
-        assert!(strip_ansi(&out).contains("… 2 行を省略"));
+        assert!(strip_ansi(&out).contains("… 2 line(s) hidden"));
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub enum Approval {
 
 pub struct ApprovalRequest {
     pub tool: String,
-    /// one line: `$ cargo test`, `src/main.rs を書き換えます`
+    /// one line: `$ cargo test`, `Overwrite src/main.rs`
     pub title: String,
     /// the rest of the card (a diff, the arguments)
     pub detail: String,
@@ -95,23 +95,23 @@ impl RunMeter {
         self.has_usage = true;
     }
 
-    /// `通信 5 回（プランナー 3・開発 2） · ツール 1 回 · 所要 1:24 · 入力 12,340 トークン（キャッシュ 9,800）· 出力 512`
+    /// `requests 5 (planner 3, developers 2) · tools 1 · took 1:24 · input 12,340 tokens (cached 9,800) · output 512`
     pub fn line(&self) -> String {
         let mut parts = vec![];
         let total = self.requests + self.developer_requests;
         if self.developer_requests > 0 {
-            parts.push(format!("通信 {total} 回（プランナー {}・開発 {}）", self.requests, self.developer_requests));
+            parts.push(format!("requests {total} (planner {}, developers {})", self.requests, self.developer_requests));
         } else {
-            parts.push(format!("通信 {total} 回"));
+            parts.push(format!("requests {total}"));
         }
         if self.tools > 0 {
-            parts.push(format!("ツール {} 回", self.tools));
+            parts.push(format!("tools {}", self.tools));
         }
-        parts.push(format!("所要 {}", clock(self.started.elapsed())));
+        parts.push(format!("took {}", clock(self.started.elapsed())));
         if self.has_usage {
-            let cache = self.usage.cached.map(|c| format!("（キャッシュ {}）", thousands(c))).unwrap_or_default();
-            parts.push(format!("入力 {} トークン{cache}", thousands(self.usage.input)));
-            parts.push(format!("出力 {}", thousands(self.usage.output)));
+            let cache = self.usage.cached.map(|c| format!(" (cached {})", thousands(c))).unwrap_or_default();
+            parts.push(format!("input {} tokens{cache}", thousands(self.usage.input)));
+            parts.push(format!("output {}", thousands(self.usage.output)));
         }
         parts.join(" · ")
     }
@@ -145,7 +145,7 @@ pub trait Ui: Send + Sync {
     /// the change a file tool is about to make, as a unified diff (lines start with `+ `, `- `, `  `)
     fn tool_diff(&self, _name: &str, _diff: &str) {}
     fn notice(&self, level: Level, msg: &str);
-    /// a passing line ("waiting for the model 12秒"); None clears it
+    /// a passing line ("waiting for the model 12s"); None clears it
     fn status(&self, msg: Option<&str>);
     fn approve(&self, req: &ApprovalRequest) -> Approval;
     fn ask(&self, question: &str, options: &[String]) -> Option<String>;
@@ -290,7 +290,7 @@ impl Ui for TerminalUi {
             if self.show_thinking == ShowThinking::Full {
                 self.clear_status(&mut st);
                 self.break_text_line(&mut st);
-                self.side(&format!("{}\n", paint("◆ 考えています…", Style::fg(Token::Accent2))));
+                self.side(&format!("{}\n", paint("◆ Thinking…", Style::fg(Token::Accent2))));
             }
         }
         st.thinking_buf.push_str(s);
@@ -310,7 +310,7 @@ impl Ui for TerminalUi {
                 if self.stderr_tty {
                     eprint!(
                         "\r\x1b[2K{} {}",
-                        paint(&format!("◆ 考えています… {secs}秒"), Style::fg(Token::Accent2)),
+                        paint(&format!("◆ Thinking… {secs}s"), Style::fg(Token::Accent2)),
                         paint(&head, Style::fg(Token::Faint))
                     );
                     st.status_shown = true;
@@ -329,7 +329,7 @@ impl Ui for TerminalUi {
         self.clear_status(&mut st);
         self.end_thinking(&mut st);
         let chars = st.thinking_buf.chars().count();
-        self.side(&format!("{}\n", paint(&format!("◇ 思考（{secs:.1}秒 · {} 文字）", thousands(chars as u64)), Style::fg(Token::Faint))));
+        self.side(&format!("{}\n", paint(&format!("◇ Thought ({secs:.1}s · {} chars)", thousands(chars as u64)), Style::fg(Token::Faint))));
         st.thinking_buf.clear();
         st.thinking_started = None;
     }
@@ -397,7 +397,7 @@ impl Ui for TerminalUi {
 
     fn approve(&self, req: &ApprovalRequest) -> Approval {
         if !self.interactive {
-            return Approval::No(Some("非対話モードでは承認できません（--mode か permissions.allow で許可してください）".into()));
+            return Approval::No(Some("cannot approve in non-interactive mode (allow it with --mode or permissions.allow)".into()));
         }
         {
             let mut st = self.state.lock().unwrap();
@@ -406,7 +406,7 @@ impl Ui for TerminalUi {
             self.break_text_line(&mut st);
         }
         let edge = |s: &str| paint(s, Style::fg(Token::Amber));
-        let mut card = format!("{} {}\n", edge("╭ 確認"), paint(&req.tool, Style::fg(Token::Ink).bold()));
+        let mut card = format!("{} {}\n", edge("╭ Confirm"), paint(&req.tool, Style::fg(Token::Ink).bold()));
         card.push_str(&format!("{} {}\n", edge("│"), req.title));
         for line in req.detail.lines().take(60) {
             card.push_str(&format!("{} {line}\n", edge("│")));
@@ -415,17 +415,17 @@ impl Ui for TerminalUi {
             card.push_str(&format!(
                 "{} {}\n",
                 edge("│"),
-                paint(&format!("…ほか {} 行", req.detail.lines().count() - 60), Style::fg(Token::Faint))
+                paint(&format!("… {} more lines", req.detail.lines().count() - 60), Style::fg(Token::Faint))
             ));
         }
         if !req.reason.is_empty() {
-            card.push_str(&format!("{} {}\n", edge("│"), paint(&format!("理由: {}", req.reason), Style::fg(Token::Amber))));
+            card.push_str(&format!("{} {}\n", edge("│"), paint(&format!("Reason: {}", req.reason), Style::fg(Token::Amber))));
         }
-        let mut choices = format!("{} 実行する", paint("[y]", Style::fg(Token::Green).bold()));
+        let mut choices = format!("{} Run", paint("[y]", Style::fg(Token::Green).bold()));
         if req.can_remember {
-            choices.push_str(&format!("  {} この道具は以後聞かない", paint("[a]", Style::fg(Token::Accent).bold())));
+            choices.push_str(&format!("  {} Don't ask again for this tool", paint("[a]", Style::fg(Token::Accent).bold())));
         }
-        choices.push_str(&format!("  {} やめる（続けて理由を書けます）", paint("[n]", Style::fg(Token::Red).bold())));
+        choices.push_str(&format!("  {} Deny (you can add a reason after it)", paint("[n]", Style::fg(Token::Red).bold())));
         card.push_str(&format!("{} {choices}\n", edge("╰")));
         eprint!("{card}{} ", paint("›", Style::fg(Token::Accent)));
         let _ = std::io::stderr().flush();
@@ -455,7 +455,7 @@ impl Ui for TerminalUi {
             self.end_thinking(&mut st);
             self.break_text_line(&mut st);
         }
-        let mut card = format!("{} {}\n", paint("╭ 質問", Style::fg(Token::Accent)), paint(question, Style::fg(Token::Ink).bold()));
+        let mut card = format!("{} {}\n", paint("╭ Question", Style::fg(Token::Accent)), paint(question, Style::fg(Token::Ink).bold()));
         for (i, o) in options.iter().enumerate() {
             card.push_str(&format!(
                 "{} {} {o}\n",
@@ -463,7 +463,7 @@ impl Ui for TerminalUi {
                 paint(&format!("{}.", i + 1), Style::fg(Token::Accent))
             ));
         }
-        let hint = if options.is_empty() { "答えを書いてください" } else { "番号か、自由な答え" };
+        let hint = if options.is_empty() { "Type your answer" } else { "A number, or any answer" };
         card.push_str(&format!("{} {}\n", paint("╰", Style::fg(Token::Accent)), paint(hint, Style::fg(Token::Faint))));
         eprint!("{card}{} ", paint("›", Style::fg(Token::Accent)));
         let _ = std::io::stderr().flush();
@@ -607,7 +607,7 @@ impl Ui for JsonUi {
     fn status(&self, _msg: Option<&str>) {}
     fn approve(&self, req: &ApprovalRequest) -> Approval {
         self.emit(json!({ "type": "approval_refused", "tool": req.tool, "title": req.title }));
-        Approval::No(Some("非対話モードでは承認できません（--mode か permissions.allow で許可してください）".into()))
+        Approval::No(Some("cannot approve in non-interactive mode (allow it with --mode or permissions.allow)".into()))
     }
     fn ask(&self, question: &str, _options: &[String]) -> Option<String> {
         self.emit(json!({ "type": "question_unanswered", "question": question }));
@@ -645,8 +645,8 @@ mod tests {
         let mut m = RunMeter { requests: 3, developer_requests: 2, tools: 1, ..Default::default() };
         m.add_usage(&Usage { input: 12340, output: 512, cached: Some(9800) });
         let line = m.line();
-        assert!(line.starts_with("通信 5 回（プランナー 3・開発 2） · ツール 1 回 · 所要 0:00"), "{line}");
-        assert!(line.ends_with("入力 12,340 トークン（キャッシュ 9,800） · 出力 512"), "{line}");
+        assert!(line.starts_with("requests 5 (planner 3, developers 2) · tools 1 · took 0:00"), "{line}");
+        assert!(line.ends_with("input 12,340 tokens (cached 9,800) · output 512"), "{line}");
     }
 
     #[test]

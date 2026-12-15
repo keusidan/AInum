@@ -51,7 +51,7 @@ pub async fn run(hooks: &[Hook], event: &str, tool: &str, payload: &Value, cwd: 
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                result.errors.push(format!("フック「{}」を始められません: {e}", hook.command));
+                result.errors.push(format!("cannot start hook \"{}\": {e}", hook.command));
                 continue;
             }
         };
@@ -60,11 +60,11 @@ pub async fn run(hooks: &[Hook], event: &str, tool: &str, payload: &Value, cwd: 
         }
         let out = match tokio::time::timeout(timeout, child.wait_with_output()).await {
             Err(_) => {
-                result.errors.push(format!("フック「{}」が {} 秒で終わりませんでした", hook.command, timeout.as_secs()));
+                result.errors.push(format!("hook \"{}\" did not finish within {}s", hook.command, timeout.as_secs()));
                 continue;
             }
             Ok(Err(e)) => {
-                result.errors.push(format!("フック「{}」が失敗しました: {e}", hook.command));
+                result.errors.push(format!("hook \"{}\" failed: {e}", hook.command));
                 continue;
             }
             Ok(Ok(o)) => o,
@@ -81,12 +81,11 @@ pub async fn run(hooks: &[Hook], event: &str, tool: &str, payload: &Value, cwd: 
                 }
             }
             Some(2) => {
-                result.blocked =
-                    Some(if stderr.is_empty() { format!("フック「{}」が止めました", hook.command) } else { stderr });
+                result.blocked = Some(if stderr.is_empty() { format!("hook \"{}\" blocked it", hook.command) } else { stderr });
                 return result;
             }
             code => result.errors.push(format!(
-                "フック「{}」が終了コード {} で終わりました{}",
+                "hook \"{}\" exited with code {}{}",
                 hook.command,
                 code.map_or("-".into(), |c| c.to_string()),
                 if stderr.is_empty() { String::new() } else { format!(": {stderr}") }

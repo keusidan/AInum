@@ -48,7 +48,7 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
             let id = r.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
             let fb = r.get("feedback").and_then(Value::as_str).unwrap_or("").trim().to_string();
             if id.is_empty() || fb.is_empty() {
-                return Err("revise には id（d1 など）と feedback が要ります".into());
+                return Err("revise needs an id (such as d1) and feedback".into());
             }
             Some((id, fb))
         }
@@ -61,13 +61,13 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
         let id = t.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
         let instructions = t.get("instructions").and_then(Value::as_str).unwrap_or("").trim().to_string();
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Err(format!("タスクの id「{id}」は英数字と _ だけにしてください（図の節点と同じ id）"));
+            return Err(format!("task id \"{id}\" must use only letters, digits and _ (the same id as the graph node)"));
         }
         if instructions.is_empty() {
-            return Err(format!("タスク {id} に instructions がありません"));
+            return Err(format!("task {id} has no instructions"));
         }
         if tasks.iter().any(|x: &Task| x.id == id) {
-            return Err(format!("タスクの id {id} が重なっています"));
+            return Err(format!("task id {id} is used more than once"));
         }
         let raw_title = t.get("title").and_then(Value::as_str).unwrap_or("").trim();
         let title = if raw_title.is_empty() { id.clone() } else { raw_title.to_string() };
@@ -77,24 +77,27 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
         return Ok(DelegateArgs { plan, summary, tasks: vec![], revise });
     }
     if tasks.is_empty() {
-        return Err("tasks が空です（大きな依頼を小さなタスクに分けて渡します）".into());
+        return Err("tasks is empty (split a large request into small tasks)".into());
     }
     if tasks.len() > max_tasks {
-        return Err(format!("タスクは 1 回に {max_tasks} 個までです（{} 個ありました）。まとめ直すか、2 回に分けてください", tasks.len()));
+        return Err(format!(
+            "too many tasks: {} (the limit per call is {max_tasks}). Merge them or split them over two calls",
+            tasks.len()
+        ));
     }
     let ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
     if !plan.trim().is_empty() {
         let Some(graph) = PlanGraph::parse(&plan) else {
-            return Err("plan の Mermaid 図が読めません（flowchart TD と、id[\"題\"] の節点、a --> b の矢印で書きます）".into());
+            return Err("cannot read the Mermaid graph in plan (write flowchart TD, nodes as id[\"title\"], arrows as a --> b)".into());
         };
         for id in graph.ids() {
             if !ids.iter().any(|t| t == id) {
-                return Err(format!("図の節点 {id} に対応するタスクがありません（図とタスクで同じ id を使います）"));
+                return Err(format!("graph node {id} has no matching task (use the same ids in the graph and the tasks)"));
             }
         }
         let loops = PlanGraph::self_loops(&plan);
         if !loops.is_empty() {
-            return Err(format!("タスクの依存が輪になっています（{}）。順番が決まるように書き直してください", loops.join(" → ")));
+            return Err(format!("the task dependencies form a cycle ({}). Rewrite them so the order is clear", loops.join(" → ")));
         }
         for t in tasks.iter_mut() {
             for d in graph.waits_for(&t.id) {
@@ -107,14 +110,14 @@ pub fn parse(a: &Map<String, Value>, max_tasks: usize) -> Result<DelegateArgs, S
     for t in &tasks {
         for d in &t.depends_on {
             if !ids.contains(d) {
-                return Err(format!("タスク {} が待つ {d} がタスクにありません", t.id));
+                return Err(format!("task {} waits for {d}, which is not a task", t.id));
             }
         }
     }
     let edges: Vec<(String, String)> = tasks.iter().flat_map(|t| t.depends_on.iter().map(move |d| (d.clone(), t.id.clone()))).collect();
     let g = PlanGraph { labels: tasks.iter().map(|t| (t.id.clone(), t.title.clone())).collect(), edges };
     if let Some(cycle) = g.cycle() {
-        return Err(format!("タスクの依存が輪になっています（{}）。順番が決まるように書き直してください", cycle.join(" → ")));
+        return Err(format!("the task dependencies form a cycle ({}). Rewrite them so the order is clear", cycle.join(" → ")));
     }
     let plan = if plan.trim().is_empty() {
         PlanGraph::from_tasks(&tasks.iter().map(|t| (t.id.clone(), t.title.clone(), t.depends_on.clone())).collect::<Vec<_>>())
@@ -263,10 +266,8 @@ pub async fn ask(
     let mut ignore = |_e: llm::StreamEvent| {};
     match llm::stream_chat(&client, &req, &mut ignore, &cancel, idle).await {
         Ok(c) if !c.text.trim().is_empty() => Ok(c.text),
-        Ok(c) if c.finish_reason.as_deref() == Some("length") => {
-            Err("思考だけで出力の上限に達しました（最大トークンを増やしてください）".into())
-        }
-        Ok(_) => Err("空の答えでした".into()),
+        Ok(c) if c.finish_reason.as_deref() == Some("length") => Err("thinking used up the output limit (raise the max tokens)".into()),
+        Ok(_) => Err("the answer was empty".into()),
         Err(e) => Err(e.message),
     }
 }
@@ -316,7 +317,7 @@ pub async fn run(
                 let r = JobResult {
                     id: store.take_id(),
                     task: args.tasks[i].clone(),
-                    answer: format!("前の仕事 {}（{}）が失敗したため、実行しませんでした", f.id, f.task.title),
+                    answer: format!("not run because the earlier job {} ({}) failed", f.id, f.task.title),
                     ok: false,
                     model: String::new(),
                     conversation: vec![],
@@ -385,7 +386,7 @@ pub async fn run(
                     set.spawn(async move { (run, ask(c, d, conv, k, idle).await) });
                 }
                 Some(q) => {
-                    let r = finish(false, format!("coding モデルが質問を返しました（決めるよう伝えたあとも）: {q}"), &run, store);
+                    let r = finish(false, format!("the coding model asked a question (even after being told to decide): {q}"), &run, store);
                     progress.finished(&r);
                     results[i] = Some(r);
                 }
@@ -410,7 +411,7 @@ pub async fn run(
                         set.spawn(async move { (next, ask(c, d, conv, k, idle).await) });
                     }
                     _ => {
-                        let r = finish(false, format!("失敗しました: {e}"), &run, store);
+                        let r = finish(false, format!("failed: {e}"), &run, store);
                         progress.finished(&r);
                         results[i] = Some(r);
                     }
@@ -449,7 +450,7 @@ pub async fn revise(
     let answer = ask(client.clone(), devs[dev].clone(), conversation.clone(), cancel.clone(), limits.idle_timeout).await;
     let (ok, text) = match answer {
         Ok(t) => (true, t),
-        Err(e) => (false, format!("失敗しました: {e}")),
+        Err(e) => (false, format!("failed: {e}")),
     };
     if ok {
         conversation.push(Message::Assistant { content: text.clone(), reasoning: None, tool_calls: vec![] });
@@ -471,7 +472,7 @@ pub async fn revise(
 /// What the planner reads back: each result with its id, cut to `[chars]`.
 pub fn report(results: &[JobResult], chars: usize, written: &BTreeMap<String, Vec<String>>) -> String {
     if results.is_empty() {
-        return "結果がありません（止めたか、revise の id が見つかりません）".into();
+        return "no results (stopped, or the revise id was not found)".into();
     }
     let mut b = String::new();
     for r in results {
@@ -524,17 +525,17 @@ mod tests {
     fn parse_refuses_what_cannot_run() {
         let cyc =
             args(json!({"tasks":[{"id":"a","instructions":"x","depends_on":["b"]},{"id":"b","instructions":"y","depends_on":["a"]}]}));
-        assert!(parse(&cyc, 8).unwrap_err().contains("輪"));
+        assert!(parse(&cyc, 8).unwrap_err().contains("cycle"));
         let unknown = args(json!({"plan":"flowchart TD\nq --> a","tasks":[{"id":"a","instructions":"x"}]}));
-        assert!(parse(&unknown, 8).unwrap_err().contains("節点 q"));
+        assert!(parse(&unknown, 8).unwrap_err().contains("node q"));
         let many = args(json!({"tasks":[{"id":"a","instructions":"x"},{"id":"b","instructions":"y"}]}));
-        assert!(parse(&many, 1).unwrap_err().contains("1 個まで"));
+        assert!(parse(&many, 1).unwrap_err().contains("limit per call is 1"));
         let empty = args(json!({"tasks":[{"id":"a","instructions":""}]}));
         assert!(parse(&empty, 8).is_err());
         let revise = args(json!({"revise":{"id":"d2","feedback":"fix"}}));
         assert_eq!(parse(&revise, 8).unwrap().revise, Some(("d2".into(), "fix".into())));
         let self_loop = args(json!({"plan":"flowchart TD\na --> a","tasks":[{"id":"a","instructions":"x"}]}));
-        assert!(parse(&self_loop, 8).unwrap_err().contains("輪"));
+        assert!(parse(&self_loop, 8).unwrap_err().contains("cycle"));
         let empty_title = args(json!({"tasks":[{"id":"a","title":"   ","instructions":"x"}]}));
         assert_eq!(parse(&empty_title, 8).unwrap().tasks[0].title, "a");
     }

@@ -60,7 +60,7 @@ pub struct Controller {
 }
 
 /// What the demo model says: it answers without any network and tells how to connect a real model.
-const DEMO_REPLY: &str = "これはデモのモデルの返事です（ネットワークは使っていません）。\n\n本物のモデルをつなぐには、\n\n1. `arce providers add --preset openrouter`（ほかの提供元は `arce providers presets`）\n2. `arce secrets set openrouter`（キーは画面に出さずに入れます）\n3. `arce config set model \"openrouter|<モデル名>\"`\n\n全画面の中なら、Ctrl+L か /provider からも設定できます。";
+const DEMO_REPLY: &str = "This is a reply from the demo model (no network is used).\n\nTo connect a real model:\n\n1. `arce providers add --preset openrouter` (for other providers, see `arce providers presets`)\n2. `arce secrets set openrouter` (the key is entered without showing it on screen)\n3. `arce config set model \"openrouter|<model name>\"`\n\nIn the full-screen view, you can also set this up with Ctrl+L or /provider.";
 
 /// The demo model's reply, sent through the same events as a real one (no request is made).
 fn demo_completion(on_event: &mut (dyn FnMut(StreamEvent) + Send)) -> llm::Completion {
@@ -72,7 +72,7 @@ fn demo_completion(on_event: &mut (dyn FnMut(StreamEvent) + Send)) -> llm::Compl
 pub fn demo_provider() -> ProviderConfig {
     ProviderConfig {
         id: "demo".into(),
-        name: "デモ（ネットワークなし）".into(),
+        name: "Demo (no network)".into(),
         base_url: "http://127.0.0.1/".into(),
         models: vec![ModelConfig { id: "arce-demo".into(), name: "ARCE demo".into(), ..Default::default() }],
         ..Default::default()
@@ -99,12 +99,12 @@ impl Controller {
     }
 
     pub fn resolve(&self, reference: &str) -> Result<(ProviderConfig, ModelConfig), String> {
-        let (pid, mid) = parse_ref(reference).ok_or_else(|| format!("モデル「{reference}」は provider|model の形ではありません"))?;
+        let (pid, mid) = parse_ref(reference).ok_or_else(|| format!("model \"{reference}\" is not in the form provider|model"))?;
         let p = self
             .providers()
             .into_iter()
             .find(|p| p.id == pid)
-            .ok_or_else(|| format!("プロバイダ {pid} がありません（arce providers add で足せます）"))?;
+            .ok_or_else(|| format!("provider {pid} does not exist (add it with arce providers add)"))?;
         // a model that is not in the list is still used: the list is only for settings
         let m = p.model(mid).cloned().unwrap_or_else(|| ModelConfig { id: mid.to_string(), ..Default::default() });
         Ok((p, m))
@@ -218,8 +218,8 @@ impl Controller {
                         Ok(())
                     }
                     Approval::No(why) => Err(match why {
-                        Some(w) => format!("ユーザーが断りました。理由: {w}"),
-                        None => "ユーザーが断りました。別の方法を考えるか、ユーザーに聞いてください".into(),
+                        Some(w) => format!("The user declined. Reason: {w}"),
+                        None => "The user declined. Try another approach or ask the user".into(),
                     }),
                 }
             }
@@ -280,7 +280,7 @@ impl Controller {
                 status: None,
                 body: String::new(),
                 message: format!(
-                    "{} の API キーがありません（`arce secrets set {}` で入れるか、環境変数 {} に入れてください）",
+                    "no API key for {} (set it with `arce secrets set {}` or in the environment variable {})",
                     p.label(),
                     p.id,
                     if p.api_key_env.is_empty() { crate::secrets::env_name(&p.id) } else { p.api_key_env.clone() }
@@ -328,12 +328,8 @@ impl Controller {
                             break;
                         }
                         let secs = started.elapsed().as_secs();
-                        let note = if big {
-                            "（この端末のモデルは、長い指示を読むのに時間がかかります）"
-                        } else {
-                            ""
-                        };
-                        ui.status(Some(&format!("モデルに送信しています（返信を待っています） {secs}秒{note}")));
+                        let note = if big { " (models on this machine take a while to read long instructions)" } else { "" };
+                        ui.status(Some(&format!("Sending to the model (waiting for a reply) {secs}s{note}")));
                         tokio::time::sleep(Duration::from_millis(250)).await;
                     }
                 })
@@ -387,7 +383,7 @@ impl Controller {
                     attempt_cache = false;
                     self.ui.notice(
                         Level::Warn,
-                        &format!("{} は {} を受け付けなかったので、この会話では送りません", p.label(), p.prompt_cache_field),
+                        &format!("{} did not accept {}, so it will not be sent in this conversation", p.label(), p.prompt_cache_field),
                     );
                 }
                 other => return other,
@@ -427,8 +423,8 @@ impl Controller {
                         provider::fallback_targets(&self.settings.fallback, p, mm, e.status).into_iter().find(|t| !tried.contains(t));
                     match next {
                         Some(n) => {
-                            let why = e.status.map_or("接続できない".to_string(), |s| format!("HTTP {s}"));
-                            self.ui.notice(Level::Warn, &format!("{current} が {why} のため {n} に切り替えました"));
+                            let why = e.status.map_or("cannot connect".to_string(), |s| format!("HTTP {s}"));
+                            self.ui.notice(Level::Warn, &format!("{current} failed ({why}), switched to {n}"));
                             tried.push(n.clone());
                             current = n;
                         }
@@ -457,13 +453,13 @@ impl Controller {
                         Ok(bytes) => {
                             let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
                             extra.push_str(&format!(
-                                "\n\n<image path=\"{}\" mime=\"{mime}\">画像を添付しました</image>",
+                                "\n\n<image path=\"{}\" mime=\"{mime}\">image attached</image>",
                                 tools::shown_path(&self.cwd, &p)
                             ));
                             images.push(data);
                             any = true;
                         }
-                        Err(e) => self.ui.notice(Level::Warn, &format!("@{raw} を読めません: {e}")),
+                        Err(e) => self.ui.notice(Level::Warn, &format!("cannot read @{raw}: {e}")),
                     }
                 } else {
                     match std::fs::read(&p) {
@@ -476,7 +472,7 @@ impl Controller {
                             ));
                             any = true;
                         }
-                        _ => self.ui.notice(Level::Warn, &format!("@{raw} はテキストとして読めませんでした")),
+                        _ => self.ui.notice(Level::Warn, &format!("@{raw} could not be read as text")),
                     }
                 }
             } else if p.is_dir() {
@@ -513,7 +509,7 @@ impl Controller {
         let outcome = self.send_inner(input, &cancel, &mut meter).await;
         match &outcome {
             Outcome::Failed(msg) => self.ui.notice(Level::Error, msg),
-            Outcome::Cancelled => self.ui.notice(Level::Warn, "止めました"),
+            Outcome::Cancelled => self.ui.notice(Level::Warn, "Stopped"),
             Outcome::Done => {}
         }
         let stop = hooks::run(
@@ -548,7 +544,7 @@ impl Controller {
             self.ui.notice(Level::Warn, e);
         }
         if let Some(why) = hook.blocked {
-            return Outcome::Failed(format!("フックが送信を止めました: {why}"));
+            return Outcome::Failed(format!("a hook stopped the send: {why}"));
         }
         if !hook.output.is_empty() {
             text.push_str(&format!("\n\n[from a hook]\n{}", hook.output));
@@ -558,14 +554,14 @@ impl Controller {
         let agent = agents::select(input, has_attachments, &self.settings.agent, self.last_agent);
         self.last_agent = Some(agent);
         if let Err(e) = self.session.next_turn() {
-            return Outcome::Failed(format!("セッションを保存できません: {e}"));
+            return Outcome::Failed(format!("cannot save the session: {e}"));
         }
         if self.session.title.is_empty() {
             let _ = self.session.set_title(&session::title_from(input, self.settings.title_max_chars));
         }
         let msg = if images.is_empty() { Message::user(text) } else { Message::user_with_images(text, images) };
         if let Err(e) = self.session.push(msg) {
-            return Outcome::Failed(format!("セッションを保存できません: {e}"));
+            return Outcome::Failed(format!("cannot save the session: {e}"));
         }
         self.perms.external_seen = false;
         let mut rounds = 0u32;
@@ -591,7 +587,7 @@ impl Controller {
                 Err(e) if e.aborted => {
                     if !partial.trim().is_empty() {
                         let _ = self.session.push(Message::Assistant {
-                            content: format!("{partial}\n\n（ここで止められました）"),
+                            content: format!("{partial}\n\n(stopped here)"),
                             reasoning: None,
                             tool_calls: vec![],
                         });
@@ -605,13 +601,15 @@ impl Controller {
             }
             if c.text.trim().is_empty() && c.tool_calls.is_empty() && c.unreadable_calls.is_empty() {
                 if c.finish_reason.as_deref() == Some("length") {
-                    return Outcome::Failed("思考だけで出力の上限に達しました。最大トークンを増やすか、思考を弱めてください".into());
+                    return Outcome::Failed(
+                        "thinking alone reached the output limit. Raise the max tokens or lower the thinking level".into(),
+                    );
                 }
                 retries += 1;
                 if retries > self.settings.limits.retry_limit {
-                    return Outcome::Failed(format!("{used_model} の返信が空でした（{retries} 回）"));
+                    return Outcome::Failed(format!("{used_model} gave an empty reply ({retries} times)"));
                 }
-                self.ui.notice(Level::Warn, "返信が空だったので、もう一度頼みます");
+                self.ui.notice(Level::Warn, "The reply was empty, asking again");
                 continue;
             }
             let reasoning = (!c.reasoning.is_empty()).then(|| c.reasoning.clone());
@@ -619,9 +617,9 @@ impl Controller {
                 let _ = self.session.push(Message::Assistant { content: c.text.clone(), reasoning, tool_calls: vec![] });
                 retries += 1;
                 if retries > self.settings.limits.retry_limit {
-                    return Outcome::Failed("道具の呼び出しが読めませんでした（JSON が壊れています）".into());
+                    return Outcome::Failed("could not read the tool call (the JSON is broken)".into());
                 }
-                self.ui.notice(Level::Warn, "道具の呼び出しが読めませんでした（JSON が壊れています）。書き直してもらいます");
+                self.ui.notice(Level::Warn, "Could not read the tool call (the JSON is broken). Asking the model to write it again");
                 let _ = self.session.push(Message::user(format!(
                     "{FEEDBACK_PREFIX} The tool call could not be read (the JSON is broken). Write it again as <tool_call>{{\"name\": \"…\", \"arguments\": {{…}}}}</tool_call> with valid JSON."
                 )));
@@ -629,18 +627,18 @@ impl Controller {
             }
             let calls = c.tool_calls.clone();
             if let Err(e) = self.session.push(Message::Assistant { content: c.text.clone(), reasoning, tool_calls: calls.clone() }) {
-                return Outcome::Failed(format!("セッションを保存できません: {e}"));
+                return Outcome::Failed(format!("cannot save the session: {e}"));
             }
             if calls.is_empty() {
                 if c.finish_reason.as_deref() == Some("length") {
                     length_continues += 1;
                     if length_continues > 3 {
                         return Outcome::Failed(
-                            "出力が長すぎるため繰り返し途中で止まりました。もう少し短く指示するか、続きを別メッセージで依頼してください。"
+                            "the output was cut off repeatedly because it is too long. Ask for something shorter, or ask for the rest in another message"
                                 .into(),
                         );
                     }
-                    self.ui.notice(Level::Warn, &format!("出力が途中で切れたため、自動で続きを生成します（{length_continues}/3）"));
+                    self.ui.notice(Level::Warn, &format!("The output was cut off, continuing automatically ({length_continues}/3)"));
                     let _ = self.session.push(Message::user(
                         "The previous response was truncated due to length limits. Please continue exactly from where you stopped, without repeating the text you already wrote."
                     ));
@@ -668,7 +666,9 @@ impl Controller {
                         content: "Error: stopped (the same call was repeated)".into(),
                     });
                 }
-                return Outcome::Failed(format!("同じ道具を同じ引数で {repeats} 回続けて呼んだので止めました"));
+                return Outcome::Failed(format!(
+                    "stopped because the same tool was called with the same arguments {repeats} times in a row"
+                ));
             }
             for call in &calls {
                 if cancel.is_cancelled() {
@@ -682,7 +682,7 @@ impl Controller {
                 meter.tools += 1;
                 let (content, _ok) = self.run_tool(agent, call, cancel, meter).await;
                 if let Err(e) = self.session.push(Message::Tool { tool_call_id: call.id.clone(), name: call.name.clone(), content }) {
-                    return Outcome::Failed(format!("セッションを保存できません: {e}"));
+                    return Outcome::Failed(format!("cannot save the session: {e}"));
                 }
             }
             if cancel.is_cancelled() {
@@ -690,7 +690,7 @@ impl Controller {
             }
             rounds += 1;
             if rounds >= self.settings.limits.max_tool_rounds {
-                return Outcome::Failed(format!("道具を呼ぶ回数の上限（{rounds} 回）に達しました。続けるには、もう一度送ってください"));
+                return Outcome::Failed(format!("reached the limit of {rounds} tool calls. Send again to continue"));
             }
         }
     }
@@ -709,9 +709,9 @@ impl Controller {
         let offered = self.tool_specs(agent).iter().any(|t| t.name == name) || (name == "mcp_call" && self.mcp.lazy);
         if !offered {
             let why = if self.perms.mode == settings::PermissionMode::Plan && matches!(name, "write_file" | "edit_file" | "delegate") {
-                "計画モードでは使えません".to_string()
+                "not available in plan mode".to_string()
             } else {
-                format!("{name} はいまは使えない道具です")
+                format!("{name} is not an available tool right now")
             };
             self.ui.tool_start(name, "");
             self.ui.tool_end(name, false, &why);
@@ -755,7 +755,7 @@ impl Controller {
             "get_settings" => {
                 self.ui.tool_start(name, "");
                 let v = self.settings_view();
-                self.ui.tool_end(name, true, "設定を読みました");
+                self.ui.tool_end(name, true, "Read the settings");
                 (v, true, false)
             }
             "update_settings" => {
@@ -789,7 +789,7 @@ impl Controller {
 
     async fn call_mcp(&mut self, full: &str, a: Value) -> (String, bool, bool) {
         let Some((client, tool)) = self.mcp.find_tool(full) else {
-            return (format!("Error: {full} という MCP の道具はありません（mcp_find で探せます）"), false, false);
+            return (format!("Error: there is no MCP tool named {full} (search with mcp_find)"), false, false);
         };
         let tool_name = tool.name.clone();
         let server = client.id.clone();
@@ -830,7 +830,7 @@ impl Controller {
             Err(e) => (format!("Error: {e:#}"), false),
         };
         let lines = text.lines().count();
-        self.ui.tool_end(full, ok, &format!("{lines} 行"));
+        self.ui.tool_end(full, ok, &format!("{lines} lines"));
         let _ = hooks::run(
             &self.settings.hooks,
             "post_tool",
@@ -892,7 +892,7 @@ impl Controller {
         }
         for p in &prep.writes {
             if let Err(e) = self.session.checkpoint(p) {
-                self.ui.notice(Level::Warn, &format!("元に戻すための控えを作れませんでした: {e}"));
+                self.ui.notice(Level::Warn, &format!("could not keep a copy for undo: {e}"));
             }
         }
         let out = {
@@ -923,7 +923,7 @@ impl Controller {
     pub fn settings_view(&self) -> String {
         let items: Vec<Value> = settings::CHAT_CHANGEABLE
             .iter()
-            .map(|(k, label)| json!({ "key": k, "label": label, "value": settings::get_value(&self.settings, k) }))
+            .map(|(k, _)| json!({ "key": k, "label": settings::chat_label(k), "value": settings::get_value(&self.settings, k) }))
             .collect();
         let providers: Vec<Value> = self
             .providers()
@@ -951,9 +951,9 @@ impl Controller {
 
     fn update_settings(&mut self, args: &Map<String, Value>) -> (String, bool) {
         let changes = args.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
-        self.ui.tool_start("update_settings", &format!("{} 件", changes.len()));
+        self.ui.tool_start("update_settings", &format!("changes: {}", changes.len()));
         if changes.is_empty() || changes.len() > 6 {
-            let e = "changes は 1〜6 件にしてください";
+            let e = "changes must have 1 to 6 items";
             self.ui.tool_end("update_settings", false, e);
             return (format!("Error: {e}"), false);
         }
@@ -971,8 +971,8 @@ impl Controller {
             match settings::with_json(&next, &key, value.clone()) {
                 Ok(s) => {
                     let old = settings::get_value(&next, &key).map(|v| v.to_string()).unwrap_or_default();
-                    let label = settings::CHAT_CHANGEABLE.iter().find(|(k, _)| *k == key).map_or("", |(_, l)| l);
-                    lines.push(format!("{key}（{label}）: {old} → {value}"));
+                    let label = settings::chat_label(&key);
+                    lines.push(format!("{key} ({label}): {old} → {value}"));
                     applied.push((key, value));
                     next = s;
                 }
@@ -989,7 +989,7 @@ impl Controller {
             outside: false,
             secret: false,
             summary: String::new(),
-            title: "設定を変えます".into(),
+            title: "Change settings".into(),
             detail: lines.join("\n"),
             writes: vec![],
         };
@@ -1001,7 +1001,7 @@ impl Controller {
         let file = self.paths.settings_file();
         for (k, v) in &applied {
             if let Err(e) = settings::persist(&file, k, v.clone()) {
-                self.ui.notice(Level::Warn, &format!("{k} をファイルに保存できませんでした: {e:#}"));
+                self.ui.notice(Level::Warn, &format!("could not save {k} to the file: {e:#}"));
             }
         }
         let now: Vec<String> = applied.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -1039,7 +1039,7 @@ impl Controller {
     }
 
     async fn delegate(&mut self, args: &Map<String, Value>, cancel: &CancellationToken, meter: &mut RunMeter) -> (String, bool) {
-        self.ui.tool_start("delegate", "開発モデルに渡します");
+        self.ui.tool_start("delegate", "Handing off to the developer models");
         let parsed = match delegation::parse(args, self.settings.coding.max_tasks) {
             Ok(a) => a,
             Err(e) => {
@@ -1052,7 +1052,7 @@ impl Controller {
             self.ui.notice(Level::Warn, p);
         }
         if devs.is_empty() {
-            let e = "使える開発モデルがありません（coding.developers を設定してください）";
+            let e = "no developer models available (set coding.developers)";
             self.ui.tool_end("delegate", false, e);
             return (format!("Error: {e}. Do the work yourself."), false);
         }
@@ -1065,7 +1065,7 @@ impl Controller {
                         "- **{}** {}{}\n",
                         t.id,
                         t.title,
-                        if t.depends_on.is_empty() { String::new() } else { format!("（{} のあと）", t.depends_on.join("・")) }
+                        if t.depends_on.is_empty() { String::new() } else { format!(" (after {})", t.depends_on.join(", ")) }
                     )
                 })
                 .collect();
@@ -1078,7 +1078,7 @@ impl Controller {
         impl delegation::Progress for P {
             fn status(&self, done: usize, total: usize, working: &[String]) {
                 let now = working.first().map(|w| format!(" · {w}")).unwrap_or_default();
-                self.ui.status(Some(&format!("開発モデルが作業しています（{done}/{total} 件完了）{now}")));
+                self.ui.status(Some(&format!("Developer models are working ({done}/{total} done){now}")));
             }
             fn finished(&self, r: &delegation::JobResult) {
                 self.ui.status(None);
@@ -1127,7 +1127,7 @@ impl Controller {
                 };
                 match tools::prepare("write_file", &a, &env) {
                     Ok(prep) => planned.push((r.id.clone(), prep.writes[0].clone(), content, prep)),
-                    Err(e) => self.ui.notice(Level::Warn, &format!("{}: {path} を書けません: {e}", r.id)),
+                    Err(e) => self.ui.notice(Level::Warn, &format!("{}: cannot write {path}: {e}", r.id)),
                 }
             }
         }
@@ -1148,7 +1148,7 @@ impl Controller {
             let detail = ask.iter().map(|i| format!("{}\n{}", planned[*i].3.title, planned[*i].3.detail)).collect::<Vec<_>>().join("\n");
             let req = ApprovalRequest {
                 tool: "delegate".into(),
-                title: format!("開発モデルのファイルを {} 個書きます", ask.len()),
+                title: format!("Write files from the developer models (files: {})", ask.len()),
                 detail,
                 reason: String::new(),
                 can_remember: false,
@@ -1173,7 +1173,7 @@ impl Controller {
                     self.ui.tool_end("write_file", true, &format!("{rid} → {shown}"));
                     written.entry(rid.clone()).or_default().push(shown);
                 }
-                Err(e) => self.ui.notice(Level::Warn, &format!("{} に書けません: {e}", path.display())),
+                Err(e) => self.ui.notice(Level::Warn, &format!("cannot write {}: {e}", path.display())),
             }
         }
         written
@@ -1196,7 +1196,7 @@ impl Controller {
         if overhead * 100 > ctx * self.settings.token_precheck.overhead_percent as u64 {
             let mcp_part = compaction::estimate_tokens(&serde_json::to_string(&self.mcp.specs()).unwrap_or_default());
             return Err(format!(
-                "指示と道具の定義だけで約 {} トークンあり、文脈 {} の {}% を超えます（MCP の道具が約 {} トークン）。MCP サーバーを減らすか、mcp.lazy_threshold を下げてください",
+                "the instructions and tool definitions alone are about {} tokens, over the limit for a {}-token context ({}%) (MCP tools: about {} tokens). Use fewer MCP servers or lower mcp.lazy_threshold",
                 crate::ui::thousands(overhead),
                 crate::ui::thousands(ctx),
                 self.settings.token_precheck.overhead_percent,
@@ -1206,7 +1206,7 @@ impl Controller {
         let total = overhead + compaction::estimate_messages(&self.session.history);
         if total + 256 > ctx {
             return Err(format!(
-                "会話が文脈（{}）に入りません（約 {}）。/compact で要約するか、/new で始め直してください",
+                "the conversation does not fit in the context ({}) (about {}). Summarize it with /compact or start over with /new",
                 crate::ui::thousands(ctx),
                 crate::ui::thousands(total)
             ));
@@ -1223,7 +1223,7 @@ impl Controller {
         Some((system + tools + convo + compaction::estimate_tokens(input), m.context_tokens as u64))
     }
 
-    /// `約 12,340 トークン（会話 8,000・指示 1,500・道具 2,500）／文脈 131,072（9%）`
+    /// `~12,340 tokens (conversation 8,000 · input 0 · instructions 1,500 · tools 2,500) / context 131,072 (9%)`
     pub fn context_line(&self, agent: &Agent, input: &str) -> String {
         let Ok((_, m)) = self.resolve(&self.settings.model) else { return String::new() };
         let system = compaction::estimate_tokens(&self.system_prompt(agent, &m));
@@ -1232,7 +1232,7 @@ impl Controller {
         let inp = compaction::estimate_tokens(input);
         let total = system + tools + convo + inp;
         let mut line = format!(
-            "約 {} トークン（会話 {}・入力 {}・指示 {}・道具 {}）",
+            "~{} tokens (conversation {} · input {} · instructions {} · tools {})",
             crate::ui::thousands(total),
             crate::ui::thousands(convo),
             crate::ui::thousands(inp),
@@ -1241,7 +1241,7 @@ impl Controller {
         );
         if m.context_tokens > 0 {
             line.push_str(&format!(
-                "／文脈 {}（{}%）",
+                " / context {} ({}%)",
                 crate::ui::thousands(m.context_tokens as u64),
                 total * 100 / m.context_tokens as u64
             ));
@@ -1278,23 +1278,19 @@ impl Controller {
                 let after = fixed + compaction::estimate_messages(&self.session.history);
                 self.ui.notice(
                     Level::Info,
-                    &format!(
-                        "古い道具の結果を切り詰めました（約 {} → {} トークン）",
-                        crate::ui::thousands(before),
-                        crate::ui::thousands(after)
-                    ),
+                    &format!("Trimmed old tool results (about {} → {} tokens)", crate::ui::thousands(before), crate::ui::thousands(after)),
                 );
                 return Ok(());
             }
         }
         // 2. a summary of everything before the kept turns
         let Some(cut) = compaction::cut_index(&self.session.history, c.keep_turns) else {
-            return if force { Err("要約できるほど前の会話がありません".into()) } else { Ok(()) };
+            return if force { Err("there is not enough earlier conversation to summarize".into()) } else { Ok(()) };
         };
         let lines = compaction::lines(&self.session.history[..cut], 6000, c.tool_result_chars);
         let group_chars = if ctx > 0 { (ctx as usize * 4 / 10).max(4000) } else { 24_000 };
         let mut summary = String::new();
-        self.ui.status(Some("会話の前半を要約しています…"));
+        self.ui.status(Some("Summarizing the earlier part of the conversation…"));
         for group in compaction::chunks(&lines, group_chars) {
             let req_text = compaction::request(&group, &summary, c.summary_chars);
             meter.requests += 1;
@@ -1303,13 +1299,13 @@ impl Controller {
                     Some(s) => summary = s,
                     None => {
                         self.ui.status(None);
-                        self.ui.notice(Level::Warn, "要約が空だったので、会話はそのまま送ります");
-                        return if force { Err("要約が空でした".into()) } else { Ok(()) };
+                        self.ui.notice(Level::Warn, "The summary was empty, sending the conversation as is");
+                        return if force { Err("the summary was empty".into()) } else { Ok(()) };
                     }
                 },
                 Err(e) => {
                     self.ui.status(None);
-                    self.ui.notice(Level::Warn, &format!("要約できませんでした（{e}）。会話はそのまま送ります"));
+                    self.ui.notice(Level::Warn, &format!("Could not summarize ({e}). Sending the conversation as is"));
                     return if force { Err(e) } else { Ok(()) };
                 }
             }
@@ -1322,7 +1318,7 @@ impl Controller {
         self.ui.notice(
             Level::Info,
             &format!(
-                "会話の前半（{n} 件）を要約しました（約 {} → {} トークン）",
+                "Summarized the earlier part of the conversation ({n} messages) (about {} → {} tokens)",
                 crate::ui::thousands(before),
                 crate::ui::thousands(after)
             ),

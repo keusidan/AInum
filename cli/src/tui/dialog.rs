@@ -29,9 +29,9 @@ pub enum Risk {
 impl Risk {
     pub fn label(self) -> &'static str {
         match self {
-            Risk::Low => "低",
-            Risk::Medium => "中",
-            Risk::High => "高",
+            Risk::Low => "low",
+            Risk::Medium => "medium",
+            Risk::High => "high",
         }
     }
 
@@ -68,27 +68,27 @@ pub fn scope_line(req: &ApprovalRequest) -> String {
     let what = match req.kind {
         ToolKind::Write => {
             if req.outside {
-                "書き込み: 作業フォルダの外"
+                "Write: outside the work folder"
             } else {
-                "書き込み: 作業フォルダ内"
+                "Write: inside the work folder"
             }
         }
-        ToolKind::Command => "実行: シェル（サンドボックスなし）· 通信: 制限なし",
-        ToolKind::Network => "通信: 外部へ送ります",
-        ToolKind::Settings => "設定ファイルを書き換えます",
-        ToolKind::Mcp => "外部の道具（MCP）を呼びます",
+        ToolKind::Command => "Run: shell (no sandbox) · network: unrestricted",
+        ToolKind::Network => "Network: sends data out",
+        ToolKind::Settings => "Rewrites a settings file",
+        ToolKind::Mcp => "Calls an external tool (MCP)",
         ToolKind::Read => {
             if req.outside {
-                "読み取り: 作業フォルダの外"
+                "Read: outside the work folder"
             } else {
-                "読み取り"
+                "Read"
             }
         }
         ToolKind::Interaction => "",
     };
     let mut s = what.to_string();
     if req.secret {
-        s.push_str(" · 秘密を使います");
+        s.push_str(" · uses secrets");
     }
     s
 }
@@ -149,7 +149,7 @@ impl ApprovalDialog {
 
     pub fn reject_all(&mut self) -> DialogOut {
         if let Some(r) = self.reply.take() {
-            r.send(Approval::No(Some("ユーザーが、残りの確認もまとめて断りました".into())));
+            r.send(Approval::No(Some("The user declined the remaining confirmations too".into())));
         }
         DialogOut::RejectAll
     }
@@ -252,7 +252,7 @@ impl ApprovalDialog {
         }
         head.push(Line::from(meta));
         if !self.req.reason.is_empty() {
-            for l in wrap_plain(&format!("理由: {}", self.req.reason), w.saturating_sub(2)) {
+            for l in wrap_plain(&format!("Reason: {}", self.req.reason), w.saturating_sub(2)) {
                 head.push(Line::from(Span::styled(l, styles.fg(Token::Amber))));
             }
         }
@@ -260,7 +260,7 @@ impl ApprovalDialog {
         let mut foot: Vec<Line<'static>> = vec![];
         if let Some(ed) = &self.reason {
             foot.push(Line::from(vec![
-                Span::styled("理由（Enter で断る · 空でも可 · Esc で戻る）› ", styles.fg(Token::Amber)),
+                Span::styled("Reason (Enter to deny · may be empty · Esc to go back)› ", styles.fg(Token::Amber)),
                 Span::styled(ed.text().to_string(), styles.fg(Token::Ink)),
                 Span::styled("▏", styles.fg(Token::Accent)),
             ]));
@@ -268,9 +268,9 @@ impl ApprovalDialog {
             let mut spans = vec![];
             for (i, c) in self.choices.iter().enumerate() {
                 let (key, text, tok) = match c {
-                    Choice::Once => ("y", "はい（今回だけ）", Token::Green),
-                    Choice::Session => ("s", "はい（この実行の間）", Token::Accent),
-                    Choice::No => ("n", "いいえ（理由を伝える）", Token::Red),
+                    Choice::Once => ("y", "Yes (this time)", Token::Green),
+                    Choice::Session => ("s", "Yes (for this run)", Token::Accent),
+                    Choice::No => ("n", "No (give a reason)", Token::Red),
                 };
                 let label = format!("[{key}] {text}");
                 let st = if i == self.focus { styles.bold(tok).add_modifier(ratatui::style::Modifier::REVERSED) } else { styles.fg(tok) };
@@ -279,11 +279,11 @@ impl ApprovalDialog {
             }
             foot.push(Line::from(spans));
             let more = if self.total > 1 {
-                format!(" · R まとめて断る（{}/{}件目）", self.index, self.total)
+                format!(" · R deny all ({}/{})", self.index, self.total)
             } else {
-                " · R 断って返信を止める".into()
+                " · R deny and stop the reply".into()
             };
-            foot.push(Line::from(Span::styled(format!("[d] 全文を見る · Esc = いいえ · Tab で選ぶ{more}"), styles.fg(Token::Faint))));
+            foot.push(Line::from(Span::styled(format!("[d] full text · Esc = no · Tab to choose{more}"), styles.fg(Token::Faint))));
         }
         // the body: the diff or the arguments
         let detail_lines: Vec<&str> = self.req.detail.lines().collect();
@@ -314,7 +314,7 @@ impl ApprovalDialog {
                 && let Some(last) = body.last_mut()
             {
                 *last = Line::from(Span::styled(
-                    truncate(&format!("… ほか {hidden} 行（d で全文）"), w.saturating_sub(2)),
+                    truncate(&format!("… {hidden} more lines (d for full text)"), w.saturating_sub(2)),
                     styles.fg(Token::Faint),
                 ));
             }
@@ -334,8 +334,8 @@ impl ApprovalDialog {
         f.render_widget(Clear, area);
         let r = risk(&self.req);
         let title = Line::from(vec![
-            Span::styled(format!(" 確認: {} ", self.req.tool), styles.bold(Token::Amber)),
-            Span::styled(format!("─ リスク: {} ", r.label()), styles.bold(r.token())),
+            Span::styled(format!(" Confirm: {} ", self.req.tool), styles.bold(Token::Amber)),
+            Span::styled(format!("─ Risk: {} ", r.label()), styles.bold(r.token())),
         ]);
         let block = Block::default().borders(Borders::ALL).border_style(styles.fg(Token::Amber)).title(title).style(styles.base());
         let inner = block.inner(area);
@@ -456,15 +456,15 @@ impl AskDialog {
         }
         if self.typing {
             out.push(Line::from(vec![
-                Span::styled("答え› ", styles.fg(Token::Accent)),
+                Span::styled("Answer› ", styles.fg(Token::Accent)),
                 Span::styled(self.input.text().to_string(), styles.fg(Token::Ink)),
                 Span::styled("▏", styles.fg(Token::Accent)),
             ]));
         }
         let hint = if self.options.is_empty() {
-            "Enter で答える · Esc でやめる"
+            "Enter to answer · Esc to cancel"
         } else {
-            "↑↓ か番号で選ぶ · 文字で自由に答える · Enter · Esc でやめる"
+            "↑↓ or a number to choose · type to answer freely · Enter · Esc to cancel"
         };
         out.push(Line::from(Span::styled(truncate(hint, w.saturating_sub(2)), styles.fg(Token::Faint))));
         out
@@ -479,7 +479,7 @@ impl AskDialog {
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(styles.fg(Token::Accent))
-            .title(Span::styled(" 質問 ", styles.bold(Token::Accent)))
+            .title(Span::styled(" Question ", styles.bold(Token::Accent)))
             .style(styles.base());
         let inner = block.inner(area);
         f.render_widget(block, area);
@@ -546,11 +546,11 @@ mod tests {
         let (mut d, rx) = dialog_with_reply(req("run_command", "$ rm x", "", ToolKind::Command, false));
         assert_eq!(d.handle_key(kc('n')), DialogOut::Stay);
         assert!(d.reason.is_some());
-        for c in "テストが先".chars() {
+        for c in "tests first".chars() {
             d.handle_key(kc(c));
         }
-        assert_eq!(d.handle_key(k(KeyCode::Enter)), DialogOut::Answered(Approval::No(Some("テストが先".into()))));
-        assert_eq!(rx.recv().unwrap(), Approval::No(Some("テストが先".into())));
+        assert_eq!(d.handle_key(k(KeyCode::Enter)), DialogOut::Answered(Approval::No(Some("tests first".into()))));
+        assert_eq!(rx.recv().unwrap(), Approval::No(Some("tests first".into())));
         // an empty reason is a plain no
         let (mut d, _rx) = dialog_with_reply(req("run_command", "$ rm x", "", ToolKind::Command, false));
         d.handle_key(kc('n'));
@@ -613,16 +613,16 @@ mod tests {
     fn the_dialog_shows_the_exact_command_scope_risk_and_the_keys() {
         let st = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::None });
         let mut r = req("run_command", "$ cargo test -p core -- --nocapture", "", ToolKind::Command, false);
-        r.reason = "設定の規則 run_command(cargo*) で、確認することになっています".into();
+        r.reason = "the settings rule run_command(cargo*) says to confirm".into();
         let d = ApprovalDialog::detached(r);
         let rows = screen(|f| d.draw(f, Rect::new(0, 0, 80, 10), &st, "/home/u/proj"), 80, 10);
         let all = rows.join("\n");
-        assert!(rows[0].contains("確認: run_command") && rows[0].contains("リスク: 中"), "{all}");
+        assert!(rows[0].contains("Confirm: run_command") && rows[0].contains("Risk: medium"), "{all}");
         assert!(all.contains("$ cargo test -p core -- --nocapture"), "{all}");
         assert!(all.contains("cwd: /home/u/proj"), "{all}");
-        assert!(all.contains("サンドボックスなし"), "{all}");
-        assert!(all.contains("理由: 設定の規則"), "{all}");
-        assert!(all.contains("[y] はい（今回だけ）") && all.contains("[n] いいえ"), "{all}");
+        assert!(all.contains("no sandbox"), "{all}");
+        assert!(all.contains("Reason: the settings rule"), "{all}");
+        assert!(all.contains("[y] Yes (this time)") && all.contains("[n] No"), "{all}");
         assert!(!all.contains("[s]"), "commands cannot be remembered: {all}");
         assert!(rows.iter().all(|r| width(r) == 80), "{all}");
     }
@@ -630,22 +630,22 @@ mod tests {
     #[test]
     fn a_long_command_wraps_and_is_never_cut() {
         let st = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::None });
-        let cmd = format!("$ echo {}", "x".repeat(150));
+        let cmd = format!("$ echo {}", "q".repeat(150));
         let d = ApprovalDialog::detached(req("run_command", &cmd, "", ToolKind::Command, false));
         let h = d.height(&st, 60, 20, "/p");
         let rows = screen(|f| d.draw(f, Rect::new(0, 0, 60, h), &st, "/p"), 60, h);
         let joined: String = rows.iter().map(|r| r.trim_matches(['│', ' '])).collect::<Vec<_>>().join("");
-        assert_eq!(joined.matches('x').count(), 150, "{rows:?}");
+        assert_eq!(joined.matches('q').count(), 150, "{rows:?}");
     }
 
     #[test]
     fn the_diff_is_shown_and_scrolls_when_details_are_open() {
         let st = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::None });
         let detail: String = (0..30).map(|i| format!("+ line {i}\n")).collect();
-        let mut d = ApprovalDialog::detached(req("write_file", "a.txt を作ります", &detail, ToolKind::Write, true));
+        let mut d = ApprovalDialog::detached(req("write_file", "creates a.txt", &detail, ToolKind::Write, true));
         let rows = screen(|f| d.draw(f, Rect::new(0, 0, 70, 14), &st, "/p"), 70, 14);
         let all = rows.join("\n");
-        assert!(all.contains("+ line 0") && all.contains("ほか"), "{all}");
+        assert!(all.contains("+ line 0") && all.contains("more lines"), "{all}");
         d.handle_key(kc('d'));
         d.handle_key(k(KeyCode::PageDown));
         let rows = screen(|f| d.draw(f, Rect::new(0, 0, 70, 14), &st, "/p"), 70, 14);
@@ -655,17 +655,17 @@ mod tests {
     #[test]
     fn ask_picks_by_number_arrows_or_free_text_and_esc_gives_up() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut a = AskDialog::new("どちら？".into(), vec!["A".into(), "B".into()], Reply(tx));
+        let mut a = AskDialog::new("Which one?".into(), vec!["A".into(), "B".into()], Reply(tx));
         assert_eq!(a.handle_key(kc('2')), Some(Some("B".into())));
         assert_eq!(rx.recv().unwrap(), Some("B".into()));
         let mut a = AskDialog::detached("q", &["A", "B"]);
         a.handle_key(k(KeyCode::Down));
         assert_eq!(a.handle_key(k(KeyCode::Enter)), Some(Some("B".into())));
         let mut a = AskDialog::detached("q", &["A", "B"]);
-        for c in "自由".chars() {
+        for c in "free".chars() {
             assert_eq!(a.handle_key(kc(c)), None);
         }
-        assert_eq!(a.handle_key(k(KeyCode::Enter)), Some(Some("自由".into())));
+        assert_eq!(a.handle_key(k(KeyCode::Enter)), Some(Some("free".into())));
         let mut a = AskDialog::detached("q", &[]);
         assert_eq!(a.handle_key(k(KeyCode::Enter)), None, "an empty answer is not an answer");
         assert_eq!(a.handle_key(k(KeyCode::Esc)), Some(None));

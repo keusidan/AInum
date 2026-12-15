@@ -327,12 +327,12 @@ pub fn parse_args(args: &[OsString]) -> Result<Options, String> {
     Ok(o)
 }
 
-const USAGE: &str = "使い方: ainum update [--check] [--version X.Y.Z] [--force]
+const USAGE: &str = "Usage: ainum update [--check] [--version X.Y.Z] [--force]
 
-  --check          新しい版があるかを調べるだけ（ダウンロードも書き換えもしません）
-  --version X.Y.Z  その版にする（古い版へも戻せます）
-  --force          今と同じ版でも入れ直す
-  環境変数 AINUM_REPO=owner/name で、取りに行くリポジトリを変えられます。";
+  --check          Only check for a newer version (no download, nothing replaced)
+  --version X.Y.Z  Switch to that version (older versions work too)
+  --force          Reinstall even if it is the current version
+  Set AINUM_REPO=owner/name to change the repository to fetch from.";
 
 /// The repository whose releases are read: `AINUM_REPO` or [`DEFAULT_REPO`].
 pub fn repo() -> Result<String> {
@@ -419,57 +419,57 @@ async fn run_inner(args: &[OsString]) -> Result<()> {
     let repo = repo()?;
     let client = client()?;
 
-    println!("現在の版: {current}  （{os} {arch}、{repo}）");
+    println!("Current version: {current}  ({os} {arch}, {repo})");
     let releases = fetch_releases(&client, &repo).await?;
     let (target, release) = match opts.version {
-        Some(v) => (v, release_for(&releases, v).ok_or_else(|| anyhow!("{repo} に ainum-v{v} のリリースがありません"))?),
-        None => latest_release(&releases).ok_or_else(|| anyhow!("{repo} に ainum-v* のリリースがまだありません"))?,
+        Some(v) => (v, release_for(&releases, v).ok_or_else(|| anyhow!("{repo} has no ainum-v{v} release"))?),
+        None => latest_release(&releases).ok_or_else(|| anyhow!("{repo} has no ainum-v* release yet"))?,
     };
     let asset = asset_name(target, os, arch).map_err(|e| anyhow!(e))?;
     let sum_asset = format!("{asset}.sha256");
     let tag = &release.tag_name;
-    println!("対象の版:   {target}  （{tag}）");
+    println!("Target version:  {target}  ({tag})");
 
     let missing: Vec<&str> = [asset.as_str(), sum_asset.as_str()].into_iter().filter(|n| !release.has_asset(n)).collect();
     if !missing.is_empty() {
-        bail!("{tag} に {} がありません（この OS 向けがまだ公開されていません）", missing.join(" と "));
+        bail!("{tag} is missing {} (not published for this OS yet)", missing.join(" and "));
     }
 
     let relation = target.cmp(&current);
     if relation == Ordering::Equal && !opts.force {
-        println!("最新です。");
+        println!("Already up to date");
         return Ok(());
     }
     let what = match relation {
-        Ordering::Greater => "新しい版があります",
-        Ordering::Equal => "同じ版です（--force で入れ直し）",
-        Ordering::Less => "今より古い版です",
+        Ordering::Greater => "A newer version is available",
+        Ordering::Equal => "Same version (reinstall with --force)",
+        Ordering::Less => "Older than the current version",
     };
     if opts.check {
         println!("{what}: {asset}");
-        println!("（--check のため、何もダウンロードしていません。`ainum update` で入れます）");
+        println!("(nothing downloaded because of --check; install with `ainum update`)");
         return Ok(());
     }
     if relation == Ordering::Less && opts.version.is_none() {
-        println!("今の版のほうが新しいので、そのままにします。");
+        println!("The current version is newer, so it is left as is");
         return Ok(());
     }
 
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     if is_dev_build(&exe) && !opts.force {
-        bail!("{} は cargo のビルド結果のようです。書き換えません（それでも入れるなら --force）", exe.display());
+        bail!("{} looks like a cargo build and will not be replaced (use --force to install anyway)", exe.display());
     }
 
-    println!("ダウンロード: {asset}");
+    println!("Downloading: {asset}");
     let archive = get_bytes(&client, &download_url(&repo, tag, &asset), MAX_ARCHIVE, "application/octet-stream").await?;
     let sums = get_bytes(&client, &download_url(&repo, tag, &sum_asset), 4096, "application/octet-stream").await?;
     let expected = parse_checksum(&String::from_utf8_lossy(&sums), &asset).map_err(|e| anyhow!(e))?;
     verify(&archive, &expected).map_err(|e| anyhow!(e))?;
-    println!("SHA-256 を確かめました: {expected}");
+    println!("SHA-256 verified: {expected}");
 
     let binary = extract_binary(&archive, &asset, binary_name(os))?;
     install(&exe, &binary, target)?;
-    println!("{current} -> {target} に更新しました: {}", exe.display());
+    println!("Updated {current} -> {target}: {}", exe.display());
     Ok(())
 }
 
@@ -483,11 +483,11 @@ fn install(exe: &Path, binary: &[u8], version: Version) -> Result<()> {
         Ok(o) if o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == expect => {}
         Ok(o) => {
             let _ = std::fs::remove_file(&tmp);
-            bail!("ダウンロードしたファイルが期待した版（{expect}）を名乗りません: {}", String::from_utf8_lossy(&o.stdout).trim());
+            bail!("the downloaded file does not report the expected version ({expect}): {}", String::from_utf8_lossy(&o.stdout).trim());
         }
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
-            bail!("ダウンロードしたファイルを実行できません（{e}）");
+            bail!("cannot run the downloaded file ({e})");
         }
     }
     install_temp(&tmp, exe)?;
@@ -496,8 +496,8 @@ fn install(exe: &Path, binary: &[u8], version: Version) -> Result<()> {
     let arce = exe.with_file_name(arce_name);
     if arce != exe && std::fs::symlink_metadata(&arce).is_ok_and(|m| m.is_file()) {
         match replace_binary(&arce, binary) {
-            Ok(()) => println!("{} も更新しました", arce.display()),
-            Err(e) => eprintln!("▲ {} は更新できませんでした: {e:#}", arce.display()),
+            Ok(()) => println!("Also updated {}", arce.display()),
+            Err(e) => eprintln!("▲ Could not update {}: {e:#}", arce.display()),
         }
     }
     Ok(())

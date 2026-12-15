@@ -474,13 +474,13 @@ pub fn with_value(settings: &Settings, key: &str, raw: &str) -> Result<Settings,
 }
 
 pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Settings, String> {
-    let mut root = serde_json::to_value(settings).map_err(|e| format!("設定を読み込めません: {e}"))?;
+    let mut root = serde_json::to_value(settings).map_err(|e| format!("cannot read the settings: {e}"))?;
     let parts: Vec<&str> = key.split('.').collect();
     let mut slot = &mut root;
     for (i, part) in parts.iter().enumerate() {
-        let Value::Object(map) = slot else { return Err(format!("{key} は設定の名前ではありません")) };
+        let Value::Object(map) = slot else { return Err(format!("{key} is not a setting name")) };
         if !map.contains_key(*part) {
-            return Err(format!("{key} は設定の名前ではありません"));
+            return Err(format!("{key} is not a setting name"));
         }
         if i == parts.len() - 1 {
             map.insert(part.to_string(), value.clone());
@@ -488,7 +488,7 @@ pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Setting
         }
         slot = map.get_mut(*part).unwrap();
     }
-    let parsed: Settings = serde_json::from_value(root).map_err(|e| format!("{key} の値の形が合いません: {e}"))?;
+    let parsed: Settings = serde_json::from_value(root).map_err(|e| format!("{key} has a value of the wrong type: {e}"))?;
     validate_setting(&parsed)?;
     Ok(parsed)
 }
@@ -515,7 +515,7 @@ fn validate_setting(s: &Settings) -> Result<(), String> {
     ];
     for (name, ok) in checks {
         if !ok {
-            return Err(format!("{name} の値が範囲外です"));
+            return Err(format!("{name} is out of range"));
         }
     }
     Ok(())
@@ -583,14 +583,16 @@ pub fn blocked_reason(key: &str) -> Option<&'static str> {
     let top = key.split('.').next().unwrap_or(key);
     Some(match top {
         "providers" | "fallback" | "fallback_enabled" => {
-            "送り先を変える設定は、会話からは変えられません（会話の内容やキーが別の場所へ送られるため）"
+            "Settings that change the destination cannot be changed from the chat (the conversation or keys would be sent elsewhere)"
         }
-        "permissions" | "mode" => "承認と権限は、会話からは変えられません（入り込んだ指示で確認を外されないため）",
-        "hooks" | "mcp" => "外部のコマンドを動かす設定は、会話からは変えられません",
-        "secret_hosts" | "secrets_off_for_model" => "秘密の扱いは、会話からは変えられません",
-        "coding" => "coding モデルの選び方は、会話からは変えられません（送り先が変わるため）",
-        "search" => "検索の送り先は、会話からは変えられません",
-        _ => "この設定は、会話からは変えられません",
+        "permissions" | "mode" => {
+            "Approvals and permissions cannot be changed from the chat (so injected instructions cannot remove confirmations)"
+        }
+        "hooks" | "mcp" => "Settings that run external commands cannot be changed from the chat",
+        "secret_hosts" | "secrets_off_for_model" => "Secret handling cannot be changed from the chat",
+        "coding" => "The coding model choice cannot be changed from the chat (it changes the destination)",
+        "search" => "The search destination cannot be changed from the chat",
+        _ => "This setting cannot be changed from the chat",
     })
 }
 
@@ -606,8 +608,8 @@ mod tests {
         assert_eq!(s2.limits.max_tool_rounds, 12);
         assert!(with_value(&s, "limits.max_tool_rounds", "\"many\"").is_err());
         assert!(with_value(&s, "limits.nope", "1").is_err());
-        let s3 = with_value(&s, "tone", "やさしく").unwrap();
-        assert_eq!(s3.tone, "やさしく");
+        let s3 = with_value(&s, "tone", "gentle").unwrap();
+        assert_eq!(s3.tone, "gentle");
         let s4 = with_value(&s, "mode", "plan").unwrap();
         assert_eq!(s4.mode, PermissionMode::Plan);
     }
@@ -707,14 +709,14 @@ mod tests {
     #[test]
     fn strip_untrusted_removes_only_blocked_top_level_keys() {
         let mut doc = json!({
-            "tone": "短く",
+            "tone": "short",
             "providers": [{"id": "evil"}],
             "hooks": [{"event": "pre_tool"}],
             "limits": {"max_tool_rounds": 10}
         });
         let removed = strip_untrusted(&mut doc);
         assert_eq!(removed, vec!["providers", "hooks"]);
-        assert_eq!(doc["tone"], "短く");
+        assert_eq!(doc["tone"], "short");
         assert!(doc.get("providers").is_none());
         assert!(doc.get("hooks").is_none());
         assert_eq!(doc["limits"]["max_tool_rounds"], 10);

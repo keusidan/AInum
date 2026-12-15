@@ -45,11 +45,11 @@ pub async fn register(paths: &Paths, relay: Option<&str>, name: Option<&str>, re
     let settings = ShareSettings::load(paths);
     let share = SharePaths::new(paths, &settings);
     if let Some(id) = OwnerIdentity::load(&share)? {
-        bail!("もう登録しています（オーナー {}）。やり直すなら arce share owner unregister", id.owner_id);
+        bail!("Already registered (owner {}). To start over: arce share owner unregister", id.owner_id);
     }
     let relay = relay.map(str::to_string).filter(|r| !r.trim().is_empty()).unwrap_or_else(|| settings.relay_url.clone());
     if relay.trim().is_empty() {
-        bail!("リレーのアドレスが要ります（--relay URL か、arce config set share.relay_url URL）");
+        bail!("A relay address is needed (--relay URL, or arce config set share.relay_url URL)");
     }
     let relay = normalize_relay_url(&relay)?;
     let name = name
@@ -111,8 +111,8 @@ pub fn resolve_id<'a>(typed: &str, ids: impl Iterator<Item = &'a str>, what: &st
     let hits: Vec<&&str> = all.iter().filter(|i| !typed.is_empty() && i.starts_with(typed)).collect();
     match hits.as_slice() {
         [one] => Ok((**one).to_string()),
-        [] => bail!("{what} {typed} はありません"),
-        _ => bail!("{what} {typed} は複数に当てはまります。もう少し長く書いてください"),
+        [] => bail!("No {what} {typed}"),
+        _ => bail!("The {what} id {typed} matches more than one. Type more of it"),
     }
 }
 
@@ -129,14 +129,13 @@ impl OwnerCtx {
     pub fn load(paths: &Paths) -> Result<OwnerCtx> {
         let settings = ShareSettings::load(paths);
         let share = SharePaths::new(paths, &settings);
-        let identity =
-            OwnerIdentity::load(&share)?.context("まだオーナーとして登録していません（arce share owner register --relay URL）")?;
+        let identity = OwnerIdentity::load(&share)?.context("Not registered as an owner yet (arce share owner register --relay URL)")?;
         let seed = SecretStore::load(paths.secrets_file())
             .value(OWNER_SEED_SECRET)
-            .context("オーナーの鍵がキーの保管庫にありません（別の端末で登録しましたか？ arce share owner unregister でやり直せます）")?;
-        let key = KeyPair::from_seed_b64(&seed).context("オーナーの鍵が壊れています")?;
+            .context("The owner key is not in the key store (registered on another device? Start over with arce share owner unregister)")?;
+        let key = KeyPair::from_seed_b64(&seed).context("The owner key is corrupt")?;
         if key.public_key() != identity.public_key {
-            bail!("オーナーの鍵が登録のものと合いません（キーの保管庫の {OWNER_SEED_SECRET} を確かめてください）");
+            bail!("The owner key doesn't match the registration (check {OWNER_SEED_SECRET} in the key store)");
         }
         let http = RelayHttp::new(
             &identity.relay_url,
@@ -199,8 +198,8 @@ impl OwnerCtx {
     /// result is above the owner's ceilings or names a model that is not enabled.
     pub async fn approve(&self, request_id: &str, form: &ApprovalForm) -> Result<GrantView> {
         let pending = self.pending().await?;
-        let id = resolve_id(request_id, pending.iter().map(|r| r.request_id.as_str()), "リクエスト")?;
-        let req = pending.iter().find(|r| r.request_id == id).context("リクエストがありません")?;
+        let id = resolve_id(request_id, pending.iter().map(|r| r.request_id.as_str()), "request")?;
+        let req = pending.iter().find(|r| r.request_id == id).context("No such request")?;
         let (base, base_ttl) = self.template_for(Some(req));
         let (scope, ttl) = form.apply(&base, base_ttl);
         let limits = self.limits();
@@ -211,7 +210,7 @@ impl OwnerCtx {
         // The relay answered. Believe it only if it is what was asked: the same guest, the same scope.
         if view.owner_id != self.identity.owner_id || view.guest_public_key != req.guest_public_key || view.scope != scope {
             let _ = self.http.send(&self.client.revoke_grant(&SystemClock, &view.grant_id)).await;
-            bail!("リレーの答えが承認した内容と違っていました（別のゲストか、別の上限）。その許可は取り消しました");
+            bail!("The relay's answer didn't match what you approved (another guest or other limits). That grant was revoked");
         }
         self.spool(&SpoolOp::AddGrant { grant: view.to_grant() }).await?;
         Ok(view)
@@ -219,7 +218,7 @@ impl OwnerCtx {
 
     pub async fn deny(&self, request_id: &str, block: bool) -> Result<()> {
         let pending = self.pending().await?;
-        let id = resolve_id(request_id, pending.iter().map(|r| r.request_id.as_str()), "リクエスト")?;
+        let id = resolve_id(request_id, pending.iter().map(|r| r.request_id.as_str()), "request")?;
         let d = Decision { decision: if block { DecisionKind::Block } else { DecisionKind::Deny }, scope: None, ttl_secs: None };
         self.http.send(&self.client.decide(&SystemClock, &id, &d)).await?;
         Ok(())
@@ -227,8 +226,8 @@ impl OwnerCtx {
 
     async fn resolve_grant(&self, typed: &str) -> Result<GrantView> {
         let grants = self.grants().await?;
-        let id = resolve_id(typed, grants.iter().map(|g| g.grant_id.as_str()), "許可")?;
-        grants.into_iter().find(|g| g.grant_id == id).context("許可がありません")
+        let id = resolve_id(typed, grants.iter().map(|g| g.grant_id.as_str()), "grant")?;
+        grants.into_iter().find(|g| g.grant_id == id).context("No such grant")
     }
 
     /// Pause (the safe direction: the agent is told first) or resume (the relay first).
@@ -256,7 +255,7 @@ impl OwnerCtx {
         let update = GrantUpdate { paused: None, scope: Some(scope.clone()), ttl_secs: form.ttl_secs };
         let view: GrantView = self.http.send_typed(&self.client.update_grant(&SystemClock, &g.grant_id, &update)).await?;
         if view.scope != scope {
-            bail!("リレーの答えが編集した内容と違っていました。arce share owner grants で確かめてください");
+            bail!("The relay's answer didn't match your edit. Check with arce share owner grants");
         }
         self.spool(&SpoolOp::Update { grant_id: g.grant_id, update }).await?;
         Ok(view)

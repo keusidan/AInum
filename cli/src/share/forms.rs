@@ -54,7 +54,7 @@ impl ApprovalForm {
     pub fn parse_line(text: &str) -> Result<ApprovalForm, String> {
         let mut f = ApprovalForm::default();
         for part in text.split_whitespace() {
-            let (k, v) = part.split_once('=').ok_or_else(|| format!("「{part}」は 名前=値 の形にしてください"))?;
+            let (k, v) = part.split_once('=').ok_or_else(|| format!("\"{part}\" must be in the form name=value"))?;
             match k {
                 "models" | "model" => f.models = Some(parse_list(v)),
                 "budget" | "tokens" => {
@@ -65,14 +65,14 @@ impl ApprovalForm {
                     }
                 }
                 "period" => f.period_secs = Some(parse_period(v)?),
-                "rpm" => f.requests_per_minute = Some(parse_count(v)?.try_into().map_err(|_| "rpm が大きすぎます".to_string())?),
+                "rpm" => f.requests_per_minute = Some(parse_count(v)?.try_into().map_err(|_| "rpm is too large".to_string())?),
                 "conc" | "concurrency" => {
-                    f.max_concurrency = Some(parse_count(v)?.try_into().map_err(|_| "conc が大きすぎます".to_string())?)
+                    f.max_concurrency = Some(parse_count(v)?.try_into().map_err(|_| "conc is too large".to_string())?)
                 }
                 "ttl" => f.ttl_secs = Some(parse_duration(v)?),
                 "tools" => f.allow_tools = Some(parse_switch(v)?),
                 "sig" | "signature" => f.require_signature = Some(parse_switch(v)?),
-                other => return Err(format!("「{other}」は使えません（models budget rpm conc ttl tools sig）")),
+                other => return Err(format!("\"{other}\" is not allowed (models budget rpm conc ttl tools sig)")),
             }
         }
         Ok(f)
@@ -99,7 +99,7 @@ fn parse_switch(v: &str) -> Result<bool, String> {
     match v.to_ascii_lowercase().as_str() {
         "on" | "true" | "yes" | "1" => Ok(true),
         "off" | "false" | "no" | "0" => Ok(false),
-        _ => Err(format!("「{v}」は on か off にしてください")),
+        _ => Err(format!("\"{v}\" must be on or off")),
     }
 }
 
@@ -108,7 +108,7 @@ pub fn parse_list(v: &str) -> Vec<String> {
 }
 
 fn parse_count(v: &str) -> Result<u64, String> {
-    v.replace('_', "").parse::<u64>().map_err(|_| format!("「{v}」は整数にしてください"))
+    v.replace('_', "").parse::<u64>().map_err(|_| format!("\"{v}\" must be an integer"))
 }
 
 /// `90s`, `15m`, `24h`, `7d`, `2w`, or plain seconds.
@@ -122,8 +122,8 @@ pub fn parse_duration(v: &str) -> Result<u64, String> {
         Some('w') => (&v[..v.len() - 1], 604_800),
         _ => (v, 1),
     };
-    let n: u64 = num.parse().map_err(|_| format!("「{v}」は期間にしてください（90s・15m・24h・7d）"))?;
-    n.checked_mul(mult).ok_or_else(|| format!("「{v}」は大きすぎます"))
+    let n: u64 = num.parse().map_err(|_| format!("\"{v}\" must be a duration (90s, 15m, 24h, 7d)"))?;
+    n.checked_mul(mult).ok_or_else(|| format!("\"{v}\" is too large"))
 }
 
 /// A budget period: a duration, or `none` / `lifetime` for one budget over the whole grant.
@@ -144,14 +144,14 @@ pub fn short_duration(secs: u64) -> String {
     format!("{secs}s")
 }
 
-/// 86400 -> `1日`.
+/// 86400 -> `1d` (the wording shown to people).
 pub fn jp_duration(secs: u64) -> String {
-    for (unit, size) in [("週間", 604_800), ("日", 86_400), ("時間", 3600), ("分", 60)] {
+    for (unit, size) in [("w", 604_800), ("d", 86_400), ("h", 3600), ("m", 60)] {
         if secs >= size && secs.is_multiple_of(size) {
             return format!("{}{unit}", secs / size);
         }
     }
-    format!("{secs}秒")
+    format!("{secs}s")
 }
 
 /// The ceilings of this owner, with `allowed_models` = the models the owner has enabled.
@@ -193,41 +193,43 @@ pub fn validate(scope: &Scope, ttl_secs: u64, limits: &ScopeLimits, settings: &S
 
 pub fn scope_error_message(e: ScopeError, scope: &Scope, limits: &ScopeLimits, settings: &ShareSettings) -> String {
     let enabled = limits.allowed_models.as_deref().unwrap_or_default();
-    let hint = |cap: String| format!("上限は {cap} です（share.* の設定で変えられます）");
+    let hint = |cap: String| format!("The limit is {cap} (change it with the share.* settings)");
     match e {
-        ScopeError::ModelsEmpty => "モデルを 1 つ以上選んでください".into(),
-        ScopeError::ModelsTooMany => format!("モデルが多すぎます（最大 {}）", limits.max_models),
-        ScopeError::ModelInvalid => "モデルの名前が正しくありません".into(),
-        ScopeError::ModelDuplicate => "同じモデルが 2 回入っています".into(),
+        ScopeError::ModelsEmpty => "Pick at least one model".into(),
+        ScopeError::ModelsTooMany => format!("Too many models (max {})", limits.max_models),
+        ScopeError::ModelInvalid => "Invalid model name".into(),
+        ScopeError::ModelDuplicate => "The same model is listed twice".into(),
         ScopeError::ModelNotEnabled => {
             let bad = scope.models.iter().find(|m| !enabled.contains(m)).cloned().unwrap_or_default();
             if enabled.is_empty() {
-                format!("{bad} は共有に出していません（共有に出しているモデルがありません。arce share owner enable <プロバイダ|モデル>）")
+                format!("{bad} is not shared (no models are shared; arce share owner enable <provider|model>)")
             } else {
-                format!("{bad} は共有に出していません（出しているのは {}）", enabled.join("・"))
+                format!("{bad} is not shared (shared: {})", enabled.join(", "))
             }
         }
-        ScopeError::BudgetZero => "予算（トークン）は 1 以上にしてください".into(),
-        ScopeError::BudgetOverLimit => format!("予算が上限を超えています。{}", hint(format!("{} トークン", settings.cap_budget_tokens))),
-        ScopeError::PeriodInvalid => "予算の期間は 1 秒以上にしてください（期間なしは none）".into(),
-        ScopeError::RpmZero => "1 分あたりの回数は 1 以上にしてください".into(),
+        ScopeError::BudgetZero => "The budget (tokens) must be at least 1".into(),
+        ScopeError::BudgetOverLimit => format!("The budget is over the limit. {}", hint(format!("{} tokens", settings.cap_budget_tokens))),
+        ScopeError::PeriodInvalid => "The budget period must be at least 1s (none for no period)".into(),
+        ScopeError::RpmZero => "Requests per minute must be at least 1".into(),
         ScopeError::RpmOverLimit => {
-            format!("1 分あたりの回数が上限を超えています。{}", hint(format!("{} 回", settings.cap_requests_per_minute)))
+            format!("Requests per minute are over the limit. {}", hint(format!("{} requests", settings.cap_requests_per_minute)))
         }
-        ScopeError::ConcurrencyZero => "同時に動かす数は 1 以上にしてください".into(),
-        ScopeError::ConcurrencyOverLimit => format!("同時に動かす数が上限を超えています。{}", hint(settings.cap_concurrency.to_string())),
-        ScopeError::RoutesEmpty | ScopeError::RouteUnknown => "経路が正しくありません（chat だけです）".into(),
-        ScopeError::ToolsNotPermitted => "道具（tools）は許可していません（share.cap_allow_tools を true にすると許可できます）".into(),
-        ScopeError::TtlTooShort => format!("許可の長さが短すぎます（最短 {}）", jp_duration(limits.min_ttl_secs)),
-        ScopeError::TtlOverLimit => format!("許可の長さが上限を超えています。{}", hint(jp_duration(settings.cap_ttl_secs))),
+        ScopeError::ConcurrencyZero => "Concurrent requests must be at least 1".into(),
+        ScopeError::ConcurrencyOverLimit => {
+            format!("Concurrent requests are over the limit. {}", hint(settings.cap_concurrency.to_string()))
+        }
+        ScopeError::RoutesEmpty | ScopeError::RouteUnknown => "Invalid route (only chat)".into(),
+        ScopeError::ToolsNotPermitted => "Tools are not allowed (set share.cap_allow_tools to true to allow them)".into(),
+        ScopeError::TtlTooShort => format!("The grant length is too short (min {})", jp_duration(limits.min_ttl_secs)),
+        ScopeError::TtlOverLimit => format!("The grant length is over the limit. {}", hint(jp_duration(settings.cap_ttl_secs))),
     }
 }
 
-/// One line for lists: `m1 · 50,000 トークン/1日 · 10 回/分 · 同時 1`.
+/// One line for lists: `m1 · 50,000 tokens/1d · 10 req/min · 1 concurrent`.
 pub fn describe_scope(s: &Scope) -> String {
-    let period = s.budget.period_secs.map_or("全期間".to_string(), jp_duration);
+    let period = s.budget.period_secs.map_or("whole grant".to_string(), jp_duration);
     let mut out = format!(
-        "{} · {} トークン/{} · {} 回/分 · 同時 {}",
+        "{} · {} tokens/{} · {} req/min · {} concurrent",
         s.models.join(","),
         group(s.budget.tokens),
         period,
@@ -238,7 +240,7 @@ pub fn describe_scope(s: &Scope) -> String {
         out.push_str(" · tools");
     }
     if s.require_signature {
-        out.push_str(" · 署名");
+        out.push_str(" · signed");
     }
     out
 }
@@ -275,7 +277,7 @@ mod tests {
         assert_eq!(parse_period("1d").unwrap(), Some(86_400));
         assert_eq!(short_duration(86_400), "1d");
         assert_eq!(short_duration(5400), "90m");
-        assert_eq!(jp_duration(7200), "2時間");
+        assert_eq!(jp_duration(7200), "2h");
         assert_eq!(group(1234567), "1,234,567");
     }
 
@@ -304,7 +306,7 @@ mod tests {
         validate(&scope, ttl, &limits_for(&s, &enabled()), &s).unwrap();
         // the line shown to the owner says so too
         assert!(form_line(&scope, ttl).contains("budget=400000/none"), "{}", form_line(&scope, ttl));
-        assert!(describe_scope(&scope).contains("400,000 トークン/全期間"), "{}", describe_scope(&scope));
+        assert!(describe_scope(&scope).contains("400,000 tokens/whole grant"), "{}", describe_scope(&scope));
         // and the line parses back to the same scope: `none` is a budget over the whole grant, not "unset"
         let form = ApprovalForm::parse_line(&form_line(&scope, ttl)).unwrap();
         assert_eq!(form.period_secs, Some(None));
@@ -333,14 +335,14 @@ mod tests {
             let (scope, ttl) = ApprovalForm::parse_line(f).unwrap().apply(&base, ttl);
             validate(&scope, ttl, &limits, &s)
         };
-        assert!(over("budget=1000001/1d").unwrap_err().contains("予算が上限を超えています"));
-        assert!(over("rpm=61").unwrap_err().contains("上限"));
-        assert!(over("conc=5").unwrap_err().contains("上限"));
-        assert!(over("ttl=8d").unwrap_err().contains("上限"));
-        assert!(over("tools=on").unwrap_err().contains("道具"));
-        assert!(over("models=zzz").unwrap_err().contains("共有に出していません"));
-        assert!(over("models=m1,m1").unwrap_err().contains("2 回"));
-        assert!(over("models=").unwrap_err().contains("モデル"));
+        assert!(over("budget=1000001/1d").unwrap_err().contains("The budget is over the limit"));
+        assert!(over("rpm=61").unwrap_err().contains("limit"));
+        assert!(over("conc=5").unwrap_err().contains("limit"));
+        assert!(over("ttl=8d").unwrap_err().contains("limit"));
+        assert!(over("tools=on").unwrap_err().contains("Tools"));
+        assert!(over("models=zzz").unwrap_err().contains("is not shared"));
+        assert!(over("models=m1,m1").unwrap_err().contains("twice"));
+        assert!(over("models=").unwrap_err().contains("model"));
         assert!(over("budget=0").is_err());
         assert!(over("budget=1000000/1d rpm=60 conc=4 ttl=7d models=m1,m2").is_ok(), "exactly at the ceiling is fine");
     }
@@ -351,6 +353,6 @@ mod tests {
         let (scope, ttl) = template(&s, &[], None);
         assert!(scope.models.is_empty());
         let e = validate(&scope, ttl, &limits_for(&s, &[]), &s).unwrap_err();
-        assert!(e.contains("モデル"), "{e}");
+        assert!(e.contains("model"), "{e}");
     }
 }

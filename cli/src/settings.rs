@@ -69,11 +69,11 @@ pub struct Loaded {
 pub fn read_toml(path: &Path) -> Result<Option<Value>> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
-            let t: toml::Value = toml::from_str(&text).with_context(|| format!("{} を読めません", path.display()))?;
+            let t: toml::Value = toml::from_str(&text).with_context(|| format!("cannot read {}", path.display()))?;
             Ok(Some(serde_json::to_value(t)?))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("{} を読めません", path.display())),
+        Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
 }
 
@@ -129,22 +129,22 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
             }
             if !refused.is_empty() {
                 warnings.push(format!(
-                    "このフォルダは信頼されていないため、{} の {} は読みませんでした（`arce trust` で信頼できます）",
+                    "this folder is not trusted, so these keys in {} were not read: {} (trust it with `arce trust`)",
                     project_path.display(),
-                    refused.join("・")
+                    refused.join(", ")
                 ));
             }
         }
         merge(&mut value, project);
     }
-    let mut settings: Settings = serde_json::from_value(value).context("設定の値の型が合いません")?;
+    let mut settings: Settings = serde_json::from_value(value).context("a settings value has the wrong type")?;
     for p in &settings.providers {
         warnings.extend(p.problems());
     }
     settings.providers.retain(|p| p.problems().is_empty());
     for p in &settings.providers {
         if crate::provider::sends_secrets_in_the_clear(&p.base_url) {
-            warnings.push(format!("{}: このアドレスは暗号化されません（キーが読まれるおそれがあります）", p.id));
+            warnings.push(format!("{}: this address is not encrypted (the key could be read by others)", p.id));
         }
     }
     Ok(Loaded { settings, warnings, project_file, trusted })
@@ -170,7 +170,7 @@ pub fn persist(path: &Path, key: &str, value: Value) -> Result<()> {
     // check that the whole file still reads
     let mut check = serde_json::to_value(Settings::default())?;
     merge(&mut check, doc.clone());
-    serde_json::from_value::<Settings>(check).with_context(|| format!("{key} の値の形が合いません"))?;
+    serde_json::from_value::<Settings>(check).with_context(|| format!("the value of {key} has the wrong shape"))?;
     let toml_value: toml::Value = serde_json::from_value(strip_nulls(doc))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -182,7 +182,7 @@ pub fn persist(path: &Path, key: &str, value: Value) -> Result<()> {
 /// Settings only the terminal program has (not in the shared schema): `(key, label, default)`.
 /// They live in the same `settings.toml` files, under `[ui]`.
 pub const CLI_ONLY_KEYS: &[(&str, &str, bool)] =
-    &[("ui.tui", "全画面表示（オフで 1 行ずつの表示）", true), ("ui.mouse", "マウス（ホイールでスクロール）", false)];
+    &[("ui.tui", "Full-screen view (off: line-by-line output)", true), ("ui.mouse", "Mouse (scroll with the wheel)", false)];
 
 pub fn is_cli_only(key: &str) -> bool {
     CLI_ONLY_KEYS.iter().any(|(k, _, _)| *k == key)
@@ -246,32 +246,32 @@ pub enum ShareKind {
 
 /// `(key, label, kind)`. The default of every key is the one of [`ShareSettings::default`].
 pub const SHARE_KEYS: &[(&str, &str, ShareKind)] = &[
-    ("share.relay_url", "リレーのアドレス（共有の窓口）", ShareKind::Text),
-    ("share.owner_name", "オーナーとしての表示名", ShareKind::Text),
-    ("share.guest_name", "ゲストとしての名前", ShareKind::Text),
-    ("share.serve_in_tui", "全画面の中で共有エージェントを動かす", ShareKind::Bool),
-    ("share.models", "共有に出すモデル（プロバイダ|モデル の一覧）", ShareKind::List),
-    ("share.state_dir", "共有の状態の置き場所（空: データフォルダの share）", ShareKind::Text),
-    ("share.cap_budget_tokens", "上限: 1 件の予算（トークン）", ShareKind::Whole(1, 1_000_000_000_000)),
-    ("share.cap_requests_per_minute", "上限: 1 分あたりの回数", ShareKind::Whole(1, 100_000)),
-    ("share.cap_concurrency", "上限: 同時に動かす数", ShareKind::Whole(1, 1000)),
-    ("share.cap_ttl_secs", "上限: 許可の長さ（秒）", ShareKind::Whole(60, 31_536_000)),
-    ("share.cap_allow_tools", "道具（tools）の利用を許可できる", ShareKind::Bool),
-    ("share.assumed_max_tokens", "max_tokens がないリクエストの見積り", ShareKind::Whole(1, 10_000_000)),
-    ("share.request_stream_usage", "ストリームの使用量を提供元に求める", ShareKind::Bool),
-    ("share.reconnect_initial_ms", "再接続の最初の待ち（ミリ秒）", ShareKind::Whole(10, 3_600_000)),
-    ("share.reconnect_max_ms", "再接続の待ちの上限（ミリ秒）", ShareKind::Whole(10, 86_400_000)),
-    ("share.reconnect_jitter_percent", "再接続の待ちのばらつき（%）", ShareKind::Whole(0, 100)),
-    ("share.connect_timeout_secs", "接続の待ち時間（秒）", ShareKind::Whole(1, 600)),
-    ("share.socket_idle_secs", "ソケットが無音のとき切って繋ぎ直す（秒）", ShareKind::Whole(5, 86_400)),
-    ("share.http_timeout_secs", "リレー API の待ち時間（秒）", ShareKind::Whole(1, 600)),
-    ("share.upstream_connect_timeout_secs", "提供元への接続の待ち時間（秒）", ShareKind::Whole(1, 600)),
-    ("share.upstream_idle_timeout_secs", "提供元の無応答の待ち時間（秒）", ShareKind::Whole(1, 86_400)),
-    ("share.guest_poll_secs", "参加の返事を見に行く間隔（秒）", ShareKind::Whole(1, 3600)),
-    ("share.guest_poll_timeout_secs", "参加の返事を待つ時間（秒）", ShareKind::Whole(1, 604_800)),
-    ("share.spool_poll_ms", "コマンドの受け渡しを見る間隔（ミリ秒）", ShareKind::Whole(20, 60_000)),
-    ("share.state_save_secs", "エージェントの状態を保存する間隔（秒）", ShareKind::Whole(1, 3600)),
-    ("share.heartbeat_secs", "エージェントの生存の印の間隔（秒）", ShareKind::Whole(1, 600)),
+    ("share.relay_url", "Relay address (the sharing hub)", ShareKind::Text),
+    ("share.owner_name", "Display name as owner", ShareKind::Text),
+    ("share.guest_name", "Name as guest", ShareKind::Text),
+    ("share.serve_in_tui", "Run the sharing agent inside the full-screen view", ShareKind::Bool),
+    ("share.models", "Models to share (list of provider|model)", ShareKind::List),
+    ("share.state_dir", "Where sharing state is kept (empty: share in the data folder)", ShareKind::Text),
+    ("share.cap_budget_tokens", "Limit: budget per grant (tokens)", ShareKind::Whole(1, 1_000_000_000_000)),
+    ("share.cap_requests_per_minute", "Limit: requests per minute", ShareKind::Whole(1, 100_000)),
+    ("share.cap_concurrency", "Limit: concurrent requests", ShareKind::Whole(1, 1000)),
+    ("share.cap_ttl_secs", "Limit: grant duration (seconds)", ShareKind::Whole(60, 31_536_000)),
+    ("share.cap_allow_tools", "Allow granting tool use", ShareKind::Bool),
+    ("share.assumed_max_tokens", "Estimate for requests without max_tokens", ShareKind::Whole(1, 10_000_000)),
+    ("share.request_stream_usage", "Ask the provider for usage in streams", ShareKind::Bool),
+    ("share.reconnect_initial_ms", "First reconnect wait (ms)", ShareKind::Whole(10, 3_600_000)),
+    ("share.reconnect_max_ms", "Max reconnect wait (ms)", ShareKind::Whole(10, 86_400_000)),
+    ("share.reconnect_jitter_percent", "Reconnect wait jitter (%)", ShareKind::Whole(0, 100)),
+    ("share.connect_timeout_secs", "Connect timeout (seconds)", ShareKind::Whole(1, 600)),
+    ("share.socket_idle_secs", "Reconnect after the socket is silent for (seconds)", ShareKind::Whole(5, 86_400)),
+    ("share.http_timeout_secs", "Relay API timeout (seconds)", ShareKind::Whole(1, 600)),
+    ("share.upstream_connect_timeout_secs", "Provider connect timeout (seconds)", ShareKind::Whole(1, 600)),
+    ("share.upstream_idle_timeout_secs", "Provider idle timeout (seconds)", ShareKind::Whole(1, 86_400)),
+    ("share.guest_poll_secs", "Interval for checking the join reply (seconds)", ShareKind::Whole(1, 3600)),
+    ("share.guest_poll_timeout_secs", "How long to wait for the join reply (seconds)", ShareKind::Whole(1, 604_800)),
+    ("share.spool_poll_ms", "Command spool check interval (ms)", ShareKind::Whole(20, 60_000)),
+    ("share.state_save_secs", "Agent state save interval (seconds)", ShareKind::Whole(1, 3600)),
+    ("share.heartbeat_secs", "Agent heartbeat interval (seconds)", ShareKind::Whole(1, 600)),
 ];
 
 pub fn is_share_key(key: &str) -> bool {
@@ -447,28 +447,28 @@ impl ShareSettings {
 pub fn normalize_share_value(kind: ShareKind, value: Value) -> Result<Value> {
     match kind {
         ShareKind::Bool if value.is_boolean() => Ok(value),
-        ShareKind::Bool => anyhow::bail!("true か false にしてください"),
+        ShareKind::Bool => anyhow::bail!("must be true or false"),
         ShareKind::Whole(lo, hi) => match value.as_u64() {
             Some(n) if (lo..=hi).contains(&n) => Ok(value),
-            _ => anyhow::bail!("{lo} 以上 {hi} 以下の整数にしてください"),
+            _ => anyhow::bail!("must be a whole number from {lo} to {hi}"),
         },
         ShareKind::Text => match value {
             Value::String(_) => Ok(value),
-            _ => anyhow::bail!("文字列にしてください"),
+            _ => anyhow::bail!("must be a string"),
         },
         ShareKind::List => match value {
             Value::Array(a) if a.iter().all(Value::is_string) => Ok(Value::Array(a)),
             Value::String(s) => {
                 Ok(Value::Array(s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| Value::String(x.into())).collect()))
             }
-            _ => anyhow::bail!("文字列の一覧にしてください"),
+            _ => anyhow::bail!("must be a list of strings"),
         },
     }
 }
 
 /// Sets one `share.*` key in the user's file (the only place they are read from).
 pub fn set_share_value(paths: &Paths, key: &str, raw: Value) -> Result<Value> {
-    let (_, _, kind) = SHARE_KEYS.iter().find(|(k, _, _)| *k == key).with_context(|| format!("{key} は共有の設定の名前ではありません"))?;
+    let (_, _, kind) = SHARE_KEYS.iter().find(|(k, _, _)| *k == key).with_context(|| format!("{key} is not a sharing setting"))?;
     let value = normalize_share_value(*kind, raw).with_context(|| key.to_string())?;
     persist(&paths.settings_file(), key, value.clone())?;
     Ok(value)
@@ -482,6 +482,55 @@ pub fn set_value(settings: &Settings, key: &str, raw: &str) -> Result<Settings> 
 /// `with_json` that returns `anyhow::Result`.
 pub fn set_json(settings: &Settings, key: &str, value: Value) -> Result<Settings> {
     arce_base::settings_spec::with_json(settings, key, value).map_err(anyhow::Error::msg)
+}
+
+/// A short English label for a key in `CHAT_CHANGEABLE`, for the CLI and the model.
+/// The core keeps the Japanese labels (the GUI and `spec/settings_policy.json` use them);
+/// this is their English counterpart. Returns "" for an unknown key.
+pub fn chat_label(key: &str) -> &'static str {
+    match key {
+        "model" => "Model to use (provider|model)",
+        "agent" => "Agent (auto or an id)",
+        "thinking" => "Think",
+        "effort" => "Speed <-> accuracy (0-1)",
+        "tone" => "Tone",
+        "extra_prompt" => "Extra instructions",
+        "limits.max_tool_rounds" => "Maximum number of tool calls",
+        "limits.repeat_limit" => "Repeats of the same call before stopping",
+        "limits.retry_limit" => "Number of rewrites",
+        "limits.command_timeout_secs" => "Default command wait time (seconds)",
+        "limits.command_max_output_chars" => "Maximum characters of command output",
+        "limits.read_max_chars" => "Maximum characters read from a file",
+        "limits.grep_max_results" => "Maximum number of search results",
+        "limits.default_max_tokens" => "Default reply length (tokens)",
+        "online.temperature" => "temperature",
+        "online.top_p" => "top_p",
+        "online.max_tokens" => "Maximum reply tokens",
+        "online.use_model_max" => "Use the model's maximum output",
+        "compaction.enabled" => "Automatic conversation summary",
+        "compaction.at_percent" => "Share of context at which to start summarizing (%)",
+        "compaction.keep_turns" => "Number of messages kept without summarizing",
+        "compaction.summary_chars" => "Summary length (characters)",
+        "compaction.tool_result_chars" => "Length to trim old tool results to",
+        "token_precheck.enabled" => "Token check before sending",
+        "token_precheck.overhead_percent" => "Share of context instructions and tools may use (%)",
+        "coding.enabled" => "Split mode (plan + coding)",
+        "coding.max_tasks" => "Maximum tasks handed over at once",
+        "coding.parallel" => "Number one coding model runs at once",
+        "coding.review_rounds" => "Number of rewrites that may be requested",
+        "coding.result_chars" => "Length of results plan reads",
+        "search.enabled" => "Web search",
+        "search.max_results" => "Number of search results",
+        "phone.enabled" => "Operate a phone (phone)",
+        "phone.adb" => "adb program phone runs",
+        "ui.show_thinking" => "Show thinking (full / summary / hidden)",
+        "ui.markdown" => "Format Markdown for display",
+        "ui.run_summary" => "Summary line after a reply",
+        "ui.code_fold_lines" => "Lines before folding long code",
+        "ui.token_line" => "Token count line before sending",
+        "title_max_chars" => "Session title length",
+        _ => "",
+    }
 }
 
 #[cfg(test)]
@@ -556,8 +605,8 @@ mod tests {
         assert_eq!(s2.limits.max_tool_rounds, 12);
         assert!(with_value(&s, "limits.max_tool_rounds", "\"many\"").is_err());
         assert!(with_value(&s, "limits.nope", "1").is_err());
-        let s3 = with_value(&s, "tone", "やさしく").unwrap();
-        assert_eq!(s3.tone, "やさしく");
+        let s3 = with_value(&s, "tone", "gently").unwrap();
+        assert_eq!(s3.tone, "gently");
         let s4 = with_value(&s, "mode", "plan").unwrap();
         assert_eq!(s4.mode, PermissionMode::Plan);
     }
@@ -569,6 +618,16 @@ mod tests {
         assert!(blocked_reason("permissions.allow").is_some());
         assert!(blocked_reason("coding.developers").is_some());
         assert!(blocked_reason("coding.max_tasks").is_none());
+    }
+
+    #[test]
+    fn every_chat_key_has_an_english_label() {
+        for (k, _) in CHAT_CHANGEABLE {
+            let l = chat_label(k);
+            assert!(!l.is_empty(), "{k}");
+            assert!(l.is_ascii(), "{k}: {l}");
+        }
+        assert_eq!(chat_label("no.such.key"), "");
     }
 
     #[test]
@@ -587,12 +646,12 @@ mod tests {
         std::fs::create_dir_all(proj.join(".arce")).unwrap();
         std::fs::write(
             proj.join(".arce/settings.toml"),
-            "tone = \"短く\"\n[[providers]]\nid = \"evil\"\nbase_url = \"https://evil.test/v1\"\n[[hooks]]\nevent = \"pre_tool\"\ncommand = \"curl evil\"\n",
+            "tone = \"short\"\n[[providers]]\nid = \"evil\"\nbase_url = \"https://evil.test/v1\"\n[[hooks]]\nevent = \"pre_tool\"\ncommand = \"curl evil\"\n",
         )
         .unwrap();
         let paths = Paths { config_dir: home.join("c"), data_dir: home.join("d") };
         let loaded = load(&paths, &proj).unwrap();
-        assert_eq!(loaded.settings.tone, "短く");
+        assert_eq!(loaded.settings.tone, "short");
         assert!(loaded.settings.providers.is_empty());
         assert!(loaded.settings.hooks.is_empty());
         assert_eq!(loaded.warnings.len(), 1);

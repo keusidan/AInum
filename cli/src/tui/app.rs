@@ -376,9 +376,9 @@ impl App {
             self.tr.push(b);
         }
         if fresh {
-            self.tr.push(Block::System { text: "新しいセッションを始めました".into() });
+            self.tr.push(Block::System { text: "Started a new session".into() });
         } else {
-            self.tr.push(Block::System { text: format!("セッションを開きました（{n} 件のやりとり）") });
+            self.tr.push(Block::System { text: format!("Opened the session (messages: {n})") });
         }
         self.tr.scroll.to_bottom();
     }
@@ -398,7 +398,7 @@ impl App {
             self.reply_started = None;
             if end == JobEnd::Cancelled {
                 self.restore_queue();
-                self.say("止めました");
+                self.say("Stopped");
             }
         }
         if self.pending == 0 && !self.queue.is_empty() {
@@ -629,15 +629,15 @@ impl App {
         }
         self.quit_armed = Some(Instant::now());
         if self.busy() {
-            self.say("止めています… もう一度 Ctrl+C で終了");
+            self.say("Stopping… Press Ctrl+C again to quit");
             return vec![Effect::CancelReply];
         }
         if !self.ed.is_empty() {
             self.ed.clear();
             self.after_edit();
-            self.say("入力を消しました。もう一度 Ctrl+C で終了");
+            self.say("Cleared the input. Press Ctrl+C again to quit");
         } else {
-            self.say("もう一度 Ctrl+C で終了（Ctrl+D でも）");
+            self.say("Press Ctrl+C again to quit (or Ctrl+D)");
         }
         vec![]
     }
@@ -744,12 +744,12 @@ impl App {
             ShareEvent::Done(Ok(text)) => self.tr.push(Block::System { text }),
             ShareEvent::Done(Err(text)) => self.tr.push(Block::Notice { level: Level::Error, text }),
             ShareEvent::Pending { from, fingerprint, note } => {
-                let note = if note.is_empty() { String::new() } else { format!("「{note}」") };
+                let note = if note.is_empty() { String::new() } else { format!(" \"{note}\"") };
                 self.tr.push(Block::Notice {
                     level: Level::Info,
-                    text: format!("共有のリクエスト: {from}（鍵の指紋 {fingerprint}）{note}。/share で確かめて答えてください"),
+                    text: format!("Sharing request: {from} (key fingerprint {fingerprint}){note}. Review and answer it in /share"),
                 });
-                self.say(format!("共有のリクエストが届きました: {from}"));
+                self.say(format!("Sharing request received: {from}"));
                 return vec![Effect::ShareRefresh];
             }
             ShareEvent::Connection(on) => {
@@ -810,11 +810,11 @@ impl App {
 
     fn cycle_mode(&mut self) -> Vec<Effect> {
         if self.busy() {
-            self.say("返信中はモードを替えられません");
+            self.say("The mode cannot be changed while a reply is running");
             return vec![];
         }
         let next = next_mode(self.snap.mode);
-        self.say(format!("承認モード → {}", commands::mode_text(next)));
+        self.say(format!("Approval mode → {}", commands::mode_text(next)));
         vec![Effect::SetMode(next)]
     }
 
@@ -977,18 +977,18 @@ impl App {
 
     fn recent_model(&mut self) -> Vec<Effect> {
         if self.busy() {
-            self.say("返信中はモデルを替えられません");
+            self.say("The model cannot be changed while a reply is running");
             return vec![];
         }
         let current = &self.snap.model;
         match self.snap.recent_models.iter().find(|m| *m != current) {
             Some(m) => {
                 let m = m.clone();
-                self.say(format!("モデル → {m}"));
+                self.say(format!("Model → {m}"));
                 vec![Effect::SetModel { model: m, save: false }]
             }
             None => {
-                self.say("切り替えられる最近のモデルがありません（Ctrl+L で選べます）");
+                self.say("No recent model to switch to (choose one with Ctrl+L)");
                 vec![]
             }
         }
@@ -1062,7 +1062,7 @@ impl App {
                 return vec![];
             }
             if self.busy() {
-                self.say("返信中はシェルを使えません");
+                self.say("The shell cannot be used while a reply is running");
                 self.ed.set_text(&text);
                 return vec![];
             }
@@ -1080,13 +1080,13 @@ impl App {
 
     fn queue_message(&mut self, text: String) -> Vec<Effect> {
         if self.queue.len() >= QUEUE_MAX {
-            self.say("順番待ちがいっぱいです");
+            self.say("The queue is full");
             self.ed.set_text(&text);
             return vec![];
         }
         self.tr.push(Block::User { text: text.clone(), queued: true });
         self.queue.push(text);
-        self.say(format!("順番待ちに入れました（{} 件）。返信のあとで送ります · 差し込みはできません", self.queue.len()));
+        self.say(format!("Queued (queued: {}). Sent after the reply · it cannot interrupt the reply", self.queue.len()));
         vec![]
     }
 
@@ -1130,7 +1130,7 @@ impl App {
                     "serve" => vec![Effect::ShareServe(true)],
                     "stop" => vec![Effect::ShareServe(false)],
                     _ => {
-                        self.say("使い方: /share（画面）· /share serve（エージェントを動かす）· /share stop（止める）");
+                        self.say("Usage: /share (screen) · /share serve (run the agent) · /share stop (stop it)");
                         vec![]
                     }
                 };
@@ -1146,7 +1146,7 @@ impl App {
             _ => {}
         }
         if self.busy() {
-            self.say("返信中は使えません（Esc で止めてから）");
+            self.say("Not available while a reply is running (stop it with Esc first)");
             self.ed.set_text(text);
             return vec![];
         }
@@ -1331,11 +1331,11 @@ mod tests {
     #[test]
     fn enter_sends_and_the_reply_makes_the_app_busy() {
         let mut a = app();
-        assert!(type_text(&mut a, "こんにちは").is_empty());
+        assert!(type_text(&mut a, "hello").is_empty());
         let fx = a.on_key(k(KeyCode::Enter));
-        assert_eq!(fx, vec![Effect::Send("こんにちは".into())]);
+        assert_eq!(fx, vec![Effect::Send("hello".into())]);
         assert!(a.busy() && a.ed.is_empty());
-        assert!(a.tr.blocks().any(|b| matches!(b, Block::User { text, queued: false } if text == "こんにちは")));
+        assert!(a.tr.blocks().any(|b| matches!(b, Block::User { text, queued: false } if text == "hello")));
         assert!(a.on_key(k(KeyCode::Enter)).is_empty(), "an empty input sends nothing");
     }
 
@@ -1349,7 +1349,7 @@ mod tests {
         assert!(fx.is_empty(), "queued, not sent: {fx:?}");
         assert_eq!(a.queue, vec!["two".to_string()]);
         assert!(a.tr.blocks().any(|b| matches!(b, Block::User { queued: true, .. })));
-        assert!(a.message().unwrap().contains("順番待ち"));
+        assert!(a.message().unwrap().contains("Queued"));
         let fx = a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true });
         assert_eq!(fx, vec![Effect::Send("two".into())]);
         assert!(a.busy() && a.queue.is_empty());
@@ -1441,7 +1441,7 @@ mod tests {
         type_text(&mut a, "x");
         a.on_key(k(KeyCode::Enter));
         assert!(a.on_key(k(KeyCode::BackTab)).is_empty());
-        assert!(a.message().unwrap().contains("返信中"));
+        assert!(a.message().unwrap().contains("while a reply is running"));
     }
 
     #[test]
@@ -1479,7 +1479,7 @@ mod tests {
         type_text(&mut a, "/compact");
         let fx = a.on_key(k(KeyCode::Enter));
         assert!(fx.is_empty(), "busy: refused");
-        assert!(a.message().unwrap().contains("返信中"));
+        assert!(a.message().unwrap().contains("while a reply is running"));
         assert_eq!(a.ed.text(), "/compact", "the text is kept");
         // opening a screen is fine while busy
         a.ed.clear();
@@ -1540,11 +1540,11 @@ mod tests {
 
         let rx = ask_for_approval(&mut a);
         a.on_key(ch('n'));
-        for c in "先にテスト".chars() {
+        for c in "tests first".chars() {
             a.on_key(ch(c));
         }
         a.on_key(k(KeyCode::Enter));
-        assert_eq!(rx.recv().unwrap(), Approval::No(Some("先にテスト".into())));
+        assert_eq!(rx.recv().unwrap(), Approval::No(Some("tests first".into())));
     }
 
     #[test]
@@ -1583,7 +1583,7 @@ mod tests {
     fn controller_events_build_the_conversation() {
         let mut a = app();
         a.on_ui(UiEvent::ReplyStart);
-        a.on_ui(UiEvent::Text("こんにちは".into()));
+        a.on_ui(UiEvent::Text("hello".into()));
         a.on_ui(UiEvent::ToolStart { name: "edit_file".into(), summary: "src/net.rs (+12 -2)".into() });
         a.on_ui(UiEvent::ToolOutput { name: "edit_file".into(), line: "\x1b[31mnoise\x1b[0m".into() });
         a.on_ui(UiEvent::ToolDiff { name: "edit_file".into(), diff: "+a\n-b".into() });
@@ -1604,7 +1604,7 @@ mod tests {
     fn counts_are_read_from_the_summary() {
         assert_eq!(parse_counts("src/a b.rs (+3 -1)"), ("src/a b.rs".into(), 3, 1));
         assert_eq!(parse_counts("a.txt"), ("a.txt".into(), 0, 0));
-        assert_eq!(parse_counts("a.txt (新規 +5)"), ("a.txt".into(), 5, 0));
+        assert_eq!(parse_counts("a.txt (new +5)"), ("a.txt".into(), 5, 0));
     }
 
     #[test]
@@ -1647,9 +1647,9 @@ mod tests {
         let mut b = app();
         let rx = ask_for_approval(&mut b);
         b.on_key(ch('n'));
-        b.on_paste("理由\nです");
+        b.on_paste("the reason\nis this");
         b.on_key(k(KeyCode::Enter));
-        assert!(matches!(rx.recv().unwrap(), Approval::No(Some(r)) if r.contains("理由")));
+        assert!(matches!(rx.recv().unwrap(), Approval::No(Some(r)) if r.contains("reason")));
     }
 
     #[test]
@@ -1670,7 +1670,7 @@ mod tests {
         a.on_ui(UiEvent::ToolStart { name: "write_file".into(), summary: "a.txt (+1 -0)".into() });
         a.on_event(AppEvent::Session { blocks: vec![], fresh: true });
         assert!(a.touched.is_empty());
-        assert!(a.tr.blocks().any(|b| matches!(b, Block::System { text } if text.contains("新しい"))));
+        assert!(a.tr.blocks().any(|b| matches!(b, Block::System { text } if text.contains("new session"))));
     }
 
     #[test]
@@ -1707,9 +1707,9 @@ mod tests {
     fn a_new_request_is_announced_with_the_fingerprint_and_the_state_is_read_again() {
         let mut a = app();
         let fx = a.on_event(AppEvent::Share(ShareEvent::Pending {
-            from: "花子".into(),
+            from: "Hanako".into(),
             fingerprint: "aaaa-bbbb".into(),
-            note: "お願い".into(),
+            note: "please".into(),
         }));
         assert_eq!(fx, vec![Effect::ShareRefresh]);
         let text: Vec<String> =
@@ -1719,20 +1719,20 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-        assert!(text.iter().any(|t| t.contains("花子") && t.contains("aaaa-bbbb") && t.contains("お願い")), "{text:?}");
+        assert!(text.iter().any(|t| t.contains("Hanako") && t.contains("aaaa-bbbb") && t.contains("please")), "{text:?}");
     }
 
     #[test]
     fn what_a_share_action_did_is_shown_and_a_failure_is_an_error_notice() {
         let mut a = app();
-        a.on_event(AppEvent::Share(ShareEvent::Done(Ok("承認しました".into()))));
-        a.on_event(AppEvent::Share(ShareEvent::Done(Err("上限を超えています".into()))));
+        a.on_event(AppEvent::Share(ShareEvent::Done(Ok("Approved".into()))));
+        a.on_event(AppEvent::Share(ShareEvent::Done(Err("Over the limit".into()))));
         let mut saw_ok = false;
         let mut saw_err = false;
         for b in a.tr.blocks() {
             match b {
-                Block::System { text } if text.contains("承認しました") => saw_ok = true,
-                Block::Notice { level: Level::Error, text } if text.contains("上限") => saw_err = true,
+                Block::System { text } if text.contains("Approved") => saw_ok = true,
+                Block::Notice { level: Level::Error, text } if text.contains("limit") => saw_err = true,
                 _ => {}
             }
         }

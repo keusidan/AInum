@@ -47,62 +47,62 @@ pub fn find_in(dirs: &[PathBuf], name: &str, is_file: impl Fn(&Path) -> bool) ->
 
 fn present(path: &Option<PathBuf>, none: &str) -> String {
     match path {
-        Some(p) => format!("あり  {}", p.display()),
+        Some(p) => format!("found  {}", p.display()),
         None => none.to_string(),
     }
 }
 
 fn yes_no(b: bool) -> &'static str {
-    if b { "はい" } else { "いいえ" }
+    if b { "yes" } else { "no" }
 }
 
 fn exists_mark(p: &Path) -> &'static str {
-    if p.exists() { "（ある）" } else { "（まだない）" }
+    if p.exists() { "(exists)" } else { "(not yet created)" }
 }
 
 pub fn print() {
     println!("AInum");
     println!("  ainum        {}", crate::VERSION);
     match std::env::current_exe() {
-        Ok(p) => println!("  実行ファイル {}", p.display()),
-        Err(e) => println!("  実行ファイル 不明（{e}）"),
+        Ok(p) => println!("  Executable   {}", p.display()),
+        Err(e) => println!("  Executable   unknown ({e})"),
     }
     println!("  OS / arch    {} {}", std::env::consts::OS, std::env::consts::ARCH);
 
     println!();
-    println!("できること");
-    println!("  arce         内蔵（`ainum` は `arce` と同じコマンドを動かします）");
+    println!("Components");
+    println!("  arce         built in (`ainum` runs the same commands as `arce`)");
     let arce_name = if cfg!(windows) { "arce.exe" } else { "arce" };
-    println!("  PATH の arce {}", present(&found_in_path(arce_name), "なし（ainum だけで足ります）"));
-    println!("  GUI          {}", present(&gui::find_installed().map(|f| f.path), "なし（`ainum gui` がダウンロード先を案内します）"));
-    println!("  relay        内蔵（`ainum relay` で動かします。鍵を貸す側は `ainum share owner ...`）");
+    println!("  arce in PATH {}", present(&found_in_path(arce_name), "none (ainum alone is enough)"));
+    println!("  GUI          {}", present(&gui::find_installed().map(|f| f.path), "none (`ainum gui` shows where to download it)"));
+    println!("  relay        built in (run it with `ainum relay`; the side lending a key uses `ainum share owner ...`)");
 
     let paths = arce::settings::Paths::detect();
     println!();
-    println!("設定の場所（arce と共通）");
+    println!("Settings locations (shared with arce)");
     if let Some(home) = std::env::var_os("ARCE_HOME").filter(|v| !v.is_empty()) {
         println!("  ARCE_HOME    {}", PathBuf::from(home).display());
     }
-    println!("  設定         {} {}", paths.settings_file().display(), exists_mark(&paths.settings_file()));
-    println!("  データ       {} {}", paths.data_dir.display(), exists_mark(&paths.data_dir));
-    println!("  セッション   {}", paths.sessions_dir().display());
+    println!("  Settings     {} {}", paths.settings_file().display(), exists_mark(&paths.settings_file()));
+    println!("  Data         {} {}", paths.data_dir.display(), exists_mark(&paths.data_dir));
+    println!("  Sessions     {}", paths.sessions_dir().display());
 
     println!();
-    println!("端末");
+    println!("Terminal");
     let is_tty = std::io::stdout().is_terminal();
-    println!("  標準入力 / 標準出力が端末: {} / {}", yes_no(std::io::stdin().is_terminal()), yes_no(is_tty));
+    println!("  stdin / stdout is a terminal: {} / {}", yes_no(std::io::stdin().is_terminal()), yes_no(is_tty));
     let term = var("TERM");
     let colorterm = var("COLORTERM");
-    println!("  TERM         {}", if term.is_empty() { "（未設定）" } else { &term });
-    println!("  色           {}", color_level(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()), is_tty, &term, &colorterm));
+    println!("  TERM         {}", if term.is_empty() { "(not set)" } else { &term });
+    println!("  Colors       {}", color_level(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()), is_tty, &term, &colorterm));
     if let Ok((cols, rows)) = crossterm::terminal::size() {
-        println!("  大きさ       {cols} x {rows}");
+        println!("  Size         {cols} x {rows}");
     }
     let utf8 = cfg!(windows) || utf8_locale(&var("LC_ALL"), &var("LC_CTYPE"), &var("LANG"));
     println!("  UTF-8        {}", yes_no(utf8));
 
     println!();
-    println!("ランチャーのコマンド: ainum gui | ainum update [--check] | ainum doctor | ainum relay [引数] | ainum --version");
+    println!("Launcher commands: ainum gui | ainum update [--check] | ainum doctor | ainum relay [args] | ainum --version");
     println!();
     println!("arce doctor");
 }

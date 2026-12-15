@@ -81,31 +81,31 @@ pub mod hosts {
     pub fn problem(url: &str, allowed: &[String], allow_insecure: bool) -> Option<String> {
         let text = url.trim();
         if text.is_empty() {
-            return Some("アドレスが空です".into());
+            return Some("The address is empty".into());
         }
         if text.chars().any(|c| c.is_whitespace() || c == '\\' || c.is_control()) {
-            return Some("アドレスに空白・バックスラッシュ・制御文字があります".into());
+            return Some("The address contains whitespace, a backslash or a control character".into());
         }
         let Some(after_scheme) = text.split_once("://").map(|(_, rest)| rest) else {
-            return Some("完全な URL（https://…）ではありません".into());
+            return Some("Not a full URL (https://…)".into());
         };
         let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
         if authority.contains('%') {
-            return Some("ホストに符号化された文字（%…）があります".into());
+            return Some("The host contains encoded characters (%…)".into());
         }
         let Ok(parsed) = url::Url::parse(text) else {
-            return Some("URL として読めません".into());
+            return Some("Cannot read it as a URL".into());
         };
         let scheme = parsed.scheme().to_ascii_lowercase();
         if scheme != "https" && !(allow_insecure && scheme == "http") {
             return Some(if scheme == "http" {
-                "秘密を http（暗号化なし）で送ることはできません".into()
+                "Secrets cannot be sent over http (unencrypted)".into()
             } else {
-                "秘密を送れるのは https のアドレスだけです".into()
+                "Secrets can only be sent to https addresses".into()
             });
         }
         if authority.contains('@') || !parsed.username().is_empty() || parsed.password().is_some() {
-            return Some("アドレスにユーザー名（user@host）があります。見かけと本当の送り先が違います".into());
+            return Some("The address contains a user name (user@host). The real destination differs from how it looks".into());
         }
         let raw_host = match parsed.host() {
             Some(url::Host::Domain(d)) => d.to_string(),
@@ -116,19 +116,19 @@ pub mod hosts {
         // the URL parser turns `0x7f.1` into 127.0.0.1; read what was written as well
         let written = written_host(authority);
         let Some(host) = normalize(&raw_host) else {
-            return Some("ホストが空か、受け付けない書き方です".into());
+            return Some("The host is empty or written in a form that is not accepted".into());
         };
         if let Some(w) = normalize(written)
             && is_private(&w)
         {
-            return Some(format!("ホスト（{w}）は、この端末かその内側のネットワークです"));
+            return Some(format!("The host ({w}) is this device or its private network"));
         }
         if is_private(&host) {
-            return Some(format!("ホスト（{host}）は、この端末かその内側のネットワークです"));
+            return Some(format!("The host ({host}) is this device or its private network"));
         }
         if !allows(&host, allowed) {
-            let list = if allowed.is_empty() { "なし".to_string() } else { allowed.join(", ") };
-            return Some(format!("この秘密は {host} には送れません（送ってよいホスト: {list}）"));
+            let list = if allowed.is_empty() { "none".to_string() } else { allowed.join(", ") };
+            return Some(format!("This secret cannot be sent to {host} (allowed hosts: {list})"));
         }
         None
     }

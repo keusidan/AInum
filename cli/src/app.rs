@@ -36,7 +36,7 @@ pub fn working_dir(opt: &Options) -> Result<PathBuf> {
         Some(d) => d.clone(),
         None => std::env::current_dir()?,
     };
-    cwd.canonicalize().with_context(|| format!("{} を開けません", cwd.display()))
+    cwd.canonicalize().with_context(|| format!("cannot open {}", cwd.display()))
 }
 
 pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> Arc<dyn Ui>) -> Result<Controller> {
@@ -48,11 +48,11 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         s.model = m.clone();
     }
     if let Some(m) = &opt.mode {
-        s.mode = PermissionMode::parse(m).with_context(|| format!("モード「{m}」はありません（ask / auto-edit / plan / yolo）"))?;
+        s.mode = PermissionMode::parse(m).with_context(|| format!("no mode \"{m}\" (ask / auto-edit / plan / yolo)"))?;
     }
     if let Some(a) = &opt.agent {
         if a != "auto" && crate::agents::by_id(a).is_none() {
-            bail!("エージェント「{a}」はありません（auto / general / coding / research / artifact / file-analysis）");
+            bail!("no agent \"{a}\" (auto / general / coding / research / artifact / file-analysis)");
         }
         s.agent = a.clone();
     }
@@ -72,7 +72,7 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         match d.canonicalize() {
             Ok(p) if !roots.contains(&p) => roots.push(p),
             Ok(_) => {}
-            Err(_) => ui.notice(Level::Warn, &format!("{} がないので、作業フォルダに足しませんでした", d.display())),
+            Err(_) => ui.notice(Level::Warn, &format!("{} does not exist, so it was not added as a working folder", d.display())),
         }
     }
     let (mut perms, bad) = PermissionState::new(s.mode, &s.permissions, roots, opt.interactive);
@@ -97,7 +97,7 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         match Session::latest(&sessions, &cwd) {
             Some(id) => Session::open(&sessions, &id)?,
             None => {
-                ui.notice(Level::Info, "このフォルダの前のセッションがないので、新しく始めます");
+                ui.notice(Level::Info, "No earlier session in this folder, starting a new one");
                 Session::create(&sessions, &cwd, &s.model, opt.no_session)?
             }
         }
@@ -179,8 +179,8 @@ mod tests {
 
     #[test]
     fn frontmatter_and_arguments() {
-        let (d, b) = split_frontmatter("---\ndescription: \"レビュー\"\n---\nReview $ARGUMENTS please\n");
-        assert_eq!(d, "レビュー");
+        let (d, b) = split_frontmatter("---\ndescription: \"Code review\"\n---\nReview $ARGUMENTS please\n");
+        assert_eq!(d, "Code review");
         assert_eq!(expand_command(&b, "src/a.rs"), "Review src/a.rs please\n");
         let (d, b) = split_frontmatter("# Tests\nRun the tests");
         assert_eq!(d, "Tests");

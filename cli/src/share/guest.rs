@@ -33,19 +33,19 @@ pub struct Invite {
 /// `ainum-collab://invite?relay=https://…&owner=own_…&code=ABCDE-FGHJK`
 pub fn parse_invite(text: &str) -> Result<Invite> {
     let text = text.trim();
-    let u = url::Url::parse(text).map_err(|_| anyhow::anyhow!("招待のテキストが読めません（ainum-collab://invite?... の形です）"))?;
+    let u = url::Url::parse(text).map_err(|_| anyhow::anyhow!("Can't read the invite text (it looks like ainum-collab://invite?...)"))?;
     if u.scheme() != "ainum-collab" || u.host_str() != Some("invite") {
-        bail!("招待のテキストではありません（ainum-collab://invite?... の形です）");
+        bail!("This is not invite text (it looks like ainum-collab://invite?...)");
     }
     let get = |k: &str| u.query_pairs().find(|(name, _)| name == k).map(|(_, v)| v.into_owned());
-    let relay_url = normalize_relay_url(&get("relay").context("招待にリレーのアドレス（relay）がありません")?)?;
-    let owner_id = get("owner").context("招待にオーナー（owner）がありません")?;
+    let relay_url = normalize_relay_url(&get("relay").context("The invite has no relay address (relay)")?)?;
+    let owner_id = get("owner").context("The invite has no owner (owner)")?;
     if !owner_id.starts_with("own_") || owner_id.len() > 64 || !owner_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        bail!("招待のオーナー id が正しくありません");
+        bail!("The invite's owner id is invalid");
     }
-    let code = normalize_pairing_code(&get("code").context("招待にコード（code）がありません")?);
+    let code = normalize_pairing_code(&get("code").context("The invite has no code (code)")?);
     if code.len() != 10 || !code.chars().all(|c| crypto::PAIRING_ALPHABET.contains(c)) {
-        bail!("招待のコードが正しくありません（ABCDE-FGHJK の形です）");
+        bail!("The invite code is invalid (it looks like ABCDE-FGHJK)");
     }
     Ok(Invite { relay_url, owner_id, code })
 }
@@ -89,8 +89,8 @@ impl GuestRecord {
     }
 
     fn client(&self, store: &SecretStore) -> Result<GuestClient> {
-        let seed = store.value(&seed_secret_id(&self.owner_id)).context("ゲストの鍵がキーの保管庫にありません")?;
-        let key = KeyPair::from_seed_b64(&seed).context("ゲストの鍵が壊れています")?;
+        let seed = store.value(&seed_secret_id(&self.owner_id)).context("The guest key is not in the key store")?;
+        let key = KeyPair::from_seed_b64(&seed).context("The guest key is corrupt")?;
         Ok(GuestClient::with_key(&self.guest_name, key))
     }
 
@@ -159,7 +159,7 @@ pub async fn join(paths: &Paths, invite_text: &str, opts: &JoinOptions, mut prog
     let share = SharePaths::new(paths, &settings);
     let mut record = match read_json::<GuestRecord>(&share.guest_file(&invite.owner_id))? {
         Some(r) if r.state == GuestState::Active => {
-            bail!("このオーナーにはもう参加しています（{}）。arce share status で様子を見られます", r.provider_id)
+            bail!("You already joined this owner ({}). See arce share status", r.provider_id)
         }
         Some(r) if !r.request_id.is_empty() => {
             progress(JoinProgress::Sent { request_id: r.request_id.clone(), resumed: true });
@@ -181,7 +181,7 @@ pub async fn join(paths: &Paths, invite_text: &str, opts: &JoinOptions, mut prog
             Err(e) => return Err(e),
         }
         if tokio::time::Instant::now() >= deadline {
-            bail!("返事を待つ時間が過ぎました。リクエストは残っています。あとで arce share status で確かめてください");
+            bail!("Timed out waiting for a reply. The request is still there; check later with arce share status");
         }
         tokio::time::sleep(Duration::from_secs(settings.guest_poll_secs)).await;
     }
@@ -255,12 +255,12 @@ pub async fn check_once(paths: &Paths, settings: &ShareSettings, share: &SharePa
                 forget(paths, share, record)?;
                 return Ok(Poll::TokenLost);
             };
-            let Some(grant) = status.grant.clone() else { bail!("リレーの答えに許可がありません") };
+            let Some(grant) = status.grant.clone() else { bail!("The relay's answer has no grant") };
             let taken = records(share);
             let provider_id = provider_id_for(&grant.owner_name, &record.owner_id, &taken);
             // 1. the token, immediately: it is never shown again
             store.items.insert(provider_id.clone(), StoredSecret { value: token.clone(), hosts: vec![] });
-            store.save().context("トークンを保存できませんでした。もう一度参加し直してください（このトークンは二度と表示されません）")?;
+            store.save().context("Couldn't save the token. Join again (this token is never shown again)")?;
             // 2. the rest
             let models = models_of(&http, &client, &grant, &token).await;
             install_provider(paths, &provider_id, &grant, &record.relay_url, &models)?;
@@ -300,7 +300,7 @@ fn install_provider(paths: &Paths, provider_id: &str, grant: &GrantView, relay_u
     list.retain(|p| p.id != provider_id);
     list.push(ProviderConfig {
         id: provider_id.to_string(),
-        name: format!("共有: {}", grant.owner_name),
+        name: format!("Shared: {}", grant.owner_name),
         base_url: format!("{relay_url}/v1"),
         models: models.iter().map(|m| ModelConfig { id: m.clone(), ..Default::default() }).collect(),
         // a grant without tools would answer a request with `tools` in it with 403: use the text form
@@ -376,11 +376,11 @@ pub async fn leave(paths: &Paths, which: Option<&str>) -> Result<String> {
                 r.provider_id == w || r.owner_id == w || r.owner_name == w || r.provider_id.strip_prefix(SHARED_PROVIDER_PREFIX) == Some(w)
             })
             .or_else(|| all.iter().find(|r| r.owner_id.starts_with(w) && w.len() >= 6))
-            .with_context(|| format!("{w} には参加していません（arce share status）"))?,
+            .with_context(|| format!("You haven't joined {w} (arce share status)"))?,
         None => match all.as_slice() {
             [one] => one,
-            [] => bail!("参加しているオーナーはありません"),
-            _ => bail!("複数のオーナーに参加しています。どれか指定してください（arce share status）"),
+            [] => bail!("You haven't joined any owner"),
+            _ => bail!("You joined more than one owner. Pick one (arce share status)"),
         },
     }
     .clone();

@@ -224,10 +224,10 @@ def restored():
     return None
 
 if scenario in ("approve_yes", "approve_no"):
-    if not wait_for("メッセージを入力"):
+    if not wait_for("Typeamessage"):
         fail("the input box did not appear")
     os.write(fd, "b.txt を作って\r".encode())
-    if not wait_for("確認:run_command"):
+    if not wait_for("Confirm:run_command"):
         fail("the approval dialog did not appear")
     if "touch b.txt" not in screen_text():
         fail("the exact command is not shown")
@@ -252,7 +252,7 @@ if scenario in ("approve_yes", "approve_no"):
     if why:
         fail(why)
 elif scenario == "ctrl_c":
-    if not wait_for("メッセージを入力"):
+    if not wait_for("Typeamessage"):
         fail("the input box did not appear")
     os.write(fd, "こんにちは、テストです\r".encode())
     if not wait_for("テスト応答です"):
@@ -270,10 +270,10 @@ elif scenario == "ctrl_c":
     if why:
         fail(why)
     after = buf[buf.rfind(b"\x1b[?1049l"):].decode("utf-8", "replace")
-    if "セッション" not in after:
+    if "Session" not in after:
         fail("the session line was not printed after leaving the screen")
 elif scenario == "sigterm":
-    if not wait_for("メッセージを入力"):
+    if not wait_for("Typeamessage"):
         fail("the input box did not appear")
     os.kill(pid, signal.SIGTERM)
     code = finish()
@@ -281,7 +281,7 @@ elif scenario == "sigterm":
     if why:
         fail(why)
 elif scenario == "ctrl_d":
-    if not wait_for("メッセージを入力"):
+    if not wait_for("Typeamessage"):
         fail("the input box did not appear")
     os.write(fd, b"\x04")
     code = finish()
@@ -331,7 +331,7 @@ async fn declining_a_command_tells_the_model_why_and_does_not_run_it() {
         assert!(!home.work().join("b.txt").exists());
         let bodies = server.bodies.lock().unwrap().clone();
         let last = bodies[1]["messages"].as_array().unwrap().last().unwrap().clone();
-        assert!(last["content"].as_str().unwrap().contains("理由: 先にテスト"), "{last}");
+        assert!(last["content"].as_str().unwrap().contains("Reason: 先にテスト"), "{last}");
     }
 }
 

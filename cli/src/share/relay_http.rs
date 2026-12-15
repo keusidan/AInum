@@ -30,11 +30,11 @@ impl RelayError {
 impl std::fmt::Display for RelayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.is_network() {
-            return write!(f, "リレーに接続できません（{}）", self.message);
+            return write!(f, "Can't connect to the relay ({})", self.message);
         }
         match explain(&self.code) {
-            Some(why) => write!(f, "{why}（{}・HTTP {}）", self.code, self.status),
-            None => write!(f, "リレーが断りました: {}（{}・HTTP {}）", self.message, self.code, self.status),
+            Some(why) => write!(f, "{why} ({} · HTTP {})", self.code, self.status),
+            None => write!(f, "The relay refused: {} ({} · HTTP {})", self.message, self.code, self.status),
         }
     }
 }
@@ -44,28 +44,28 @@ impl std::error::Error for RelayError {}
 /// What a relay error code means to a person.
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
-        "invalid_invite" => "招待が正しくありません（コードが違うか、オーナーが見つかりません）",
-        "pairing_rate_limited" => "招待コードを何度も間違えたため、しばらく待ってください",
-        "already_pending" => "このオーナーへのリクエストはもう承認待ちです",
-        "owner_inbox_full" => "オーナーの受付がいっぱいです。あとでもう一度",
-        "scope_invalid" => "リレーの上限を超える内容です",
-        "unknown_owner" | "owner_missing" => "このリレーはあなたを知りません（再登録が必要かもしれません）",
-        "signature_invalid" | "signature_malformed" | "signature_bad_key" => "署名が受け付けられませんでした（鍵が違います）",
-        "signature_timestamp" => "署名の時刻が合いません（この端末の時計がずれています）",
-        "signature_replayed" | "signature_nonce_invalid" => "署名が受け付けられませんでした",
-        "registration_code_invalid" => "このリレーの登録コードが違います（--registration-code）",
-        "owners_full" => "このリレーはもうオーナーを受け付けていません",
-        "already_registered" => "この鍵はもう登録されています",
-        "request_not_pending" => "そのリクエストはもう決まっています",
-        "grant_final" => "その許可は終わっているため変えられません",
-        "unknown_request" | "unknown_grant" => "そのリクエストか許可はリレーにありません",
-        "too_many_grants" => "許可の数が上限です。使わないものを取り消してください",
-        "ip_rate_limited" | "rate_limited" => "リクエストが多すぎます。しばらく待ってください",
-        "grant_revoked" => "この共有は取り消されました",
-        "grant_expired" => "この共有は期限が切れました",
-        "grant_paused" => "この共有は一時停止中です",
-        "invalid_token" | "missing_token" => "共有のトークンが使えません（取り消されたか、期限切れです）",
-        "owner_unavailable" => "オーナーがオフラインです。しばらくしてからもう一度",
+        "invalid_invite" => "Invalid invite (wrong code, or the owner was not found)",
+        "pairing_rate_limited" => "Too many wrong invite codes. Wait a while",
+        "already_pending" => "A request to this owner is already waiting for approval",
+        "owner_inbox_full" => "The owner's inbox is full. Try again later",
+        "scope_invalid" => "This is over the relay's limits",
+        "unknown_owner" | "owner_missing" => "This relay doesn't know you (you may need to register again)",
+        "signature_invalid" | "signature_malformed" | "signature_bad_key" => "The signature was not accepted (wrong key)",
+        "signature_timestamp" => "The signature time is off (this device's clock is wrong)",
+        "signature_replayed" | "signature_nonce_invalid" => "The signature was not accepted",
+        "registration_code_invalid" => "Wrong registration code for this relay (--registration-code)",
+        "owners_full" => "This relay no longer accepts owners",
+        "already_registered" => "This key is already registered",
+        "request_not_pending" => "That request has already been decided",
+        "grant_final" => "That grant has ended and can't be changed",
+        "unknown_request" | "unknown_grant" => "The relay has no such request or grant",
+        "too_many_grants" => "Too many grants. Revoke the ones you don't use",
+        "ip_rate_limited" | "rate_limited" => "Too many requests. Wait a while",
+        "grant_revoked" => "This share was revoked",
+        "grant_expired" => "This share has expired",
+        "grant_paused" => "This share is paused",
+        "invalid_token" | "missing_token" => "The share token can't be used (revoked or expired)",
+        "owner_unavailable" => "The owner is offline. Try again in a while",
         _ => return None,
     })
 }
@@ -156,12 +156,12 @@ mod tests {
     }
 
     #[test]
-    fn errors_read_in_japanese_and_keep_the_code() {
+    fn errors_read_plainly_and_keep_the_code() {
         let e = RelayError { status: 403, code: "invalid_invite".into(), message: "x".into() };
         let s = e.to_string();
-        assert!(s.contains("招待") && s.contains("invalid_invite"), "{s}");
+        assert!(s.contains("invite") && s.contains("invalid_invite"), "{s}");
         let e = RelayError { status: 418, code: "odd".into(), message: "tea".into() };
         assert!(e.to_string().contains("tea"));
-        assert!(RelayError::network("refused").to_string().contains("接続できません"));
+        assert!(RelayError::network("refused").to_string().contains("Can't connect"));
     }
 }

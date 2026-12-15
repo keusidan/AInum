@@ -165,7 +165,7 @@ async fn without_a_person_a_write_is_refused_and_the_model_is_told() {
     assert!(!home.work().join("x.txt").exists());
     let bodies = server.bodies.lock().unwrap().clone();
     let last = bodies[1]["messages"].as_array().unwrap().last().unwrap().clone();
-    assert!(last["content"].as_str().unwrap().contains("非対話モードでは承認できません"), "{last}");
+    assert!(last["content"].as_str().unwrap().contains("cannot approve in non-interactive mode"), "{last}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -218,7 +218,7 @@ async fn a_rate_limited_model_falls_back_before_the_first_word() {
     let (code, stdout, stderr) = home.run(&["-p", "hi"]).await;
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("代わりに答えます。"));
-    assert!(stderr.contains("a|m が HTTP 429 のため b|m に切り替えました"), "{stderr}");
+    assert!(stderr.contains("a|m failed (HTTP 429), switched to b|m"), "{stderr}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -227,7 +227,7 @@ async fn the_same_call_over_and_over_stops_the_reply() {
     let home = Home::new(&settings_for(&server.url, ""));
     let (code, _stdout, stderr) = home.run(&["-p", "loop"]).await;
     assert_eq!(code, 1);
-    assert!(stderr.contains("同じ道具を同じ引数で 3 回続けて呼んだので止めました"), "{stderr}");
+    assert!(stderr.contains("stopped because the same tool was called with the same arguments 3 times in a row"), "{stderr}");
     assert_eq!(server.bodies.lock().unwrap().len(), 3);
 }
 
@@ -256,8 +256,8 @@ async fn untrusted_project_settings_cannot_redirect_the_model() {
     let (code, _stdout, stderr) = home.run(&["-p", "hi"]).await;
     // the model names a provider that was refused, so nothing is sent anywhere
     assert_eq!(code, 1, "{stderr}");
-    assert!(stderr.contains("信頼されていない"), "{stderr}");
-    assert!(stderr.contains("プロバイダ evil がありません"), "{stderr}");
+    assert!(stderr.contains("is not trusted"), "{stderr}");
+    assert!(stderr.contains("provider evil does not exist"), "{stderr}");
     assert!(server.bodies.lock().unwrap().is_empty());
 }
 
@@ -327,10 +327,10 @@ async fn interactive_approval_yes_then_no() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(std::fs::read_to_string(home.work().join("a.txt")).unwrap(), "A\n", "{text}");
     assert!(!home.work().join("b.txt").exists(), "{text}");
-    assert!(text.contains("╭ 確認"), "{text}");
+    assert!(text.contains("╭ Confirm"), "{text}");
     let bodies = server.bodies.lock().unwrap().clone();
     let last = bodies[3]["messages"].as_array().unwrap().last().unwrap().clone();
-    assert!(last["content"].as_str().unwrap().contains("理由: テストが先"), "{last}");
+    assert!(last["content"].as_str().unwrap().contains("Reason: テストが先"), "{last}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

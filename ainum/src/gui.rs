@@ -155,13 +155,13 @@ pub fn find_installed() -> Option<Found> {
 
 /// Where to get the app when it is not installed.
 pub fn download_hint(os: Os) -> String {
-    let mut s = format!("GUI アプリが見つかりません。ダウンロード: {RELEASES_URL}");
+    let mut s = format!("GUI app not found. Download: {RELEASES_URL}");
     match os {
         Os::Other => {}
-        _ => s.push_str(&format!("\n  この OS 向けのリリースは、タグが `{}` で始まるものです。", os.tag_prefix())),
+        _ => s.push_str(&format!("\n  Releases for this OS have tags starting with `{}`.", os.tag_prefix())),
     }
     s.push_str(
-        "\n  入れた場所が標準と違うときは、環境変数 AINUM_GUI にアプリのパスを入れるか、`ainum-gui` の名前で PATH に置いてください。",
+        "\n  If it is installed somewhere non-standard, set the AINUM_GUI environment variable to the app's path, or put it on PATH as `ainum-gui`.",
     );
     s
 }
@@ -192,11 +192,11 @@ pub fn run(args: &[OsString]) -> i32 {
     detach(&mut cmd);
     match cmd.spawn() {
         Ok(_) => {
-            println!("GUI を起動しました: {}", found.path.display());
+            println!("Started the GUI: {}", found.path.display());
             0
         }
         Err(e) => {
-            eprintln!("GUI を起動できませんでした（{}）: {e}", found.path.display());
+            eprintln!("Could not start the GUI ({}): {e}", found.path.display());
             1
         }
     }

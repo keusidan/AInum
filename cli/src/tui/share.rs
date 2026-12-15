@@ -48,7 +48,7 @@ pub struct PendingRequest {
     pub fingerprint: String,
     pub note: String,
     pub intended_use: String,
-    /// what they asked for, or "希望の指定なし"
+    /// what they asked for, or "no specific request"
     pub what: String,
     /// the limits an approval starts from, as an editable line (`models=… budget=…`)
     pub template: String,
@@ -65,7 +65,7 @@ pub struct ActiveGrant {
     pub scope: String,
     /// the limits as an editable line
     pub scope_line: String,
-    /// 有効 / 一時停止 / 期限切れ / 取り消し済み
+    /// active / paused / expired / revoked
     pub state: String,
     pub paused: bool,
     /// revoked or expired: only the usage can be looked at
@@ -143,7 +143,7 @@ pub trait ShareBackend: Send + Sync {
 /// The backend when sharing is not wired in (tests, a run without it).
 pub struct NotConnected;
 
-const NOT_CONNECTED: &str = "共有はまだ接続されていません";
+const NOT_CONNECTED: &str = "Sharing is not connected yet";
 
 impl ShareBackend for NotConnected {
     fn state(&self) -> ShareState {
@@ -261,7 +261,7 @@ impl LiveShare {
                                     fingerprint: r.guest_fingerprint.clone(),
                                     note: r.note.clone(),
                                     intended_use: r.intended_use.clone(),
-                                    what: r.requested.as_ref().map_or("希望の指定なし".to_string(), forms::describe_scope),
+                                    what: r.requested.as_ref().map_or("no specific request".to_string(), forms::describe_scope),
                                     template: {
                                         let (scope, ttl) = ctx.template_for(Some(r));
                                         forms::form_line(&scope, ttl)
@@ -292,7 +292,7 @@ impl LiveShare {
                                         paused: g.state == GrantState::Paused,
                                         ended: matches!(g.state, GrantState::Expired | GrantState::Revoked),
                                         usage: format!(
-                                            "残り {remaining} / {} トークン · {} 回 · 期限 {}",
+                                            "{remaining} / {} tokens left · {} requests · expires {}",
                                             forms::group(g.scope.budget.tokens),
                                             g.usage.total_requests,
                                             crate::share::cmd::fmt_time(g.expires_at)
@@ -312,10 +312,10 @@ impl LiveShare {
             for s in guest::status(&self.paths).await {
                 let owner = if s.record.owner_name.is_empty() { s.record.owner_id.clone() } else { s.record.owner_name.clone() };
                 let (line, usable) = match (s.record.state, &s.grant) {
-                    (GuestState::Pending, _) => ("承認待ち".to_string(), false),
+                    (GuestState::Pending, _) => ("pending approval".to_string(), false),
                     (GuestState::Active, Ok(Some(g))) => (
                         format!(
-                            "{} · 残り {} / {} トークン · 期限 {}",
+                            "{} · {} / {} tokens left · expires {}",
                             crate::share::cmd::state_label(g.state),
                             forms::group(g.usage.remaining_tokens),
                             forms::group(g.scope.budget.tokens),
@@ -323,8 +323,8 @@ impl LiveShare {
                         ),
                         g.state == arce_base::collab::grant::GrantState::Active,
                     ),
-                    (GuestState::Active, Ok(None)) => ("様子を読めませんでした".to_string(), false),
-                    (GuestState::Active, Err(e)) => (format!("使えません（{e}）"), false),
+                    (GuestState::Active, Ok(None)) => ("couldn't read the status".to_string(), false),
+                    (GuestState::Active, Err(e)) => (format!("unusable ({e})"), false),
                 };
                 st.shared.push(SharedProvider { id: s.record.provider_id.clone(), owner, line, usable });
             }
@@ -353,7 +353,7 @@ impl ShareBackend for LiveShare {
             let ctx = OwnerCtx::load(&self.paths).map_err(|e| format!("{e:#}"))?;
             let view = ctx.approve(request_id, &form).await.map_err(|e| format!("{e:#}"))?;
             Ok(format!(
-                "承認しました: {}（{}）{}",
+                "Approved: {} ({}){}",
                 view.guest_name,
                 forms::describe_scope(&view.scope),
                 agent_hint(&ctx, self.flags.serving.load(Ordering::Relaxed))
@@ -365,11 +365,7 @@ impl ShareBackend for LiveShare {
         self.rt.block_on(async {
             let ctx = OwnerCtx::load(&self.paths).map_err(|e| format!("{e:#}"))?;
             ctx.deny(request_id, block).await.map_err(|e| format!("{e:#}"))?;
-            Ok(if block {
-                "断って、この鍵からの申し込みを今後受けないことにしました".to_string()
-            } else {
-                "断りました".to_string()
-            })
+            Ok(if block { "Declined, and future requests from this key will be blocked".to_string() } else { "Declined".to_string() })
         })
     }
 
@@ -378,31 +374,27 @@ impl ShareBackend for LiveShare {
             let ctx = OwnerCtx::load(&self.paths).map_err(|e| format!("{e:#}"))?;
             let err = |e: anyhow::Error| format!("{e:#}");
             match action {
-                GrantAction::Pause => {
-                    ctx.set_paused(grant_id, true).await.map(|g| format!("{} を一時停止しました", g.guest_name)).map_err(err)
-                }
-                GrantAction::Resume => {
-                    ctx.set_paused(grant_id, false).await.map(|g| format!("{} を再開しました", g.guest_name)).map_err(err)
-                }
+                GrantAction::Pause => ctx.set_paused(grant_id, true).await.map(|g| format!("Paused {}", g.guest_name)).map_err(err),
+                GrantAction::Resume => ctx.set_paused(grant_id, false).await.map(|g| format!("Resumed {}", g.guest_name)).map_err(err),
                 GrantAction::Revoke => ctx
                     .revoke(grant_id)
                     .await
-                    .map(|g| format!("{} への許可を取り消しました（次のリクエストから使えません）", g.guest_name))
+                    .map(|g| format!("Revoked the grant to {} (unusable from the next request)", g.guest_name))
                     .map_err(err),
                 GrantAction::Edit(line) => {
                     let form = ApprovalForm::parse_line(line)?;
-                    ctx.edit(grant_id, &form).await.map(|g| format!("変えました: {}", forms::describe_scope(&g.scope))).map_err(err)
+                    ctx.edit(grant_id, &form).await.map(|g| format!("Changed: {}", forms::describe_scope(&g.scope))).map_err(err)
                 }
                 GrantAction::Usage => {
                     let list = ctx.usage(grant_id, 10).await.map_err(err)?;
                     if list.is_empty() {
-                        return Ok("まだ使われていません".to_string());
+                        return Ok("Not used yet".to_string());
                     }
                     let lines: Vec<String> = list
                         .iter()
                         .map(|e| {
                             format!(
-                                "{} {} 入力 {} 出力 {} HTTP {}",
+                                "{} {} in {} out {} HTTP {}",
                                 crate::share::cmd::fmt_time(e.time),
                                 e.model,
                                 forms::group(e.prompt_tokens),
@@ -411,7 +403,7 @@ impl ShareBackend for LiveShare {
                             )
                         })
                         .collect();
-                    Ok(format!("使用の履歴（中身は残りません）\n{}", lines.join("\n")))
+                    Ok(format!("Usage history (content is not kept)\n{}", lines.join("\n")))
                 }
             }
         })
@@ -426,13 +418,13 @@ impl ShareBackend for LiveShare {
                     let mut stopping = lock(&self.stopping);
                     stopping.retain(|t| !t.is_finished());
                     stopping.push(r.task);
-                    Ok("共有エージェントを止めています".into())
+                    Ok("Stopping the sharing agent".into())
                 }
-                None => Ok("共有エージェントは動いていません".into()),
+                None => Ok("The sharing agent is not running".into()),
             };
         }
         if running.is_some() {
-            return Ok("共有エージェントはもう動いています".into());
+            return Ok("The sharing agent is already running".into());
         }
         let stop = CancellationToken::new();
         let (etx, mut erx) = tokio::sync::mpsc::unbounded_channel::<ServeEvent>();
@@ -457,7 +449,7 @@ impl ShareBackend for LiveShare {
                             }
                             ServeEvent::Warning(t) => ShareEvent::Done(Err(t)),
                             ServeEvent::Started { models, .. } => {
-                                ShareEvent::Done(Ok(format!("共有エージェントを始めました（{}）", models.join("・"))))
+                                ShareEvent::Done(Ok(format!("Started the sharing agent ({})", models.join(", "))))
                             }
                             ServeEvent::Note(_) | ServeEvent::Socket(_) | ServeEvent::Stopped => continue,
                         };
@@ -470,12 +462,12 @@ impl ShareBackend for LiveShare {
             flags.serving.store(false, Ordering::Relaxed);
             flags.connected.store(false, Ordering::Relaxed);
             if let Err(e) = result {
-                let _ = tx.send(AppEvent::Share(ShareEvent::Done(Err(format!("共有エージェントが止まりました: {e:#}")))));
+                let _ = tx.send(AppEvent::Share(ShareEvent::Done(Err(format!("The sharing agent stopped: {e:#}")))));
             }
             let _ = tx.send(AppEvent::Share(ShareEvent::Connection(false)));
         });
         *running = Some(Running { stop, task });
-        Ok("共有エージェントを始めています".into())
+        Ok("Starting the sharing agent".into())
     }
 }
 
@@ -483,7 +475,7 @@ fn agent_hint(ctx: &OwnerCtx, serving_here: bool) -> &'static str {
     if serving_here || ctx.agent_running() {
         ""
     } else {
-        "（共有エージェントが止まっています。/share の s か arce share owner serve で動かすと反映されます）"
+        " (the sharing agent is stopped; it takes effect once you start it with s in /share or arce share owner serve)"
     }
 }
 
@@ -500,29 +492,29 @@ enum Row {
 fn rows(s: &ShareState) -> Vec<Item<Row>> {
     let mut rows = vec![];
     let link = if s.connected {
-        Item::new(Row::Info, "共有エージェント: つながっています")
+        Item::new(Row::Info, "Sharing agent: connected")
     } else if s.serving {
-        Item::new(Row::Info, "共有エージェント: つなぎ直しています").dim(true)
+        Item::new(Row::Info, "Sharing agent: reconnecting").dim(true)
     } else if s.external_agent {
-        Item::new(Row::Info, "共有エージェント: 別のプロセスで動いています")
+        Item::new(Row::Info, "Sharing agent: running in another process")
     } else if s.registered {
-        Item::new(Row::Info, "共有エージェント: 止まっています（s で動かす）").dim(true)
+        Item::new(Row::Info, "Sharing agent: stopped (s to start)").dim(true)
     } else {
-        Item::new(Row::Info, "接続はまだです（オーナーとして未登録: arce share owner register --relay URL）").dim(true)
+        Item::new(Row::Info, "Not connected yet (not registered as an owner: arce share owner register --relay URL)").dim(true)
     };
     rows.push(link);
     if let Some(e) = &s.error {
-        rows.push(Item::new(Row::Info, format!("  読めませんでした: {e}")).dim(true));
+        rows.push(Item::new(Row::Info, format!("  Couldn't read: {e}")).dim(true));
     }
-    rows.push(Item::new(Row::Info, format!("承認待ち（{}）", s.pending.len())));
+    rows.push(Item::new(Row::Info, format!("Waiting for approval ({})", s.pending.len())));
     for p in &s.pending {
-        let mut it = Item::new(Row::Pending(p.id.clone()), format!("  {}", p.from)).detail(format!("指紋 {}", p.fingerprint));
+        let mut it = Item::new(Row::Pending(p.id.clone()), format!("  {}", p.from)).detail(format!("fingerprint {}", p.fingerprint));
         if !p.note.is_empty() {
             it = it.badge(truncate(&p.note, 24), Token::Muted);
         }
         rows.push(it);
     }
-    rows.push(Item::new(Row::Info, format!("共有中（{}）", s.grants.len())));
+    rows.push(Item::new(Row::Info, format!("Sharing ({})", s.grants.len())));
     for g in &s.grants {
         let tone = match (g.ended, g.paused) {
             (true, _) => Token::Red,
@@ -533,7 +525,7 @@ fn rows(s: &ShareState) -> Vec<Item<Row>> {
             Item::new(Row::Grant(g.id.clone()), format!("  {}", g.to)).detail(g.usage.clone()).badge(g.state.clone(), tone).dim(g.ended),
         );
     }
-    rows.push(Item::new(Row::Info, format!("使わせてもらっている共有（{}）", s.shared.len())));
+    rows.push(Item::new(Row::Info, format!("Shares you use ({})", s.shared.len())));
     for p in &s.shared {
         rows.push(Item::new(Row::Shared, format!("  {}", p.owner)).detail(p.line.clone()).dim(!p.usable));
     }
@@ -587,9 +579,8 @@ impl ShareOverlay {
     }
 
     fn picker(s: &ShareState) -> ListPicker<Row> {
-        let mut p =
-            ListPicker::new("共有", FilterMode::OnSlash, rows(s)).hint("Enter 開く · s エージェント入/切 · r 読み直す · Esc 閉じる");
-        p.empty = "（なし）".into();
+        let mut p = ListPicker::new("Sharing", FilterMode::OnSlash, rows(s)).hint("Enter open · s agent on/off · r reload · Esc close");
+        p.empty = "(none)".into();
         p
     }
 
@@ -782,7 +773,7 @@ impl ShareOverlay {
                     _ => return Out::stay(),
                 };
                 if ended && choice != GrantChoice::Usage {
-                    self.message = Some("終わった許可は変えられません".into());
+                    self.message = Some("An ended grant can't be changed".into());
                     return Out::stay();
                 }
                 match choice {
@@ -811,7 +802,7 @@ impl ShareOverlay {
                             *confirm_revoke = true;
                             *focus = GRANT_CHOICES.iter().position(|c| *c == GrantChoice::Revoke).unwrap_or(0);
                         }
-                        self.message = Some("もう一度 r（か Enter）で取り消します".into());
+                        self.message = Some("Press r (or Enter) again to revoke".into());
                         Out::stay()
                     }
                 }
@@ -826,8 +817,8 @@ impl ShareOverlay {
         }
         f.render_widget(Clear, area);
         let title = match &self.mode {
-            Mode::Request { .. } => " 共有のリクエスト ",
-            _ => " 共有している許可 ",
+            Mode::Request { .. } => " Sharing request ",
+            _ => " Sharing grant ",
         };
         let block = Block::default()
             .borders(Borders::ALL)
@@ -842,41 +833,41 @@ impl ShareOverlay {
         let (choices, focus, edit): (Vec<(String, char)>, usize, Option<&Editor>) = match &self.mode {
             Mode::Request { id, focus, edit } => {
                 if let Some(p) = self.pending(id) {
-                    lines.push(Line::from(vec![label("だれ"), Span::styled(p.from.clone(), styles.bold(Token::Ink))]));
+                    lines.push(Line::from(vec![label("Who"), Span::styled(p.from.clone(), styles.bold(Token::Ink))]));
                     lines.push(Line::from(vec![
-                        label("鍵の指紋"),
+                        label("Key fingerprint"),
                         Span::styled(p.fingerprint.clone(), styles.fg(Token::Ink)),
-                        Span::styled("  （本人に別の方法で確かめてください）", styles.fg(Token::Faint)),
+                        Span::styled("  (confirm it with them another way)", styles.fg(Token::Faint)),
                     ]));
                     for l in wrap_plain(
-                        &if p.note.is_empty() { "一言: （なし）".to_string() } else { format!("一言: {}", p.note) },
+                        &if p.note.is_empty() { "Note: (none)".to_string() } else { format!("Note: {}", p.note) },
                         w.saturating_sub(2),
                     ) {
                         lines.push(Line::from(Span::styled(l, styles.fg(Token::Ink))));
                     }
                     if !p.intended_use.is_empty() {
-                        lines.push(Line::from(vec![label("使い道"), Span::styled(p.intended_use.clone(), styles.fg(Token::Ink))]));
+                        lines.push(Line::from(vec![label("Use"), Span::styled(p.intended_use.clone(), styles.fg(Token::Ink))]));
                     }
-                    lines.push(Line::from(vec![label("希望"), Span::styled(p.what.clone(), styles.fg(Token::Ink))]));
+                    lines.push(Line::from(vec![label("Requested"), Span::styled(p.what.clone(), styles.fg(Token::Ink))]));
                     lines.push(Line::default());
                     lines.push(Line::from(Span::styled(
-                        "承認すると、この人はあなたのモデルを下の上限で使えます（キーは渡りません）",
+                        "If you approve, this person can use your model within the limits below (your key is not handed over)",
                         styles.fg(Token::Muted),
                     )));
                     for l in wrap_plain(&p.template, w.saturating_sub(4)) {
                         lines.push(Line::from(Span::styled(format!("  {l}"), styles.fg(Token::Accent))));
                     }
                     lines.push(Line::from(Span::styled(
-                        "質問と答えはあなたの端末を通ります。リレーは通信の間だけ内容を見られます",
+                        "Questions and answers pass through your device. The relay can see the content only while it is in transit",
                         styles.fg(Token::Faint),
                     )));
                 }
                 (
                     vec![
-                        ("承認（このまま）".into(), 'y'),
-                        ("上限を直して承認".into(), 'e'),
-                        ("断る".into(), 'n'),
-                        ("断って今後も受けない".into(), 'b'),
+                        ("Approve as is".into(), 'y'),
+                        ("Edit limits and approve".into(), 'e'),
+                        ("Decline".into(), 'n'),
+                        ("Decline and block".into(), 'b'),
                     ],
                     *focus,
                     edit.as_ref(),
@@ -886,12 +877,12 @@ impl ShareOverlay {
                 let paused = self.grant(id).is_some_and(|g| g.paused);
                 if let Some(g) = self.grant(id) {
                     lines.push(Line::from(vec![
-                        label("だれ"),
+                        label("Who"),
                         Span::styled(g.to.clone(), styles.bold(Token::Ink)),
-                        Span::styled(format!("  指紋 {}", g.fingerprint), styles.fg(Token::Faint)),
+                        Span::styled(format!("  fingerprint {}", g.fingerprint), styles.fg(Token::Faint)),
                     ]));
                     lines.push(Line::from(vec![
-                        label("状態"),
+                        label("State"),
                         Span::styled(
                             g.state.clone(),
                             styles.fg(if g.ended {
@@ -912,10 +903,10 @@ impl ShareOverlay {
                 }
                 (
                     vec![
-                        (if paused { "再開".into() } else { "一時停止".into() }, 'p'),
-                        ("上限を直す".into(), 'e'),
-                        ("使用量".into(), 'u'),
-                        ("取り消す".into(), 'r'),
+                        (if paused { "Resume".into() } else { "Pause".into() }, 'p'),
+                        ("Edit limits".into(), 'e'),
+                        ("Usage".into(), 'u'),
+                        ("Revoke".into(), 'r'),
                     ],
                     *focus,
                     edit.as_ref(),
@@ -925,14 +916,14 @@ impl ShareOverlay {
         };
         lines.push(Line::default());
         if let Some(ed) = edit {
-            lines.push(Line::from(Span::styled("上限（models budget=数/期間 rpm conc ttl tools sig）", styles.fg(Token::Muted))));
+            lines.push(Line::from(Span::styled("Limits (models budget=count/period rpm conc ttl tools sig)", styles.fg(Token::Muted))));
             lines.push(Line::from(vec![
                 Span::styled("  ", styles.base()),
                 Span::styled(ed.text().to_string(), styles.fg(Token::Ink)),
                 Span::styled("▏", styles.fg(Token::Accent)),
             ]));
             lines.push(Line::from(Span::styled(
-                "上限を超える値は断られます（丸めません） · Enter 決定 · Esc 戻る",
+                "Values over the limits are rejected (not rounded down) · Enter confirm · Esc back",
                 styles.fg(Token::Faint),
             )));
         } else {
@@ -943,7 +934,7 @@ impl ShareOverlay {
                 spans.push(Span::raw(" "));
             }
             lines.push(Line::from(spans));
-            lines.push(Line::from(Span::styled("← → 選ぶ · Enter 決定 · Esc 戻る", styles.fg(Token::Faint))));
+            lines.push(Line::from(Span::styled("← → choose · Enter confirm · Esc back", styles.fg(Token::Faint))));
         }
         if let Some(m) = &self.message {
             lines.push(Line::from(Span::styled(m.clone(), styles.fg(Token::Amber))));
@@ -964,10 +955,10 @@ mod tests {
     fn request(id: &str) -> PendingRequest {
         PendingRequest {
             id: id.into(),
-            from: "ゲスト花子".into(),
+            from: "Guest Hanako".into(),
             fingerprint: "1a2b-3c4d-5e6f-7a8b".into(),
-            note: "試したいです".into(),
-            what: "希望の指定なし".into(),
+            note: "I would like to try it".into(),
+            what: "no specific request".into(),
             template: "models=m1 budget=50000/1d rpm=10 conc=1 ttl=1d tools=off sig=off".into(),
             ..Default::default()
         }
@@ -976,12 +967,12 @@ mod tests {
     fn grant(id: &str) -> ActiveGrant {
         ActiveGrant {
             id: id.into(),
-            to: "ゲスト花子".into(),
+            to: "Guest Hanako".into(),
             fingerprint: "1a2b-3c4d-5e6f-7a8b".into(),
-            scope: "m1 · 50,000 トークン/1日".into(),
+            scope: "m1 · 50,000 tokens/1d".into(),
             scope_line: "models=m1 budget=50000/1d rpm=10 conc=1 ttl=1h tools=off sig=off".into(),
-            state: "有効".into(),
-            usage: "残り 49,984 / 50,000 トークン".into(),
+            state: "active".into(),
+            usage: "49,984 / 50,000 tokens left".into(),
             ..Default::default()
         }
     }
@@ -1043,16 +1034,16 @@ mod tests {
         let rows = share_rows(&state());
         let text: Vec<String> = rows.iter().map(|r| format!("{} {} {:?}", r.label, r.detail, r.badges)).collect();
         let all = text.join("\n");
-        assert!(all.contains("承認待ち（1）") && all.contains("ゲスト花子") && all.contains("1a2b-3c4d-5e6f-7a8b"), "{all}");
-        assert!(all.contains("試したいです"), "the note is on the row: {all}");
-        assert!(all.contains("共有中（1）") && all.contains("49,984"), "{all}");
-        assert!(all.contains("つながっています"));
+        assert!(all.contains("Waiting for approval (1)") && all.contains("Guest Hanako") && all.contains("1a2b-3c4d-5e6f-7a8b"), "{all}");
+        assert!(all.contains("I would like to try it"), "the note is on the row: {all}");
+        assert!(all.contains("Sharing (1)") && all.contains("49,984"), "{all}");
+        assert!(all.contains("Sharing agent: connected"));
     }
 
     #[test]
     fn a_request_is_approved_with_the_template_with_one_key() {
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         assert!(press(&mut o, KeyCode::Enter).effects.is_empty(), "Enter opens the request");
         let out = press(&mut o, KeyCode::Char('y'));
         assert_eq!(out.effects, vec![Effect::ShareApprove { request_id: "req_1".into(), form: None }]);
@@ -1061,7 +1052,7 @@ mod tests {
     #[test]
     fn the_limits_can_be_edited_before_approving() {
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         assert!(press(&mut o, KeyCode::Char('e')).effects.is_empty());
         // the line starts as the template; replace the budget
@@ -1073,7 +1064,7 @@ mod tests {
         assert_eq!(out.effects, vec![Effect::ShareApprove { request_id: "req_1".into(), form: Some("models=m1 budget=1000/1d".into()) }]);
         // Esc leaves the edit without sending anything
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         press(&mut o, KeyCode::Char('e'));
         assert!(press(&mut o, KeyCode::Esc).effects.is_empty());
@@ -1083,15 +1074,15 @@ mod tests {
     #[test]
     fn deny_and_block_are_one_key_each_and_enter_takes_the_focused_choice() {
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         assert_eq!(press(&mut o, KeyCode::Char('n')).effects, vec![Effect::ShareDeny { request_id: "req_1".into(), block: false }]);
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         assert_eq!(press(&mut o, KeyCode::Char('b')).effects, vec![Effect::ShareDeny { request_id: "req_1".into(), block: true }]);
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         press(&mut o, KeyCode::Right);
         press(&mut o, KeyCode::Right);
@@ -1139,7 +1130,7 @@ mod tests {
     fn a_paused_grant_offers_resume_and_an_ended_one_only_the_usage() {
         let mut st = state();
         st.grants[0].paused = true;
-        st.grants[0].state = "一時停止".into();
+        st.grants[0].state = "paused".into();
         let mut o = ShareOverlay::new(&st);
         for _ in 0..o.list.len() {
             if matches!(o.list.selected().map(|i| i.value.clone()), Some(Row::Grant(_))) {
@@ -1155,7 +1146,7 @@ mod tests {
 
         let mut st = state();
         st.grants[0].ended = true;
-        st.grants[0].state = "取り消し済み".into();
+        st.grants[0].state = "revoked".into();
         let mut o = ShareOverlay::new(&st);
         for _ in 0..o.list.len() {
             if matches!(o.list.selected().map(|i| i.value.clone()), Some(Row::Grant(_))) {
@@ -1173,7 +1164,7 @@ mod tests {
     #[test]
     fn a_request_answered_elsewhere_closes_its_detail() {
         let mut o = ShareOverlay::new(&state());
-        select_row(&mut o, "ゲスト花子");
+        select_row(&mut o, "Guest Hanako");
         press(&mut o, KeyCode::Enter);
         assert!(matches!(o.mode, Mode::Request { .. }));
         let mut st = state();
@@ -1197,6 +1188,6 @@ mod tests {
     #[test]
     fn an_unregistered_owner_is_told_how_to_start() {
         let rows = share_rows(&ShareState::default());
-        assert!(rows[0].label.contains("未登録"), "{}", rows[0].label);
+        assert!(rows[0].label.contains("not registered"), "{}", rows[0].label);
     }
 }

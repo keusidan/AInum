@@ -144,7 +144,7 @@ async fn session(
     let url = format!("{}{}", websocket_base(&cfg.relay_url), signed.target);
     let mut request = match url.into_client_request() {
         Ok(r) => r,
-        Err(_) => return ended(false, "リレーのアドレスが正しくありません"),
+        Err(_) => return ended(false, "invalid relay address"),
     };
     for (k, v) in &signed.headers {
         if let (Ok(name), Ok(value)) = (k.parse::<HeaderName>(), v.parse()) {
@@ -153,9 +153,9 @@ async fn session(
     }
     let connect = tokio_tungstenite::connect_async(request);
     let ws = tokio::select! {
-        _ = stop.cancelled() => return ended(false, "止めました"),
+        _ = stop.cancelled() => return ended(false, "stopped"),
         r = tokio::time::timeout(cfg.connect_timeout, connect) => match r {
-            Err(_) => return ended(false, "接続の待ち時間が過ぎました"),
+            Err(_) => return ended(false, "timed out connecting"),
             Ok(Err(e)) => return ended(false, describe_connect_error(&e)),
             Ok(Ok((ws, _))) => ws,
         },
@@ -164,16 +164,16 @@ async fn session(
 
     // the relay's first frame is `hello`
     let hello = tokio::select! {
-        _ = stop.cancelled() => return ended(false, "止めました"),
+        _ = stop.cancelled() => return ended(false, "stopped"),
         r = tokio::time::timeout(cfg.connect_timeout, stream.next()) => r,
     };
     match hello {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<RelayFrame>(t.as_str()) {
             Ok(RelayFrame::Hello { protocol, owner_id }) if protocol == PROTOCOL_VERSION && owner_id == owner.owner_id() => {}
-            Ok(RelayFrame::Hello { .. }) => return ended(false, "リレーの版かオーナーが合いません"),
-            _ => return ended(false, "リレーの最初の応答が想定と違います"),
+            Ok(RelayFrame::Hello { .. }) => return ended(false, "relay version or owner mismatch"),
+            _ => return ended(false, "unexpected first reply from the relay"),
         },
-        _ => return ended(false, "リレーの最初の応答がありません"),
+        _ => return ended(false, "no first reply from the relay"),
     }
     let _ = events.send(SocketEvent::Connected);
 
@@ -184,12 +184,12 @@ async fn session(
         let silent_for = last_seen.elapsed();
         let left = cfg.idle_timeout.saturating_sub(silent_for);
         tokio::select! {
-            _ = stop.cancelled() => break "止めました".to_string(),
-            _ = tokio::time::sleep(left) => break "リレーからの便りが途絶えました".to_string(),
+            _ = stop.cancelled() => break "stopped".to_string(),
+            _ = tokio::time::sleep(left) => break "the relay went silent".to_string(),
             Some(frame) = out_rx.recv() => {
                 let Ok(text) = serde_json::to_string(&frame) else { continue };
                 if sink.send(Message::text(text)).await.is_err() {
-                    break "送れなくなりました".to_string();
+                    break "can no longer send".to_string();
                 }
             }
             msg = stream.next() => {
@@ -213,9 +213,9 @@ async fn session(
                         Err(_) => {}
                     },
                     Some(Ok(Message::Ping(p))) => { let _ = sink.send(Message::Pong(p)).await; }
-                    Some(Ok(Message::Close(_))) | None => break "リレーが接続を閉じました".to_string(),
+                    Some(Ok(Message::Close(_))) | None => break "the relay closed the connection".to_string(),
                     Some(Ok(_)) => {}
-                    Some(Err(_)) => break "接続が切れました".to_string(),
+                    Some(Err(_)) => break "the connection dropped".to_string(),
                 }
             }
         }
@@ -233,16 +233,13 @@ fn describe_connect_error(e: &tokio_tungstenite::tungstenite::Error) -> String {
     use tokio_tungstenite::tungstenite::Error;
     match e {
         Error::Http(resp) => match resp.status().as_u16() {
-            401 | 403 => {
-                "リレーに断られました（鍵が違うか、登録されていません。arce share owner register をやり直す必要があるかもしれません）"
-                    .into()
-            }
-            503 => "リレーが今は受け付けていません".into(),
-            code => format!("リレーが HTTP {code} を返しました"),
+            401 | 403 => "the relay refused (wrong key or not registered; you may need to run arce share owner register again)".into(),
+            503 => "the relay is not accepting connections right now".into(),
+            code => format!("the relay returned HTTP {code}"),
         },
-        Error::Tls(_) => "TLS の接続に失敗しました（証明書を確かめてください）".into(),
-        Error::Io(_) => "リレーに繋がりません".into(),
-        _ => "リレーに接続できませんでした".into(),
+        Error::Tls(_) => "TLS connection failed (check the certificate)".into(),
+        Error::Io(_) => "can't reach the relay".into(),
+        _ => "couldn't connect to the relay".into(),
     }
 }
 
