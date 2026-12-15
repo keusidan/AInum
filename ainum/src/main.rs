@@ -6,6 +6,7 @@
 //! * `ainum gui` starts the installed GUI app,
 //! * `ainum update` replaces this program with the latest release (checksum verified),
 //! * `ainum doctor` prints what is installed and where, then runs `arce doctor`,
+//! * `ainum web` serves the browser version of the app on this computer (`web.rs`),
 //! * `ainum relay` runs the collaboration relay in this process (`ainum_relay::serve`),
 //! * `ainum path [--add]` shows (or adds) this program's folder on PATH,
 //! * `ainum --help` prints arce's help followed by how to put this install on PATH,
@@ -21,6 +22,7 @@ mod path;
 mod relay;
 mod route;
 mod update;
+mod web;
 
 use route::Route;
 
@@ -39,6 +41,7 @@ async fn main() {
         Route::Gui(rest) => gui::run(&rest),
         Route::Update(rest) => update::run(&rest).await,
         Route::Relay(rest) => relay::run(&rest).await,
+        Route::Web(rest) => web::run(&rest).await,
         Route::Path(rest) => path::run(&rest),
         Route::Help(arg) => match help::run(&arg) {
             Some(code) => code,

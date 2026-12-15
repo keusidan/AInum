@@ -123,7 +123,7 @@ pub fn print() {
 
     println!();
     println!(
-        "Launcher commands: ainum gui | ainum update [--check] | ainum path [--add] | ainum doctor | ainum relay [args] | ainum --version"
+        "Launcher commands: ainum gui | ainum update [--check] | ainum path [--add] | ainum doctor | ainum relay [args] | ainum web | ainum --version"
     );
     println!();
     println!("arce doctor");

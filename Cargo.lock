@@ -35,9 +35,12 @@ dependencies = [
  "ainum-relay",
  "anyhow",
  "arce-ai-cli",
+ "arce_base",
+ "axum",
  "clap",
  "crossterm",
  "flate2",
+ "futures-util",
  "reqwest",
  "serde",
  "serde_json",
@@ -45,6 +48,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "toml",
  "zip",
 ]
 

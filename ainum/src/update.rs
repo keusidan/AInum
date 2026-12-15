@@ -376,7 +376,7 @@ pub fn bundled_message(bundle: &crate::gui::Bundle, os: crate::gui::Os) -> Strin
 
 // ---------------------------------------------------------------- network (never used by the tests)
 
-fn client() -> Result<reqwest::Client> {
+pub(crate) fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(format!("ainum/{}", crate::VERSION))
         .connect_timeout(Duration::from_secs(15))
@@ -384,7 +384,7 @@ fn client() -> Result<reqwest::Client> {
         .build()?)
 }
 
-async fn get_bytes(client: &reqwest::Client, url: &str, limit: usize, accept: &str) -> Result<Vec<u8>> {
+pub(crate) async fn get_bytes(client: &reqwest::Client, url: &str, limit: usize, accept: &str) -> Result<Vec<u8>> {
     let mut resp = client.get(url).header(reqwest::header::ACCEPT, accept).send().await.with_context(|| format!("GET {url}"))?;
     if !resp.status().is_success() {
         bail!("GET {url}: {}", resp.status());
@@ -418,7 +418,7 @@ async fn fetch_releases(client: &reqwest::Client, repo: &str) -> Result<Vec<Rele
     Ok(found)
 }
 
-fn download_url(repo: &str, tag: &str, asset: &str) -> String {
+pub(crate) fn download_url(repo: &str, tag: &str, asset: &str) -> String {
     format!("https://github.com/{repo}/releases/download/{tag}/{asset}")
 }
 

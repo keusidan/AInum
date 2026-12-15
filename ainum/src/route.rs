@@ -11,6 +11,8 @@ pub enum Route {
     Gui(Vec<OsString>),
     /// `ainum update [args]`
     Update(Vec<OsString>),
+    /// `ainum web [args]`
+    Web(Vec<OsString>),
     /// `ainum relay [args]`
     Relay(Vec<OsString>),
     /// `ainum doctor [args]`: the launcher's report first, then `arce doctor`
@@ -40,6 +42,7 @@ pub fn route(args: &[OsString]) -> Route {
         "gui" => Route::Gui(rest()),
         "update" => Route::Update(rest()),
         "relay" => Route::Relay(rest()),
+        "web" => Route::Web(rest()),
         "doctor" => Route::Doctor,
         "path" => Route::Path(rest()),
         "--help" | "-h" | "help" if args.len() == 2 => Route::Help(args[1].clone()),
@@ -71,6 +74,7 @@ mod tests {
         assert_eq!(route(&v(&["ainum", "gui", "--x"])), Route::Gui(v(&["--x"])));
         assert_eq!(route(&v(&["ainum", "update", "--check"])), Route::Update(v(&["--check"])));
         assert_eq!(route(&v(&["ainum", "relay", "serve", "--port", "1"])), Route::Relay(v(&["serve", "--port", "1"])));
+        assert_eq!(route(&v(&["ainum", "web", "--port", "1"])), Route::Web(v(&["--port", "1"])));
         assert_eq!(route(&v(&["ainum", "doctor", "--ping"])), Route::Doctor);
         assert_eq!(route(&v(&["ainum", "path"])), Route::Path(vec![]));
         assert_eq!(route(&v(&["ainum", "path", "--add"])), Route::Path(v(&["--add"])));
