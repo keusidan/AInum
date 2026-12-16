@@ -64,6 +64,7 @@ import 'model_manager.dart';
 import 'preview_server.dart';
 import 'chat_handle.dart';
 import 'app_server.dart';
+import 'app_server_sessions.dart';
 import 'cli_keys.dart';
 import 'cli_sessions.dart';
 import 'cli_settings_file.dart';
@@ -385,12 +386,24 @@ class AppController extends ChangeNotifier {
     );
     final history = await ConversationDatabase.open(
       supportDirectory: supportDirectory,
-      // every conversation is kept in the command line's sessions folder too, so either side can go on with it
-      cli: (support) => CliSessions.detect(
-        support: support,
-        androidWorkspace: Host.isAndroid ? workspace : null,
-        workspace: workspace,
-      ),
+      // every conversation is kept in the command line's sessions folder too, so either side can go on with
+      // it: through the command line's app-server when the app has one (on a PC, an Android phone with the
+      // command line the app carries, and the browser version served by `ainum web`), else read and
+      // written directly where the app can
+      cli: (support) => server != null
+          ? AppServerSessions(
+              server,
+              state: webServer != null
+                  ? PrefsSessionState()
+                  : FileSessionState(File('${support.path}${Platform.pathSeparator}cli_sessions.json')),
+              // the command line on Android sees the workspace as /workspace
+              cwd: webServer != null ? '' : (Host.isAndroid ? '/workspace' : (workspace?.path ?? '')),
+            )
+          : CliSessions.detect(
+              support: support,
+              androidWorkspace: Host.isAndroid ? workspace : null,
+              workspace: workspace,
+            ),
     );
     final updates = updateService ?? UpdateService(settings, foreground: foreground);
     final cloud = CloudEngine(const _NoProvider());
@@ -1514,25 +1527,19 @@ class AppController extends ChangeNotifier {
     return done;
   }
 
-  StreamSubscription<FileSystemEvent>? _cliWatch;
+  StreamSubscription<void>? _cliWatch;
   Timer? _cliWatchDelay;
 
-  /// A PC's command line can run beside the app: its sessions folder is watched, and read shortly
-  /// after it changes.
+  /// The command line can run beside the app: the sessions folder is read shortly after it changes. The
+  /// app-server says when it changed; without one, a PC's folder is watched directly (elsewhere the
+  /// folder is read when the app starts and comes back to the front).
   void _watchCliSessions() {
     final cli = history.cli;
-    if (cli == null || !_isDesktop) return;
-    unawaited(() async {
-      try {
-        await cli.dir.create(recursive: true);
-        _cliWatch = cli.dir.watch().listen((_) {
-          _cliWatchDelay?.cancel();
-          _cliWatchDelay = Timer(const Duration(milliseconds: 800), () => unawaited(syncCliSessions()));
-        }, onError: (Object e) => debugPrint('cannot watch the sessions folder: $e'));
-      } catch (e) {
-        debugPrint('cannot watch the sessions folder: $e');
-      }
-    }());
+    if (cli == null || (cli is CliSessions && !_isDesktop)) return;
+    _cliWatch = cli.changed.listen((_) {
+      _cliWatchDelay?.cancel();
+      _cliWatchDelay = Timer(const Duration(milliseconds: 800), () => unawaited(syncCliSessions()));
+    }, onError: (Object e) => debugPrint('cannot watch the sessions folder: $e'));
   }
 
   Future<void> refreshConversations() async {

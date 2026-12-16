@@ -24,7 +24,7 @@ abstract interface class AppServerLink {
 }
 
 /// The version of the messages this app speaks; the command line says its own in `initialize`.
-const appServerProtocol = 1;
+const appServerProtocol = 2;
 
 /// The command line could not be reached, or did not answer as it should.
 class AppServerException implements Exception {
@@ -36,7 +36,8 @@ class AppServerException implements Exception {
   final int? code;
   final Object? data;
 
-  /// The settings file changed since it was read (`settings/write` with an old revision).
+  /// The file changed since it was read (`settings/write` or `sessions/append` with an old revision).
+  /// [data] then holds what the command line says of the file now.
   bool get isConflict => code == -32001;
 
   @override
@@ -60,7 +61,7 @@ class AppServerStartError implements Exception {
   String toString() => [cause, if (path != null) '($path)', '', fix].join('\n');
 }
 
-/// A notification the command line sent: `settings/changed` or `secrets/changed`.
+/// A notification the command line sent: `settings/changed`, `secrets/changed` or `sessions/changed`.
 class AppServerNotice {
   const AppServerNotice(this.method, this.params);
 

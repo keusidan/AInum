@@ -10,8 +10,8 @@ import '../data/conversation_snapshot_store.dart';
 import '../data/legacy_import.dart';
 import '../data/llm_db.dart';
 import '../data/llm_db_io.dart';
-import 'cli_sessions.dart';
 import 'host.dart';
+import 'session_store.dart';
 
 /// One row of the history list.
 class ConversationMeta {
@@ -44,8 +44,8 @@ class ConversationDatabase {
   final Directory _support;
 
   /// The command line's session folder, where every conversation is written too (null where there
-  /// is no command line: iOS, the browser, tests).
-  final CliSessions? cli;
+  /// is no command line: iOS, the standalone browser version, tests).
+  final SessionStore? cli;
 
   /// The app's data folder; the paths in the `assets` table are relative to it. A browser has none (a
   /// placeholder that is never read).
@@ -69,16 +69,17 @@ class ConversationDatabase {
   void touchAsset(String id) => _db.touchAsset(id);
 
   /// [supportDirectory] replaces the platform's app-data folder (tests use a temporary one).
-  /// [cli] makes the database a copy of the command line's sessions (see [CliSessions]); it is built
-  /// from the app-data folder.
+  /// [cli] makes the database a copy of the command line's sessions (see [SessionStore]); it is built
+  /// from the app-data folder (in the browser, a placeholder that is never read).
   static Future<ConversationDatabase> open({
     Directory? supportDirectory,
-    CliSessions? Function(Directory support)? cli,
+    SessionStore? Function(Directory support)? cli,
   }) async {
     if (Host.web) {
       // the history lives in the browser's IndexedDB; there are no old JSON files to carry over
       final db = await openLlmDatabase(supportDirectory: supportDirectory);
-      return ConversationDatabase._(db, ConversationSnapshotStore(db), supportDirectory ?? Directory('/'));
+      final support = supportDirectory ?? Directory('/');
+      return ConversationDatabase._(db, ConversationSnapshotStore(db), support, cli?.call(support));
     }
     final support = supportDirectory ?? await getApplicationSupportDirectory();
     final db = await openLlmDatabase(supportDirectory: support);
@@ -202,8 +203,9 @@ class ConversationDatabase {
     }
     cli.forget(found.gone);
     if (!cli.exported) {
+      final there = await cli.ids();
       for (final c in store.list(limit: 1 << 30)) {
-        if (await cli.fileOf(c.id).exists()) continue;
+        if (there.contains(c.id)) continue;
         final json = store.read(c.id);
         final row = _db.conversation(c.id);
         if (json == null || row == null || (json['messages'] as List).isEmpty) continue;

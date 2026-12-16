@@ -337,6 +337,17 @@ void main() {
       expect(CliSessionCodec.parse(file.readAsStringSync()).history, hasLength(2));
     });
 
+    test('a change in the folder is reported (where the system reports it)', () async {
+      final cli = makeCli(Directory('${tmp.path}/support'));
+      final event = cli.changed.first;
+      // the folder is made first, so there is one to watch
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(sessions.existsSync(), isTrue);
+      File('${sessions.path}/x.jsonl').writeAsStringSync('{}\n');
+      await event.timeout(const Duration(seconds: 5));
+      expect(await cli.ids(), {'x'});
+    }, skip: Platform.isLinux || Platform.isMacOS || Platform.isWindows ? false : 'no folder events here');
+
     test('a conversation being answered is left for later', () async {
       final id = await db.save(null, first, generating: false);
       File('${sessions.path}/$id.jsonl').writeAsStringSync(

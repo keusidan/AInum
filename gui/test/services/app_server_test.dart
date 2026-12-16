@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/services/app_server.dart';
+import 'package:arce_ai/services/app_server_sessions.dart';
+import 'package:arce_ai/services/cli_sessions.dart' show FileSessionState;
+import 'package:arce_ai/services/conversation_database.dart';
 import 'package:arce_ai_base/ai.dart' show CliSettings;
 import 'package:arce_ai/services/provider_store.dart';
 import 'package:arce_ai/services/settings.dart';
@@ -12,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A command line in memory that answers as `ainum app-server` does.
 class FakeServer implements AppServerLink {
-  FakeServer({this.protocol = 1});
+  FakeServer({this.protocol = appServerProtocol});
 
   final int protocol;
   final _out = StreamController<String>.broadcast();
@@ -257,7 +261,7 @@ void main() {
     final client = await AppServerClient.open(link);
     addTearDown(client.close);
     final src = client.settingsSource();
-    expect(client.info['protocolVersion'], 1);
+    expect(client.info['protocolVersion'], appServerProtocol);
     expect(await src.read(), isNull);
     await src.write('model = "a|b"\n');
     expect(File('${home.path}/config/settings.toml').readAsStringSync(), 'model = "a|b"\n');
@@ -292,6 +296,75 @@ void main() {
     expect(text, startsWith('# my note\nmodel = "x|y"'));
     expect(text.substring(text.lastIndexOf('[')), startsWith('[gui]'));
     expect(CliSettings.parse(text).gui?['maxTokens'], 5555);
+  }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
+
+  test('the real command line: session files through the app-server', () async {
+    final home = Directory.systemTemp.createTempSync('ainum_app_server_sessions');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final env = {...Platform.environment, 'AINUM_HOME': home.path, 'AINUM_SECRET_BACKEND': 'file'};
+    final process = await Process.start(real, ['app-server'], environment: env);
+    final client = await AppServerClient.open(_RealLink(process));
+    addTearDown(client.close);
+    final list = await client.call('sessions/list') as Map;
+    // the folder the app itself used before (see CliSessions.resolvePath), so its stamps carry over
+    expect(list['dir'], '${home.path}/data/sessions');
+    expect(list['sessions'], isEmpty);
+    final dir = list['dir'] as String;
+
+    final support = Directory('${home.path}/support');
+    final db = await ConversationDatabase.open(
+      supportDirectory: support,
+      cli: (s) => AppServerSessions(client, state: FileSessionState(File('${s.path}/cli_sessions.json')), cwd: '/w'),
+    );
+    addTearDown(db.close);
+    final id = await db.save(
+      null,
+      ConversationSnapshot.fromJson({
+        'messages': [
+          {'id': 0, 'role': 'user', 'text': 'hello', 'time': 1700000000000},
+          {'id': 1, 'role': 'assistant', 'text': 'hi', 'time': 1700000000000},
+        ],
+        'history': [
+          {'type': 'user', 'text': 'hello'},
+          {'type': 'assistant', 'text': 'hi', 'toolCallJson': null},
+        ],
+        'nextId': 2,
+      }),
+      generating: false,
+    );
+    final file = File('$dir/$id.jsonl');
+    final kinds = [for (final l in file.readAsLinesSync()) (jsonDecode(l) as Map)['t']];
+    expect(kinds, ['meta', 'title', 'msg', 'msg', 'gui_meta', 'gui']);
+    // the server's revision is the stamp the app kept before: mtime in ms and size
+    final stat = file.statSync();
+    final revision = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
+    final state = jsonDecode(File('${support.path}/cli_sessions.json').readAsStringSync()) as Map;
+    expect(state['dir'], dir);
+    expect(state['files'], {id: revision});
+    final read = await client.call('sessions/read', {'id': id}) as Map;
+    expect(read['revision'], revision);
+    expect(read['text'], file.readAsStringSync());
+
+    Matcher code(int code) => throwsA(isA<AppServerException>().having((e) => e.code, 'code', code));
+    await expectLater(client.call('sessions/append', {'id': id, 'text': '{"t":"turn"}', 'baseRevision': '1:1'}), code(-32001));
+    await expectLater(client.call('sessions/append', {'id': id, 'text': 'not json', 'baseRevision': revision}), code(-32005));
+    await expectLater(client.call('sessions/read', {'id': 'Bad Id'}), code(-32602));
+    expect(file.statSync().size, stat.size, reason: 'nothing written by a refused append');
+    expect(await db.syncFromCli(), isEmpty, reason: 'the app\'s own write is not read back');
+
+    // the command line in a terminal goes on with it: the server says so, and the app takes it in
+    final changed = client.notices.firstWhere((n) => n.method == 'sessions/changed');
+    file.writeAsStringSync('${jsonEncode({'t': 'msg', 'm': {'role': 'user', 'content': 'from terminal'}})}\n', mode: FileMode.append);
+    final notice = await changed.timeout(const Duration(seconds: 5));
+    expect([for (final c in notice.params['changed'] as List) (c as Map)['id']], contains(id));
+    expect(await db.syncFromCli(), {id});
+    expect((await db.get(id))!.messages.last.text, 'from terminal');
+
+    await db.rename(id, 'Renamed');
+    expect(jsonDecode(file.readAsLinesSync().last), {'t': 'title', 'title': 'Renamed'});
+    await db.delete(id);
+    expect(file.existsSync(), isFalse);
+    expect(File('$dir/.trash/$id.jsonl').existsSync(), isTrue);
   }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
 
   test('on Android the app starts the command line with the home of the Linux environment', () {
