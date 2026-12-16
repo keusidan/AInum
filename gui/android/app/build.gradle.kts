@@ -87,6 +87,8 @@ android {
             // The CLI (the linux-aarch64 `ainum`, run inside proot) ships exactly as released: it is
             // stripped already and CI checks it byte for byte against the release, so the NDK's strip keeps off it.
             keepDebugSymbols += "**/libainum.so"
+            // The same for the Android copy that the app starts itself (libainum_native.so, no proot).
+            keepDebugSymbols += "**/libainum_native.so"
         }
     }
 }

@@ -332,22 +332,22 @@ class AppController extends ChangeNotifier {
     Directory? workspaceDirectory,
     DesktopShell? desktopShell,
   }) async {
-    // settings, keys and providers are the command line's: a PC starts the one the app carries (and cannot
-    // start without it), the browser version talks to `ainum web`'s
+    // Android's environment keeps its workspace in the app's data folder (`LinuxEnv.kt`: filesDir/workspace); a PC
+    // keeps it in the same place. iOS runs no commands.
+    final workspace = workspaceDirectory ??
+        (LinuxEnvironment.supported || _isDesktop ? Directory('${(supportDirectory ?? await getApplicationSupportDirectory()).path}/workspace') : null);
+    // settings, keys and providers are the command line's: a PC or an arm64 phone starts the one the app
+    // carries (and a PC cannot start without it), the browser version talks to `ainum web`'s
     final webServer = LocalServer.current;
     final server = webServer != null
         ? await AppServerClient.connectWeb(webServer.origin, webServer.token)
-        : await AppServerClient.startBundled();
+        : await AppServerClient.startBundled(androidWorkspace: Host.isAndroid ? workspace : null);
     // the app's own settings are the table `gui` of the command line's file, its tokens the command line's
     // secrets (the browser never gets a secret from `ainum web`: it keeps its own)
     final settings = await SettingsStore.load(
       cliSettings: server?.settingsSource(),
       cliKeys: webServer == null ? server?.keys : null,
     );
-    // Android's environment keeps its workspace in the app's data folder (`LinuxEnv.kt`: filesDir/workspace); a PC
-    // keeps it in the same place. iOS runs no commands.
-    final workspace = workspaceDirectory ??
-        (LinuxEnvironment.supported || _isDesktop ? Directory('${(supportDirectory ?? await getApplicationSupportDirectory()).path}/workspace') : null);
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
     final providers = await ProviderStore.load(

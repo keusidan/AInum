@@ -268,6 +268,37 @@ void main() {
     expect(jsonEncode(again.value.toJson()), jsonEncode(store.value.toJson()));
     expect(again.githubToken, 'ghp-test');
   }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
+
+  test('on Android the app starts the command line with the home of the Linux environment', () {
+    expect(AppServerClient.androidEnvironment('/data/ws/home'), {
+      'HOME': '/data/ws/home',
+      'AINUM_SECRET_BACKEND': 'file',
+      'AINUM_BUNDLED': 'android',
+    });
+  });
+
+  // The Android copy and the copy inside proot see one home (the app's workspace/home, /workspace/home
+  // inside): what one writes the other reads. Shown here with the PC build, which finds its folders the same way.
+  test('the real command line started as on Android shares its files with a terminal of the same home', () async {
+    final ws = Directory.systemTemp.createTempSync('ainum_android_home');
+    addTearDown(() => ws.deleteSync(recursive: true));
+    final home = '${ws.path}/home';
+    Directory(home).createSync();
+    final parent = Map.of(Platform.environment)
+      ..removeWhere((k, _) => k.startsWith('XDG_') || k == 'AINUM_HOME' || k == 'ARCE_HOME');
+    final process = await Process.start(real, ['app-server'],
+        environment: {...parent, ...AppServerClient.androidEnvironment(home)}, includeParentEnvironment: false);
+    final client = await AppServerClient.open(_RealLink(process));
+    addTearDown(client.close);
+    await client.settingsSource().write('model = "a|b"\n');
+    expect(File('$home/.config/ainum/settings.toml').readAsStringSync(), 'model = "a|b"\n');
+    expect(await client.keys.set('groq', 'gsk-test'), isTrue);
+    final terminal = {...parent, 'HOME': home};
+    final run = await Process.run(real, ['secrets', 'get', '--json', 'groq'], environment: terminal, includeParentEnvironment: false);
+    expect(run.stdout, contains('gsk-test'), reason: '${run.stderr}');
+    final shown = await Process.run(real, ['config', 'get', 'model'], environment: terminal, includeParentEnvironment: false);
+    expect('${shown.stdout}', contains('a|b'), reason: '${shown.stderr}');
+  }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
 }
 
 class _RealLink implements AppServerLink {

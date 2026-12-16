@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'app_server_socket.dart';
 import 'cli_keys.dart';
@@ -193,12 +194,24 @@ class AppServerClient {
     return {if (ids is List) for (final id in ids) '$id'};
   }
 
-  /// Starts the command line the app carries, on a PC. Null where the app runs without one: in a browser
-  /// (`ainum web` connects with [connectWeb]), on a phone, in widget tests, and in a development build that
-  /// carries none (it keeps using the file directly then). Throws [AppServerStartError] when the command
-  /// line is there (or should be) and does not start.
-  static Future<AppServerClient?> startBundled({Map<String, String>? environment}) async {
-    if (Host.web || Host.inFlutterTest || !Host.isDesktop) return null;
+  /// Starts the command line the app carries, on a PC or an Android phone. Null where the app runs without
+  /// one: in a browser (`ainum web` connects with [connectWeb]), on iOS, in widget tests, in a development
+  /// build that carries none (it keeps using the file directly then), and in an APK for a CPU the command
+  /// line is not built for (only arm64 is). Throws [AppServerStartError] when the command line is there (or
+  /// should be) and does not start.
+  ///
+  /// On Android it is `libainum_native.so` in the app's native library folder (Android starts programs only
+  /// from there), run without proot. Its home is the one the Linux environment gives the other copy of the
+  /// command line ([androidWorkspace]/home, `/workspace/home` inside), so both read the same settings.toml
+  /// and secrets.json.
+  static Future<AppServerClient?> startBundled({
+    Map<String, String>? environment,
+    Directory? androidWorkspace,
+    String? androidLibraryDir,
+  }) async {
+    if (Host.web || Host.inFlutterTest) return null;
+    if (Host.isAndroid) return _startOnAndroid(androidWorkspace, androidLibraryDir ?? await _nativeLibraryDir());
+    if (!Host.isDesktop) return null;
     final env = environment ?? Platform.environment;
     final override = env['AINUM_APP_SERVER'] ?? '';
     final path = override.isNotEmpty
@@ -212,9 +225,46 @@ class AppServerClient {
         path: path,
       );
     }
+    return _startAt(path);
+  }
+
+  static Future<String?> _nativeLibraryDir() async {
+    try {
+      return await const MethodChannel('ai.arce.app/system').invokeMethod<String>('nativeLibraryDir');
+    } catch (e) {
+      debugPrint('app-server: no native library folder ($e)');
+      return null;
+    }
+  }
+
+  static Future<AppServerClient?> _startOnAndroid(Directory? workspace, String? libraryDir) async {
+    if (workspace == null || libraryDir == null || libraryDir.isEmpty) return null;
+    final path = '$libraryDir/libainum_native.so';
+    // only the arm64 APK carries it (an x86_64 emulator, or a dry-run build, keeps using the file directly)
+    if (!File(path).existsSync()) return null;
+    final home = Directory('${workspace.path}/home');
+    try {
+      home.createSync(recursive: true);
+    } catch (_) {
+      // it then says itself what it cannot open
+    }
+    return _startAt(path, environment: androidEnvironment(home.path));
+  }
+
+  /// What the Android copy of the command line is started with: the Linux environment's home, the secrets
+  /// file (an Android phone has no key store the command line can use; the copy inside proot uses the same
+  /// file), and the sign that the app updates it.
+  @visibleForTesting
+  static Map<String, String> androidEnvironment(String home) => {
+        'HOME': home,
+        'AINUM_SECRET_BACKEND': 'file',
+        'AINUM_BUNDLED': 'android',
+      };
+
+  static Future<AppServerClient> _startAt(String path, {Map<String, String>? environment}) async {
     final ProcessLink link;
     try {
-      link = await ProcessLink.start(path, ['app-server']);
+      link = await ProcessLink.start(path, ['app-server'], environment: environment);
     } catch (e) {
       throw AppServerStartError(
         'コマンドライン（ainum）を起動できませんでした: $e',
@@ -273,8 +323,8 @@ class ProcessLink implements AppServerLink {
     done = _process.exitCode.then((code) => '${_err.toString().trim()}${_err.isEmpty ? '' : ' '}(exit $code)'.trim());
   }
 
-  static Future<ProcessLink> start(String executable, List<String> arguments) async =>
-      ProcessLink._(await Process.start(executable, arguments));
+  static Future<ProcessLink> start(String executable, List<String> arguments, {Map<String, String>? environment}) async =>
+      ProcessLink._(await Process.start(executable, arguments, environment: environment));
 
   final Process _process;
   final _err = StringBuffer();
