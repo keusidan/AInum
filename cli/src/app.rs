@@ -130,7 +130,7 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
 /// Custom commands: `.ainum/commands/<name>.md` (or `.arce/`) of the project, then the user's.
 pub fn custom_commands(paths: &Paths, root: &Path) -> Vec<(String, PathBuf, String)> {
     let mut out: Vec<(String, PathBuf, String)> = vec![];
-    for dir in [crate::settings::project_dir(&root).join("commands"), paths.commands_dir()] {
+    for dir in [crate::settings::project_dir(root).join("commands"), paths.commands_dir()] {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect();
         files.sort();
