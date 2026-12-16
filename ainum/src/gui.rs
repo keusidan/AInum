@@ -83,15 +83,20 @@ fn dirs_home() -> Option<PathBuf> {
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// The names the GUI app has had: its own (`arce_ai`, the Flutter executable) and `ainum-gui`.
+/// The names of the folder the GUI app is installed in.
 const APP_NAMES: [&str; 2] = ["AInum", "ARCE.AI"];
 
-/// The GUI's own executable name in every desktop release (Flutter's BINARY_NAME).
-const GUI_EXE: &str = "arce_ai";
+/// The GUI's executable on Linux (Flutter's BINARY_NAME), then the name it had before. Releases
+/// still carry a copy under the old name, for the shortcuts and updaters of older installs.
+const GUI_EXES_LINUX: [&str; 2] = ["ainum-gui", "arce_ai"];
+
+/// The same on Windows.
+const GUI_EXES_WINDOWS: [&str; 2] = ["AInum.exe", "arce_ai.exe"];
 
 /// Where the app is when `exe` is the CLI shipped inside it, in the `bin` folder of a release:
-/// Linux `<root>/bin/ainum` next to `<root>/arce_ai`, Windows `<root>\bin\ainum.exe` next to
-/// `<root>\arce_ai.exe`, macOS `<X>.app/Contents/Resources/bin/ainum` inside `<X>.app`.
+/// Linux `<root>/bin/ainum` next to `<root>/ainum-gui`, Windows `<root>\bin\ainum.exe` next to
+/// `<root>\AInum.exe` (older releases: `arce_ai`), macOS `<X>.app/Contents/Resources/bin/ainum`
+/// inside `<X>.app`.
 pub fn bundle_candidates(os: Os, exe: &Path) -> Vec<Found> {
     let Some(bin) = exe.parent() else { return vec![] };
     let named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
@@ -109,8 +114,8 @@ pub fn bundle_candidates(os: Os, exe: &Path) -> Vec<Found> {
                 _ => vec![],
             }
         }
-        Os::Windows => vec![Found { path: root.join(format!("{GUI_EXE}.exe")), kind: Kind::Exe }],
-        Os::Linux | Os::Other => vec![Found { path: root.join(GUI_EXE), kind: Kind::Exe }],
+        Os::Windows => GUI_EXES_WINDOWS.iter().map(|n| Found { path: root.join(n), kind: Kind::Exe }).collect(),
+        Os::Linux | Os::Other => GUI_EXES_LINUX.iter().map(|n| Found { path: root.join(n), kind: Kind::Exe }).collect(),
     }
 }
 
@@ -193,14 +198,22 @@ pub fn candidates(os: Os, env: &Env) -> Vec<Found> {
             if let Some(home) = &env.home {
                 out.push(exe(home.join(".local/share/ainum/gui/ainum-gui")));
                 out.push(exe(home.join(".local/share/ainum/gui/arce_ai")));
-                out.push(exe(home.join(".local/opt/ainum-gui/arce_ai")));
+                for gui in GUI_EXES_LINUX {
+                    out.push(exe(home.join(".local/opt/ainum-gui").join(gui)));
+                }
                 for name in APP_NAMES {
-                    out.push(exe(home.join("Applications").join(name).join("arce_ai")));
+                    for gui in GUI_EXES_LINUX {
+                        out.push(exe(home.join("Applications").join(name).join(gui)));
+                    }
                 }
             }
             out.push(exe(PathBuf::from("/opt/ainum/gui/ainum-gui")));
             out.push(exe(PathBuf::from("/opt/ainum/gui/arce_ai")));
-            out.push(exe(PathBuf::from("/opt/ARCE.AI/arce_ai")));
+            for name in APP_NAMES {
+                for gui in GUI_EXES_LINUX {
+                    out.push(exe(PathBuf::from("/opt").join(name).join(gui)));
+                }
+            }
         }
         Os::Mac => {
             for name in APP_NAMES {
@@ -220,9 +233,13 @@ pub fn candidates(os: Os, env: &Env) -> Vec<Found> {
                     .collect();
             for root in roots {
                 out.push(exe(root.join("AInum").join("gui").join("ainum-gui.exe")));
-                out.push(exe(root.join("AInum").join("gui").join("arce_ai.exe")));
+                for gui in GUI_EXES_WINDOWS {
+                    out.push(exe(root.join("AInum").join("gui").join(gui)));
+                }
                 for name in APP_NAMES {
-                    out.push(exe(root.join(name).join("arce_ai.exe")));
+                    for gui in GUI_EXES_WINDOWS {
+                        out.push(exe(root.join(name).join(gui)));
+                    }
                 }
             }
         }
@@ -424,19 +441,27 @@ mod tests {
         let mut e = env();
         e.exe = Some(PathBuf::from("/opt/AInum/bin/ainum"));
         let c = candidates(Os::Linux, &e);
-        assert_eq!(c[0], Found { path: PathBuf::from("/opt/AInum/arce_ai"), kind: Kind::Exe });
+        assert_eq!(c[0], Found { path: PathBuf::from("/opt/AInum/ainum-gui"), kind: Kind::Exe });
+        assert_eq!(c[1], Found { path: PathBuf::from("/opt/AInum/arce_ai"), kind: Kind::Exe }, "an older release");
         e.override_path = Some(PathBuf::from("/my/gui"));
         let c = candidates(Os::Linux, &e);
         assert_eq!(c[0].path, PathBuf::from("/my/gui"));
-        assert_eq!(c[1].path, PathBuf::from("/opt/AInum/arce_ai"));
+        assert_eq!(c[1].path, PathBuf::from("/opt/AInum/ainum-gui"));
+        assert_eq!(c[2].path, PathBuf::from("/opt/AInum/arce_ai"));
         // the usual places still follow
-        assert_eq!(c[2].path, PathBuf::from("/usr/bin/ainum-gui"));
+        assert_eq!(c[3].path, PathBuf::from("/usr/bin/ainum-gui"));
     }
 
     #[test]
     fn bundle_layouts_per_os() {
         let win = bundle_candidates(Os::Windows, &PathBuf::from("C:/Apps/AInum/bin/ainum.exe"));
-        assert_eq!(win, vec![Found { path: PathBuf::from("C:/Apps/AInum").join("arce_ai.exe"), kind: Kind::Exe }]);
+        assert_eq!(
+            win,
+            vec![
+                Found { path: PathBuf::from("C:/Apps/AInum").join("AInum.exe"), kind: Kind::Exe },
+                Found { path: PathBuf::from("C:/Apps/AInum").join("arce_ai.exe"), kind: Kind::Exe },
+            ]
+        );
         let mac = bundle_candidates(Os::Mac, &PathBuf::from("/Applications/AInum.app/Contents/Resources/bin/ainum"));
         assert_eq!(mac, vec![Found { path: PathBuf::from("/Applications/AInum.app"), kind: Kind::MacApp }]);
         // not a bundle: no `bin` folder, or a `bin` that is not inside an app
@@ -454,11 +479,15 @@ mod tests {
         let exe = root.join("bin/ainum");
         // no app next to it yet: a plain install
         assert_eq!(bundle(Os::Linux, &exe, |p| p.exists()), None);
+        // an older release: only the old name
         std::fs::write(root.join("arce_ai"), b"x").unwrap();
         assert_eq!(bundle(Os::Linux, &exe, |p| p.exists()), Some(Bundle::Desktop(Found { path: root.join("arce_ai"), kind: Kind::Exe })));
+        // a newer one has both, and the new name is the app
+        std::fs::write(root.join("ainum-gui"), b"x").unwrap();
+        assert_eq!(bundle(Os::Linux, &exe, |p| p.exists()), Some(Bundle::Desktop(Found { path: root.join("ainum-gui"), kind: Kind::Exe })));
         let mut e = env();
         e.exe = Some(exe.clone());
-        assert_eq!(find(Os::Linux, &e, |p| p.exists()).map(|f| f.path), Some(root.join("arce_ai")));
+        assert_eq!(find(Os::Linux, &e, |p| p.exists()).map(|f| f.path), Some(root.join("ainum-gui")));
 
         let app = tmp.path().join("AInum.app");
         std::fs::create_dir_all(app.join("Contents/Resources/bin")).unwrap();
@@ -466,7 +495,8 @@ mod tests {
         assert_eq!(bundle(Os::Mac, &mac_exe, |p| p.exists()), Some(Bundle::Desktop(Found { path: app.clone(), kind: Kind::MacApp })));
 
         assert_eq!(bundle(Os::Linux, &PathBuf::from("/data/app/x/lib/arm64/libainum.so"), |_| false), Some(Bundle::Android));
-        assert_eq!(bundle(Os::Linux, &PathBuf::from("/home/u/.local/bin/ainum"), |p| p.ends_with("ainum-gui")), None);
+        // `ainum-gui` on PATH next to a plain install does not make it a release
+        assert_eq!(bundle(Os::Linux, &PathBuf::from("/home/u/.local/bin/ainum"), |p| p == Path::new("/home/u/.local/bin/ainum-gui")), None);
     }
 
     #[test]
