@@ -437,7 +437,7 @@ abstract final class Protocol {
         'a plain call to an API prefer http_request (the app sends it and the key can only go to its own host); '
         'use a command for what needs a program. Inside a here-document ({{secret:ID}} is not replaced there, '
         'so that the key is never written into a file) a script reads the key from the environment variable '
-        'ARCE_SECRET_<ID in capitals, - as _>.',
+        'AINUM_SECRET_<ID in capitals, - as _>.',
     parameters: _objectSchema(
       required: ['command'],
       properties: {

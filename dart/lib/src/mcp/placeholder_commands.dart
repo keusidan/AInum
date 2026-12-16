@@ -45,13 +45,13 @@ class PreparedCommand {
 /// Path B: `{{secret:ID}}` in a command that runs in proot.
 ///
 /// The app never puts a value into the text. It rewrites each placeholder into a reference to an environment
-/// variable (`${ARCE_SECRET_ID}`) and passes the value in that variable to this one command. The rewrite is
+/// variable (`${AINUM_SECRET_ID}`) and passes the value in that variable to this one command. The rewrite is
 /// made so that it is right wherever the placeholder stands:
 ///
 ///  - in the open or in double quotes it expands as it is (in the open it is quoted, so that a value is never
 ///    split into words or taken for a pattern);
 ///  - in single quotes, where nothing expands, the quote is closed and opened again around it:
-///    `'a{{secret:k}}b'` becomes `'a'"${ARCE_SECRET_K}"'b'`, which is the same string with the value in it
+///    `'a{{secret:k}}b'` becomes `'a'"${AINUM_SECRET_K}"'b'`, which is the same string with the value in it
 ///    (a `$'…'` string, where that trick would change the meaning of the rest, is refused);
 ///  - in a comment, and in the body of a here-document, it is **not** rewritten: a comment does not run, and
 ///    a body is a file the command writes: the value must not be written into the workspace, so the text stays

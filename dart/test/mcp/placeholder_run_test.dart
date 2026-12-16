@@ -86,8 +86,8 @@ void main() {
         [for (final e in book().entries) e.id],
         ['gemini', 'github-token', 'no-host'],
       );
-      expect(book().byId('gemini')!.envName, 'ARCE_SECRET_GEMINI');
-      expect(book().byId('github-token')!.envName, 'ARCE_SECRET_GITHUB_TOKEN');
+      expect(book().byId('gemini')!.envName, 'AINUM_SECRET_GEMINI');
+      expect(book().byId('github-token')!.envName, 'AINUM_SECRET_GITHUB_TOKEN');
       expect(book().byId('no-host')!.unusableReason, isNotNull);
     });
   });
@@ -218,11 +218,11 @@ void main() {
       final run = bridge.lastRun!;
       expect(
         run['command'],
-        r'curl -H "x-goog-api-key: ${ARCE_SECRET_GEMINI}" https://generativelanguage.googleapis.com/v1beta/models',
+        r'curl -H "x-goog-api-key: ${AINUM_SECRET_GEMINI}" https://generativelanguage.googleapis.com/v1beta/models',
       );
       expect(run['command'], isNot(contains(gemini)));
       expect(run['secrets'], {
-        'ARCE_SECRET_GEMINI': gemini,
+        'AINUM_SECRET_GEMINI': gemini,
       }, reason: 'github-token was not used');
       // the next command gets nothing
       await tools.run(runCommand('{"command":"ls"}'));
@@ -312,7 +312,7 @@ void main() {
       );
       expect(bridge.lastRun!['secrets'], {
         'NPM_TOKEN': 'npm_secret_value',
-        'ARCE_SECRET_GEMINI': gemini,
+        'AINUM_SECRET_GEMINI': gemini,
       });
       expect(out.response, contains('[NPM_TOKEN]'));
       expect(out.response, contains('[secret:gemini]'));
@@ -323,20 +323,20 @@ void main() {
       );
       expect(out.activity.summary, contains('NPM_TOKEN'));
 
-      // an id in the list is given as ARCE_SECRET_<ID>, with the same checks
+      // an id in the list is given as AINUM_SECRET_<ID>, with the same checks
       await tools.run(
         runCommand('{"command":"env","secrets":["github-token"]}'),
       );
-      expect(bridge.lastRun!['secrets'], {'ARCE_SECRET_GITHUB_TOKEN': token});
+      expect(bridge.lastRun!['secrets'], {'AINUM_SECRET_GITHUB_TOKEN': token});
 
       // a name the user typed that equals the variable of an id: two values for one name is refused
       final clash = make(
-        secrets: {'ARCE_SECRET_GEMINI': 'something-else-entirely'},
+        secrets: {'AINUM_SECRET_GEMINI': 'something-else-entirely'},
       );
       bridge.calls.clear();
       final refused = await clash.run(
         runCommand(
-          '{"command":"echo {{secret:gemini}}","secrets":["ARCE_SECRET_GEMINI"]}',
+          '{"command":"echo {{secret:gemini}}","secrets":["AINUM_SECRET_GEMINI"]}',
         ),
       );
       expect(refused.activity.failed, isTrue);
@@ -411,7 +411,7 @@ void main() {
       );
       expect(
         run,
-        contains('ARCE_SECRET_'),
+        contains('AINUM_SECRET_'),
         reason: 'a script reads the variable itself',
       );
     });
@@ -503,8 +503,8 @@ void main() {
         ),
       );
       final start = bridge.sessionStarts.single;
-      expect(start['command'], 'python3 ask.py "\${ARCE_SECRET_GEMINI}"');
-      expect(start['secrets'], {'ARCE_SECRET_GEMINI': gemini});
+      expect(start['command'], 'python3 ask.py "\${AINUM_SECRET_GEMINI}"');
+      expect(start['secrets'], {'AINUM_SECRET_GEMINI': gemini});
       expect(out.response, contains(r'$ python3 ask.py {{secret:gemini}}'));
       expect(out.activity.summary, contains('{{secret:gemini}}'));
       expect(out.activity.summary, contains('秘密: gemini'));
@@ -566,7 +566,7 @@ void main() {
       );
       expect(allowed.activity.failed, isFalse);
       final typed = utf8.decode(bridge.sessionWrites.single);
-      expect(typed, 'echo "\${ARCE_SECRET_GEMINI}"\r');
+      expect(typed, 'echo "\${AINUM_SECRET_GEMINI}"\r');
       expect(typed, isNot(contains(gemini)));
       expect(allowed.activity.summary, contains('{{secret:gemini}}'));
 

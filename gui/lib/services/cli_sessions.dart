@@ -14,8 +14,9 @@ import 'host.dart';
 /// conversation can be continued on either side. The app's database stays as its copy for the
 /// history list and the search.
 ///
-/// The folder is the command line's own: `$ARCE_HOME/data/sessions` when ARCE_HOME is set, else
-/// `arce/sessions` in the system's data folder (Linux: `$XDG_DATA_HOME` or `~/.local/share`; macOS:
+/// The folder is the command line's own: `$AINUM_HOME/data/sessions` when AINUM_HOME (or the older
+/// ARCE_HOME) is set, else `ainum/sessions` (`arce/` before the command line moved it) in the system's
+/// data folder (Linux: `$XDG_DATA_HOME` or `~/.local/share`; macOS:
 /// `~/Library/Application Support`; Windows: `%APPDATA%`). On Android the command line runs in the
 /// app's Linux environment, whose home is the folder `home` of the app's workspace. iOS and the
 /// browser have no command line: their conversations stay in the app alone.
@@ -61,7 +62,9 @@ class CliSessions {
     required String os,
     required Map<String, String> env,
     String? androidWorkspace,
+    bool Function(String path)? exists,
   }) {
+    final there = exists ?? (String path) => Directory(path).existsSync();
     final windows = os == 'windows';
     String join(List<String> parts) => parts.join(windows ? r'\' : '/');
     String? value(String name) {
@@ -69,14 +72,18 @@ class CliSessions {
       return v == null || v.isEmpty ? null : v;
     }
 
+    // the command line's folder is `ainum`; an older one is still `arce` until it moves it
+    String named(String base) => !there(join([base, 'ainum'])) && there(join([base, 'arce'])) ? 'arce' : 'ainum';
+
     switch (os) {
       case 'android':
         // the environment's HOME is /workspace/home and it clears every other variable
         if (androidWorkspace == null || androidWorkspace.isEmpty) return null;
-        return join([androidWorkspace, 'home', '.local', 'share', 'arce', 'sessions']);
+        final base = join([androidWorkspace, 'home', '.local', 'share']);
+        return join([base, named(base), 'sessions']);
       case 'linux' || 'macos' || 'windows':
-        final arceHome = value('ARCE_HOME');
-        if (arceHome != null) return join([arceHome, 'data', 'sessions']);
+        final ainumHome = value('AINUM_HOME') ?? value('ARCE_HOME');
+        if (ainumHome != null) return join([ainumHome, 'data', 'sessions']);
         final String? data;
         if (os == 'linux') {
           final xdg = value('XDG_DATA_HOME');
@@ -89,7 +96,7 @@ class CliSessions {
         } else {
           data = value('APPDATA');
         }
-        return data == null ? null : join([data, 'arce', 'sessions']);
+        return data == null ? null : join([data, named(data), 'sessions']);
       default:
         return null;
     }
@@ -112,7 +119,7 @@ class CliSessions {
       if (!await stateFile.exists()) return;
       final json = jsonDecode(await stateFile.readAsString());
       if (json is! Map) return;
-      // another folder than the one noted (ARCE_HOME changed): start over, and lose nothing
+      // another folder than the one noted (AINUM_HOME changed): start over, and lose nothing
       if (json['dir'] != dir.path) return;
       _exported = json['exported'] == true;
       final files = json['files'];

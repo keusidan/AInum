@@ -90,7 +90,7 @@ void main() {
         id: 'o',
       ),
     ]);
-    expect(book.byId('open-ai')!.envName, 'ARCE_SECRET_OPEN_AI');
+    expect(book.byId('open-ai')!.envName, 'AINUM_SECRET_OPEN_AI');
     expect(book.byId('open-ai')!.hosts, ['api.openai.com']);
   });
 

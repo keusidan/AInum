@@ -354,7 +354,7 @@ class McpTools {
 
   /// A command (or a line typed into a session) with the secrets it uses dealt with: the ones named in
   /// [asked] (`secrets`: the names of stored values, passed as variables of that name; or ids, passed as
-  /// `ARCE_SECRET_<ID>`) and the ones written in [text] as `{{secret:ID}}`. With [onlyIds] only those may be
+  /// `AINUM_SECRET_<ID>`) and the ones written in [text] as `{{secret:ID}}`. With [onlyIds] only those may be
   /// used (a session's process has the ones it was started with).
   _SecretPlan _plan(String text, Object? asked, {Set<String>? onlyIds}) {
     final plain = PreparedCommand(command: text);
@@ -853,7 +853,7 @@ class McpTools {
             'with one of them (and says "nothing was run"), and the user approves such a command every time; '
             'write the whole https:// address in the command so that it can be checked. '
             '${http ? 'For a plain call to an API use http_request instead: the app sends it and the key can only go to its own host. ' : ''}'
-            'A script written with a here-document reads the key from the variable ARCE_SECRET_<ID in capitals, - as _> '
+            'A script written with a here-document reads the key from the variable AINUM_SECRET_<ID in capitals, - as _> '
             '({{secret:ID}} is not replaced inside the here-document, so that the key is never written to a file).';
 
   /// The session tool, with what the settings allow written into its description.
@@ -869,7 +869,7 @@ class McpTools {
         '${s.sessions.idleMinutes == 0 ? 'is kept' : 'is stopped'}. The terminal is ${s.sessions.cols} columns wide and '
         '${s.sessions.rows} rows high. The user approves a session that reaches outside the sandbox, one given a '
         'secret, and what is typed into a session in the same cases. In input, {{secret:ID}} becomes a reference '
-        'to the environment variable (right for a shell); a program that is not a shell reads ARCE_SECRET_<ID> itself.'
+        'to the environment variable (right for a shell); a program that is not a shell reads AINUM_SECRET_<ID> itself.'
         '${s.confirm ? ' The user approves every start and every input first.' : ''}'
         '${_placeholderHint(usable)}',
     parameters: Protocol.shellSession.parameters,

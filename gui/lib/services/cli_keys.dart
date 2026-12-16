@@ -21,6 +21,20 @@ typedef CliRunner = Future<CliRunResult> Function(
   String? stdin,
 });
 
+/// Where the app reads and writes the keys the command line keeps: [CliKeys] runs `ainum secrets …`
+/// for each request; `AppServerKeys` asks the running `ainum app-server`.
+abstract interface class CliKeyStore {
+  /// The stored keys of [ids]; ids without a value are not in the map. Null when the command line
+  /// could not answer.
+  Future<Map<String, String>?> getAll(Iterable<String> ids);
+
+  /// Stores [value] as the key of [id]; false when the command line did not.
+  Future<bool> set(String id, String value);
+
+  /// Removes the key of [id]; true also when there was none.
+  Future<bool> remove(String id);
+}
+
 /// The API keys of a PC, kept in the system's key store by the command line the app carries.
 ///
 /// The command line owns the key store (service `AInum`, one entry per provider id); the app asks
@@ -28,7 +42,7 @@ typedef CliRunner = Future<CliRunResult> Function(
 /// travels on the command's standard input or output, never in its arguments, and is never logged.
 /// Every method answers null or false when the command line did not do what was asked, so the
 /// caller can keep the key in the app's own secure storage instead.
-class CliKeys {
+class CliKeys implements CliKeyStore {
   CliKeys(this.executable, {CliRunner? runner}) : _run = runner ?? runProcess;
 
   final String executable;
@@ -96,6 +110,7 @@ class CliKeys {
 
   /// The stored keys of [ids] (the command line's key store first, then its own file); ids without
   /// a value are not in the map. Null when the command line could not answer.
+  @override
   Future<Map<String, String>?> getAll(Iterable<String> ids) async {
     final asked = [for (final id in ids) if (validId(id)) id];
     if (asked.isEmpty) return const {};
@@ -121,6 +136,7 @@ class CliKeys {
   }
 
   /// Stores [value] as the key of [id]; false when the command line did not.
+  @override
   Future<bool> set(String id, String value) async {
     if (!validId(id) || value.trim().isEmpty) return false;
     try {
@@ -132,6 +148,7 @@ class CliKeys {
   }
 
   /// Removes the key of [id]; true also when there was none.
+  @override
   Future<bool> remove(String id) async {
     if (!validId(id)) return false;
     try {

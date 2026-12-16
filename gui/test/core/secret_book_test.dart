@@ -43,7 +43,7 @@ void main() {
 
   test('the name a command sees, and blank hosts are dropped', () {
     final book = SecretRegistry([source(SecretKind.provider, 'Open AI', hosts: const ['api.openai.com', '  ', ''], id: 'o')]);
-    expect(book.byId('open-ai')!.envName, 'ARCE_SECRET_OPEN_AI');
+    expect(book.byId('open-ai')!.envName, 'AINUM_SECRET_OPEN_AI');
     expect(book.byId('open-ai')!.hosts, ['api.openai.com']);
   });
 

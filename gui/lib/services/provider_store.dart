@@ -14,6 +14,7 @@ import '../ai/provider.dart';
 import '../ai/provider_config.dart';
 import '../ai/responses_provider.dart';
 import '../ai/thinking_inference.dart';
+import 'app_server.dart' show AppServerException;
 import 'cli_keys.dart';
 import 'cli_settings_file.dart';
 
@@ -66,7 +67,7 @@ class ProviderStore extends ChangeNotifier {
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secure;
   final CliSettingsSource? _cliFile;
-  final CliKeys? _cliKeys;
+  final CliKeyStore? _cliKeys;
 
   /// The file could not be read: nothing is written into it until it reads again.
   bool _cliBroken = false;
@@ -136,7 +137,7 @@ class ProviderStore extends ChangeNotifier {
   static Future<ProviderStore> load({
     FlutterSecureStorage? secure,
     CliSettingsSource? cliSettings,
-    CliKeys? cliKeys,
+    CliKeyStore? cliKeys,
   }) async {
     final store = ProviderStore(
       await SharedPreferences.getInstance(),
@@ -358,39 +359,54 @@ class ProviderStore extends ChangeNotifier {
     final file = _cliFile;
     if (file == null) return Future<void>.value();
     final next = _cliQueue.then((_) async {
-      try {
-        final read = await file.read();
-        final CliSettings doc;
-        if (read == null) {
-          doc = CliSettings.empty();
-        } else {
-          try {
-            doc = CliSettings.parse(read.text);
-          } on CliSettingsFormatException {
-            _cliTrouble();
-            return;
-          }
+      // a file that changed between reading and writing it is read again (the command line refuses the
+      // write then, so nobody's change is lost)
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          if (await _writeCliOnce(file, change)) return;
+        } on AppServerException catch (e) {
+          if (e.isConflict) continue;
+          debugPrint('settings.toml: $e');
+          return;
+        } catch (e) {
+          // the app's own copy stays; the next change tries again
+          debugPrint('settings.toml: $e');
+          return;
         }
-        final before = doc.encode();
-        // a file without the list starts from the app's whole list, so no provider is lost
-        if (!doc.hasProviders) doc.setProviders(_providers);
-        change(doc);
-        final after = doc.encode();
-        if (read == null || after != before) await file.write(after);
-        _cliBroken = false;
-        if (read != null && read.changed) {
-          // someone else changed the file meanwhile: what they wrote reaches the app now
-          final known = {for (final p in _providers) p.id};
-          await _applyCli(doc);
-          await _loadKeys(only: [for (final p in _providers) if (!known.contains(p.id)) p.id]);
-        }
-      } catch (e) {
-        // the app's own copy stays; the next change tries again
-        debugPrint('settings.toml: $e');
       }
     });
     _cliQueue = next;
     return next;
+  }
+
+  /// One read and write of [_writeCli]; true when it is done (written, or nothing to write).
+  Future<bool> _writeCliOnce(CliSettingsSource file, void Function(CliSettings doc) change) async {
+    final read = await file.read();
+    final CliSettings doc;
+    if (read == null) {
+      doc = CliSettings.empty();
+    } else {
+      try {
+        doc = CliSettings.parse(read.text);
+      } on CliSettingsFormatException {
+        _cliTrouble();
+        return true;
+      }
+    }
+    final before = doc.encode();
+    // a file without the list starts from the app's whole list, so no provider is lost
+    if (!doc.hasProviders) doc.setProviders(_providers);
+    change(doc);
+    final after = doc.encode();
+    if (read == null || after != before) await file.write(after);
+    _cliBroken = false;
+    if (read != null && read.changed) {
+      // someone else changed the file meanwhile: what they wrote reaches the app now
+      final known = {for (final p in _providers) p.id};
+      await _applyCli(doc);
+      await _loadKeys(only: [for (final p in _providers) if (!known.contains(p.id)) p.id]);
+    }
+    return true;
   }
 
   void _cliTrouble() {

@@ -30,8 +30,9 @@ abstract interface class CliSettingsSource {
 /// The command line's own settings file (`settings.toml`), where the app keeps the model settings
 /// it shares with the command line.
 ///
-/// The place is the one the command line itself uses: `$ARCE_HOME/config/settings.toml` when
-/// ARCE_HOME is set, else `arce/settings.toml` in the system's settings folder (Linux:
+/// The place is the one the command line itself uses: `$AINUM_HOME/config/settings.toml` when
+/// AINUM_HOME (or the older ARCE_HOME) is set, else `ainum/settings.toml` (`arce/` before the command
+/// line moved it) in the system's settings folder (Linux:
 /// `$XDG_CONFIG_HOME` or `~/.config`; macOS: `~/Library/Application Support`; Windows: `%APPDATA%`).
 /// On Android the command line runs in the app's Linux environment, whose home is the folder
 /// `home` of the app's workspace. iOS and the web have no command line: nothing is shared there.
@@ -65,7 +66,9 @@ class CliSettingsFile implements CliSettingsSource {
     required String os,
     required Map<String, String> env,
     String? androidWorkspace,
+    bool Function(String path)? exists,
   }) {
+    final there = exists ?? (String path) => Directory(path).existsSync();
     final windows = os == 'windows';
     String join(List<String> parts) => parts.join(windows ? r'\' : '/');
     String? value(String name) {
@@ -73,15 +76,19 @@ class CliSettingsFile implements CliSettingsSource {
       return v == null || v.isEmpty ? null : v;
     }
 
+    // the command line's folder is `ainum`; an older one is still `arce` until it moves it
+    String named(String base) => !there(join([base, 'ainum'])) && there(join([base, 'arce'])) ? 'arce' : 'ainum';
+
     switch (os) {
       case 'android':
-        // the environment's HOME is /workspace/home and it clears every other variable: ARCE_HOME
+        // the environment's HOME is /workspace/home and it clears every other variable: AINUM_HOME
         // and XDG_CONFIG_HOME never reach the command line there
         if (androidWorkspace == null || androidWorkspace.isEmpty) return null;
-        return join([androidWorkspace, 'home', '.config', 'arce', 'settings.toml']);
+        final base = join([androidWorkspace, 'home', '.config']);
+        return join([base, named(base), 'settings.toml']);
       case 'linux' || 'macos' || 'windows':
-        final arceHome = value('ARCE_HOME');
-        if (arceHome != null) return join([arceHome, 'config', 'settings.toml']);
+        final ainumHome = value('AINUM_HOME') ?? value('ARCE_HOME');
+        if (ainumHome != null) return join([ainumHome, 'config', 'settings.toml']);
         final String? config;
         if (os == 'linux') {
           final xdg = value('XDG_CONFIG_HOME');
@@ -96,7 +103,7 @@ class CliSettingsFile implements CliSettingsSource {
         } else {
           config = value('APPDATA');
         }
-        return config == null ? null : join([config, 'arce', 'settings.toml']);
+        return config == null ? null : join([config, named(config), 'settings.toml']);
       default:
         return null;
     }

@@ -21,30 +21,43 @@ List<Map<String, Object?>> _records(File file) => [
 void main() {
   group('resolvePath', () {
     test('follows the command line on each system', () {
-      expect(CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a'}), '/home/a/.local/share/arce/sessions');
+      expect(CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a'}), '/home/a/.local/share/ainum/sessions');
       expect(
         CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a', 'XDG_DATA_HOME': '/data'}),
-        '/data/arce/sessions',
+        '/data/ainum/sessions',
       );
       // a relative XDG_DATA_HOME is ignored
       expect(
         CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a', 'XDG_DATA_HOME': 'rel'}),
-        '/home/a/.local/share/arce/sessions',
+        '/home/a/.local/share/ainum/sessions',
       );
       expect(CliSessions.resolvePath(os: 'linux', env: {'ARCE_HOME': '/ah'}), '/ah/data/sessions');
       expect(
         CliSessions.resolvePath(os: 'macos', env: {'HOME': '/Users/a'}),
-        '/Users/a/Library/Application Support/arce/sessions',
+        '/Users/a/Library/Application Support/ainum/sessions',
       );
       expect(
         CliSessions.resolvePath(os: 'windows', env: {'APPDATA': r'C:\Users\a\AppData\Roaming'}),
-        r'C:\Users\a\AppData\Roaming\arce\sessions',
+        r'C:\Users\a\AppData\Roaming\ainum\sessions',
       );
       expect(
         CliSessions.resolvePath(os: 'android', env: const {}, androidWorkspace: '/data/ws'),
-        '/data/ws/home/.local/share/arce/sessions',
+        '/data/ws/home/.local/share/ainum/sessions',
       );
       expect(CliSessions.resolvePath(os: 'ios', env: const {}), isNull);
+    });
+
+    test('AINUM_HOME before ARCE_HOME, and the older arce folder until the command line moves it', () {
+      expect(CliSessions.resolvePath(os: 'linux', env: {'AINUM_HOME': '/nh', 'ARCE_HOME': '/ah'}), '/nh/data/sessions');
+      bool only(String dir, String path) => path == dir;
+      expect(
+        CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a'}, exists: (p) => only('/home/a/.local/share/arce', p)),
+        '/home/a/.local/share/arce/sessions',
+      );
+      expect(
+        CliSessions.resolvePath(os: 'linux', env: {'HOME': '/home/a'}, exists: (p) => true),
+        '/home/a/.local/share/ainum/sessions',
+      );
     });
   });
 

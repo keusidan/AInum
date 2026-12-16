@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'services/app_controller.dart';
+import 'services/app_server.dart';
 import 'services/error_hooks.dart';
 import 'services/host.dart';
 import 'services/sharing_service.dart';
@@ -20,7 +21,9 @@ class Bootstrap extends StatefulWidget {
 }
 
 class _BootstrapState extends State<Bootstrap> {
-  late final Future<AppController> _app = AppController.create().then((app) {
+  late Future<AppController> _app = _start();
+
+  Future<AppController> _start() => AppController.create().then((app) {
     // errors nobody caught are reported (only in the app itself: tests have their own handlers)
     installErrorHooks((error, stack) => app.reportProblem('crash', '$error', error: error, stack: stack));
     // the sharing page's backend (guest and owner side); a failure here must not stop the app
@@ -32,6 +35,27 @@ class _BootstrapState extends State<Bootstrap> {
     if (Host.web) debugPrint('AInum: could not start: $e\n$s');
     Error.throwWithStackTrace(e, s);
   });
+
+  /// The command line did not start: what happened, what to do, and a way to try again.
+  Widget _cliTrouble(AppServerStartError error) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('コマンドラインを起動できませんでした', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 16),
+          SelectableText(error.cause, textAlign: TextAlign.center),
+          if (error.path != null) ...[
+            const SizedBox(height: 8),
+            SelectableText(error.path!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+          ],
+          const SizedBox(height: 16),
+          SelectableText(error.fix, textAlign: TextAlign.center),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: () => setState(() => _app = _start()),
+            child: const Text('もう一度試す'),
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<AppController>(
@@ -49,7 +73,9 @@ class _BootstrapState extends State<Bootstrap> {
                 child: snapshot.hasError
                     ? Padding(
                         padding: const EdgeInsets.all(24),
-                        child: Text('起動できませんでした\n\n${snapshot.error}', textAlign: TextAlign.center),
+                        child: snapshot.error is AppServerStartError
+                            ? _cliTrouble(snapshot.error! as AppServerStartError)
+                            : Text('起動できませんでした\n\n${snapshot.error}', textAlign: TextAlign.center),
                       )
                     : const BrandMark(size: 64),
               ),

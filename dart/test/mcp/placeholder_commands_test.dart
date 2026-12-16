@@ -22,7 +22,7 @@ class _Book implements SecretBook {
              modelMayUse:
                  value.isNotEmpty && hosts.isNotEmpty && !off.contains(id),
              envName:
-                 'ARCE_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
+                 'AINUM_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
            ),
        ],
        _values = {
@@ -131,8 +131,8 @@ void main() {
       final p = prepare('echo {{secret:gemini}} {{ secret : GITHUB-TOKEN }}');
       expect(p.problem, isNull);
       expect(p.env, {
-        'ARCE_SECRET_GEMINI': gemini,
-        'ARCE_SECRET_GITHUB_TOKEN': github,
+        'AINUM_SECRET_GEMINI': gemini,
+        'AINUM_SECRET_GITHUB_TOKEN': github,
       });
       expect(p.ids, ['gemini', 'github-token']);
       expect(p.command, isNot(contains(gemini)));
@@ -144,7 +144,7 @@ void main() {
 
     test('secrets named in the list (extra ids) are given too, and combine with the written ones', () {
       final p = prepare('env', extra: ['github-token']);
-      expect(p.env, {'ARCE_SECRET_GITHUB_TOKEN': github});
+      expect(p.env, {'AINUM_SECRET_GITHUB_TOKEN': github});
       expect(p.command, 'env');
       final both = prepare(
         'echo {{secret:gemini}}',
@@ -156,7 +156,7 @@ void main() {
       ], reason: 'each once, lower case');
       expect(
         both.env.keys,
-        unorderedEquals(['ARCE_SECRET_GEMINI', 'ARCE_SECRET_GITHUB_TOKEN']),
+        unorderedEquals(['AINUM_SECRET_GEMINI', 'AINUM_SECRET_GITHUB_TOKEN']),
       );
     });
 
@@ -190,7 +190,7 @@ void main() {
         'echo {{secret:a-b}} {{secret:a.b}}',
         clash,
       );
-      expect(p.problem, contains('same variable name ARCE_SECRET_A_B'));
+      expect(p.problem, contains('same variable name AINUM_SECRET_A_B'));
       expect(
         PlaceholderCommands.prepare('echo {{secret:a-b}}', clash).problem,
         isNull,
@@ -348,38 +348,38 @@ void main() {
     test('in the open it is quoted; in double quotes it is as it is; in single quotes the quote is closed around it', () {
       expect(
         prepare('echo {{secret:gemini}}').command,
-        'echo "\${ARCE_SECRET_GEMINI}"',
+        'echo "\${AINUM_SECRET_GEMINI}"',
       );
       expect(
         prepare('echo "key={{secret:gemini}}!"').command,
-        'echo "key=\${ARCE_SECRET_GEMINI}!"',
+        'echo "key=\${AINUM_SECRET_GEMINI}!"',
       );
       expect(
         prepare("echo 'key={{secret:gemini}}!'").command,
-        "echo 'key='\"\${ARCE_SECRET_GEMINI}\"'!'",
+        "echo 'key='\"\${AINUM_SECRET_GEMINI}\"'!'",
       );
       expect(
         prepare('echo a{{secret:gemini}}b').command,
-        'echo a"\${ARCE_SECRET_GEMINI}"b',
+        'echo a"\${AINUM_SECRET_GEMINI}"b',
       );
       expect(
         prepare('echo {{secret:gemini}} "{{secret:gemini}}"').command,
-        'echo "\${ARCE_SECRET_GEMINI}" "\${ARCE_SECRET_GEMINI}"',
+        'echo "\${AINUM_SECRET_GEMINI}" "\${AINUM_SECRET_GEMINI}"',
       );
     });
 
     test('an escaped quote does not end a string; the other kind of quote inside a string is plain text', () {
       expect(
         prepare(r'echo "a\"{{secret:gemini}}"').command,
-        r'echo "a\"${ARCE_SECRET_GEMINI}"',
+        r'echo "a\"${AINUM_SECRET_GEMINI}"',
       );
       expect(
         prepare('''echo "it's {{secret:gemini}}"''').command,
-        '''echo "it's \${ARCE_SECRET_GEMINI}"''',
+        '''echo "it's \${AINUM_SECRET_GEMINI}"''',
       );
       expect(
         prepare("""echo 'say "{{secret:gemini}}"'""").command,
-        """echo 'say "'"\${ARCE_SECRET_GEMINI}"'"'""",
+        """echo 'say "'"\${AINUM_SECRET_GEMINI}"'"'""",
       );
     });
 
@@ -396,22 +396,22 @@ void main() {
       expect(p.problem, isNull);
       expect(
         p.command,
-        'echo hi # use {{secret:gemini}} here\necho "\${ARCE_SECRET_GEMINI}"',
+        'echo hi # use {{secret:gemini}} here\necho "\${AINUM_SECRET_GEMINI}"',
       );
       // a # inside a word or a string is not a comment
       expect(
         prepare('echo a#{{secret:gemini}}').command,
-        'echo a#"\${ARCE_SECRET_GEMINI}"',
+        'echo a#"\${AINUM_SECRET_GEMINI}"',
       );
       expect(
         prepare('echo "# {{secret:gemini}}"').command,
-        'echo "# \${ARCE_SECRET_GEMINI}"',
+        'echo "# \${AINUM_SECRET_GEMINI}"',
       );
     });
 
     test('the body of a here-document is left as written, so the value is never written into a file; after it the rewrite goes on', () {
       const script =
-          'cat > ask.py <<\'EOF\'\nimport os\nkey = os.environ["ARCE_SECRET_GEMINI"]  # {{secret:gemini}}\nEOF\npython3 ask.py {{secret:gemini}}';
+          'cat > ask.py <<\'EOF\'\nimport os\nkey = os.environ["AINUM_SECRET_GEMINI"]  # {{secret:gemini}}\nEOF\npython3 ask.py {{secret:gemini}}';
       final p = prepare(script);
       expect(p.problem, isNull);
       expect(
@@ -419,19 +419,19 @@ void main() {
         contains('# {{secret:gemini}}\nEOF\n'),
         reason: 'the body is a file the command writes',
       );
-      expect(p.command, endsWith('python3 ask.py "\${ARCE_SECRET_GEMINI}"'));
+      expect(p.command, endsWith('python3 ask.py "\${AINUM_SECRET_GEMINI}"'));
       // <<- strips tabs before the delimiter
       final tabbed = prepare(
         'cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho {{secret:gemini}}',
       );
       expect(
         tabbed.command,
-        'cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho "\${ARCE_SECRET_GEMINI}"',
+        'cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho "\${AINUM_SECRET_GEMINI}"',
       );
       // a here-string is not a here-document
       expect(
         prepare('cat <<< {{secret:gemini}}').command,
-        'cat <<< "\${ARCE_SECRET_GEMINI}"',
+        'cat <<< "\${AINUM_SECRET_GEMINI}"',
       );
     });
 
@@ -495,7 +495,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('placeholder_test');
       try {
         final p = prepare(
-          'cd ${dir.path} && cat > s.sh <<\'EOF\'\nprintf %s "\$ARCE_SECRET_GEMINI"  # {{secret:gemini}}\nEOF\nbash s.sh',
+          'cd ${dir.path} && cat > s.sh <<\'EOF\'\nprintf %s "\$AINUM_SECRET_GEMINI"  # {{secret:gemini}}\nEOF\nbash s.sh',
         );
         expect(p.problem, isNull);
         expect(await run(p), gemini);

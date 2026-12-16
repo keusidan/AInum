@@ -63,6 +63,7 @@ import 'kv_snapshots.dart';
 import 'model_manager.dart';
 import 'preview_server.dart';
 import 'chat_handle.dart';
+import 'app_server.dart';
 import 'cli_keys.dart';
 import 'cli_sessions.dart';
 import 'cli_settings_file.dart';
@@ -331,6 +332,12 @@ class AppController extends ChangeNotifier {
     Directory? workspaceDirectory,
     DesktopShell? desktopShell,
   }) async {
+    // settings, keys and providers are the command line's: a PC starts the one the app carries (and cannot
+    // start without it), the browser version talks to `ainum web`'s
+    final webServer = LocalServer.current;
+    final server = webServer != null
+        ? await AppServerClient.connectWeb(webServer.origin, webServer.token)
+        : await AppServerClient.startBundled();
     final settings = await SettingsStore.load();
     // Android's environment keeps its workspace in the app's data folder (`LinuxEnv.kt`: filesDir/workspace); a PC
     // keeps it in the same place. iOS runs no commands.
@@ -339,11 +346,25 @@ class AppController extends ChangeNotifier {
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
     final providers = await ProviderStore.load(
-      cliSettings: LocalServer.current?.settings ?? CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
-      cliKeys: await CliKeys.detect(),
+      cliSettings: server?.settings ?? webServer?.settings ?? CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
+      // the browser never sees a key: `ainum web` adds it to each request
+      cliKeys: webServer != null ? null : (server?.keys ?? await CliKeys.detect()),
     );
     // the browser version served by `ainum web`: the keys stay with that command line
-    providers.serverKeyIds = LocalServer.current?.keyIds ?? const {};
+    if (webServer != null) {
+      providers.serverKeyIds = server != null ? await server.secretIds().catchError((_) => webServer.keyIds) : webServer.keyIds;
+    }
+    if (server != null) {
+      // a change the command line (or the user in a terminal) made reaches the app at once
+      server.notices.listen((notice) async {
+        if (notice.method == 'secrets/changed' && webServer != null) {
+          providers.serverKeyIds = await server.secretIds().catchError((_) => providers.serverKeyIds);
+        }
+        if (notice.method == 'settings/changed' || notice.method == 'secrets/changed') {
+          await providers.reloadFromCli();
+        }
+      });
+    }
     final device = DeviceInfoService();
     final native = NativeEngine();
     final foreground = ForegroundService();

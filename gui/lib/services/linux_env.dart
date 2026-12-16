@@ -13,10 +13,15 @@ import 'host.dart';
 /// A number the channel sent, whatever its width.
 int asLong(Object? value) => value is num ? value.toInt() : 0;
 
-/// The environment variable that carries the key with the id [id]: `ARCE_SECRET_<ID>`, the id upper-cased
+/// The environment variable that carries the key with the id [id]: `AINUM_SECRET_<ID>`, the id upper-cased
 /// and every character but an ASCII letter or digit turned into `_`. The bundled command line reads
 /// a key from the same name, so `ainum` in the terminal finds the app's keys.
-String secretEnvName(String id) {
+String secretEnvName(String id) => 'AINUM_SECRET_${_secretEnvBody(id)}';
+
+/// The older name of [secretEnvName] (`ARCE_SECRET_<ID>`), which scripts written before may still read.
+String legacySecretEnvName(String id) => 'ARCE_SECRET_${_secretEnvBody(id)}';
+
+String _secretEnvBody(String id) {
   final body = StringBuffer();
   for (final rune in id.runes) {
     final isDigit = rune >= 0x30 && rune <= 0x39;
@@ -24,10 +29,11 @@ String secretEnvName(String id) {
     final isLower = rune >= 0x61 && rune <= 0x7a;
     body.writeCharCode(isLower ? rune - 0x20 : (isDigit || isUpper ? rune : 0x5f));
   }
-  return 'ARCE_SECRET_$body';
+  return '$body';
 }
 
-/// The provider keys as environment variables (`ARCE_SECRET_<ID>`, see [secretEnvName]) for a terminal
+/// The provider keys as environment variables (`AINUM_SECRET_<ID>`, see [secretEnvName], and the older
+/// `ARCE_SECRET_<ID>`) for a terminal
 /// session that the USER opened. Never for a session or command that a model starts: those get only the
 /// secrets approved on the card for that one command.
 ///
@@ -40,11 +46,12 @@ Map<String, String> userTerminalSecrets(Iterable<String> ids, String Function(St
   for (final id in ids) {
     final key = keyOf(id).trim();
     if (key.isEmpty || key.contains('\u0000')) continue;
-    final name = secretEnvName(id);
-    if (!ShellSecrets.validName(name)) continue;
-    final earlier = out[name];
-    if (earlier != null && earlier != key) clashing.add(name);
-    out[name] = key;
+    for (final name in [secretEnvName(id), legacySecretEnvName(id)]) {
+      if (!ShellSecrets.validName(name)) continue;
+      final earlier = out[name];
+      if (earlier != null && earlier != key) clashing.add(name);
+      out[name] = key;
+    }
   }
   for (final name in clashing) {
     out.remove(name);

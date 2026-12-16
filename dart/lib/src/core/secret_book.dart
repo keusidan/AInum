@@ -33,7 +33,7 @@ class SecretInfo {
   /// Has a value, has somewhere to send it, and the user has not shut it off for the model.
   final bool modelMayUse;
 
-  /// For a command in proot: the environment variable it is passed as (`ARCE_SECRET_<ID>`).
+  /// For a command in proot: the environment variable it is passed as (`AINUM_SECRET_<ID>`).
   final String? envName;
 
   /// Why a model cannot use it, or null when it can.
@@ -126,7 +126,7 @@ class SecretRegistry implements SecretBook {
         hasValue: hasValue,
         modelMayUse: hasValue && hosts.isNotEmpty && !off.contains(key),
         envName:
-            'ARCE_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
+            'AINUM_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
       );
       entries.add(info);
       if (info.modelMayUse) _values[id] = source.value;

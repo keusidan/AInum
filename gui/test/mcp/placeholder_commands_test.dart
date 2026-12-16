@@ -18,7 +18,7 @@ class _Book implements SecretBook {
               stableKey: 'own:$id',
               hasValue: value.isNotEmpty,
               modelMayUse: value.isNotEmpty && hosts.isNotEmpty && !off.contains(id),
-              envName: 'ARCE_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
+              envName: 'AINUM_SECRET_${id.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')}',
             ),
         ],
         _values = {for (final (id, hosts, value) in items) if (value.isNotEmpty && hosts.isNotEmpty && !off.contains(id)) id: value};
@@ -98,7 +98,7 @@ void main() {
     test('ids and variables: the value goes in the variable of the id, never into the text', () {
       final p = prepare('echo {{secret:gemini}} {{ secret : GITHUB-TOKEN }}');
       expect(p.problem, isNull);
-      expect(p.env, {'ARCE_SECRET_GEMINI': gemini, 'ARCE_SECRET_GITHUB_TOKEN': github});
+      expect(p.env, {'AINUM_SECRET_GEMINI': gemini, 'AINUM_SECRET_GITHUB_TOKEN': github});
       expect(p.ids, ['gemini', 'github-token']);
       expect(p.command, isNot(contains(gemini)));
       expect(p.command, isNot(contains(github)));
@@ -109,11 +109,11 @@ void main() {
 
     test('secrets named in the list (extra ids) are given too, and combine with the written ones', () {
       final p = prepare('env', extra: ['github-token']);
-      expect(p.env, {'ARCE_SECRET_GITHUB_TOKEN': github});
+      expect(p.env, {'AINUM_SECRET_GITHUB_TOKEN': github});
       expect(p.command, 'env');
       final both = prepare('echo {{secret:gemini}}', extra: ['Github-Token', 'gemini']);
       expect(both.ids, ['gemini', 'github-token'], reason: 'each once, lower case');
-      expect(both.env.keys, unorderedEquals(['ARCE_SECRET_GEMINI', 'ARCE_SECRET_GITHUB_TOKEN']));
+      expect(both.env.keys, unorderedEquals(['AINUM_SECRET_GEMINI', 'AINUM_SECRET_GITHUB_TOKEN']));
     });
 
     test('a line typed into a session may use only the secrets the session has', () {
@@ -130,7 +130,7 @@ void main() {
         ('a.b', ['two.example'], 'value-two-222'),
       ]);
       final p = PlaceholderCommands.prepare('echo {{secret:a-b}} {{secret:a.b}}', clash);
-      expect(p.problem, contains('same variable name ARCE_SECRET_A_B'));
+      expect(p.problem, contains('same variable name AINUM_SECRET_A_B'));
       expect(PlaceholderCommands.prepare('echo {{secret:a-b}}', clash).problem, isNull, reason: 'one alone is fine');
     });
   });
@@ -217,17 +217,17 @@ void main() {
 
   group('prepare: the rewrite is right wherever the placeholder stands', () {
     test('in the open it is quoted; in double quotes it is as it is; in single quotes the quote is closed around it', () {
-      expect(prepare('echo {{secret:gemini}}').command, 'echo "\${ARCE_SECRET_GEMINI}"');
-      expect(prepare('echo "key={{secret:gemini}}!"').command, 'echo "key=\${ARCE_SECRET_GEMINI}!"');
-      expect(prepare("echo 'key={{secret:gemini}}!'").command, "echo 'key='\"\${ARCE_SECRET_GEMINI}\"'!'");
-      expect(prepare('echo a{{secret:gemini}}b').command, 'echo a"\${ARCE_SECRET_GEMINI}"b');
-      expect(prepare('echo {{secret:gemini}} "{{secret:gemini}}"').command, 'echo "\${ARCE_SECRET_GEMINI}" "\${ARCE_SECRET_GEMINI}"');
+      expect(prepare('echo {{secret:gemini}}').command, 'echo "\${AINUM_SECRET_GEMINI}"');
+      expect(prepare('echo "key={{secret:gemini}}!"').command, 'echo "key=\${AINUM_SECRET_GEMINI}!"');
+      expect(prepare("echo 'key={{secret:gemini}}!'").command, "echo 'key='\"\${AINUM_SECRET_GEMINI}\"'!'");
+      expect(prepare('echo a{{secret:gemini}}b').command, 'echo a"\${AINUM_SECRET_GEMINI}"b');
+      expect(prepare('echo {{secret:gemini}} "{{secret:gemini}}"').command, 'echo "\${AINUM_SECRET_GEMINI}" "\${AINUM_SECRET_GEMINI}"');
     });
 
     test('an escaped quote does not end a string; the other kind of quote inside a string is plain text', () {
-      expect(prepare(r'echo "a\"{{secret:gemini}}"').command, r'echo "a\"${ARCE_SECRET_GEMINI}"');
-      expect(prepare('''echo "it's {{secret:gemini}}"''').command, '''echo "it's \${ARCE_SECRET_GEMINI}"''');
-      expect(prepare("""echo 'say "{{secret:gemini}}"'""").command, """echo 'say "'"\${ARCE_SECRET_GEMINI}"'"'""");
+      expect(prepare(r'echo "a\"{{secret:gemini}}"').command, r'echo "a\"${AINUM_SECRET_GEMINI}"');
+      expect(prepare('''echo "it's {{secret:gemini}}"''').command, '''echo "it's \${AINUM_SECRET_GEMINI}"''');
+      expect(prepare("""echo 'say "{{secret:gemini}}"'""").command, """echo 'say "'"\${AINUM_SECRET_GEMINI}"'"'""");
     });
 
     test('a \$\'…\' string is refused: closing its quote would change what the rest means', () {
@@ -239,23 +239,23 @@ void main() {
     test('a comment is left as written (it does not run); the secret is still the one used', () {
       final p = prepare('echo hi # use {{secret:gemini}} here\necho {{secret:gemini}}');
       expect(p.problem, isNull);
-      expect(p.command, 'echo hi # use {{secret:gemini}} here\necho "\${ARCE_SECRET_GEMINI}"');
+      expect(p.command, 'echo hi # use {{secret:gemini}} here\necho "\${AINUM_SECRET_GEMINI}"');
       // a # inside a word or a string is not a comment
-      expect(prepare('echo a#{{secret:gemini}}').command, 'echo a#"\${ARCE_SECRET_GEMINI}"');
-      expect(prepare('echo "# {{secret:gemini}}"').command, 'echo "# \${ARCE_SECRET_GEMINI}"');
+      expect(prepare('echo a#{{secret:gemini}}').command, 'echo a#"\${AINUM_SECRET_GEMINI}"');
+      expect(prepare('echo "# {{secret:gemini}}"').command, 'echo "# \${AINUM_SECRET_GEMINI}"');
     });
 
     test('the body of a here-document is left as written, so the value is never written into a file; after it the rewrite goes on', () {
-      const script = 'cat > ask.py <<\'EOF\'\nimport os\nkey = os.environ["ARCE_SECRET_GEMINI"]  # {{secret:gemini}}\nEOF\npython3 ask.py {{secret:gemini}}';
+      const script = 'cat > ask.py <<\'EOF\'\nimport os\nkey = os.environ["AINUM_SECRET_GEMINI"]  # {{secret:gemini}}\nEOF\npython3 ask.py {{secret:gemini}}';
       final p = prepare(script);
       expect(p.problem, isNull);
       expect(p.command, contains('# {{secret:gemini}}\nEOF\n'), reason: 'the body is a file the command writes');
-      expect(p.command, endsWith('python3 ask.py "\${ARCE_SECRET_GEMINI}"'));
+      expect(p.command, endsWith('python3 ask.py "\${AINUM_SECRET_GEMINI}"'));
       // <<- strips tabs before the delimiter
       final tabbed = prepare('cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho {{secret:gemini}}');
-      expect(tabbed.command, 'cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho "\${ARCE_SECRET_GEMINI}"');
+      expect(tabbed.command, 'cat <<-END\n\tkey={{secret:gemini}}\n\tEND\necho "\${AINUM_SECRET_GEMINI}"');
       // a here-string is not a here-document
-      expect(prepare('cat <<< {{secret:gemini}}').command, 'cat <<< "\${ARCE_SECRET_GEMINI}"');
+      expect(prepare('cat <<< {{secret:gemini}}').command, 'cat <<< "\${AINUM_SECRET_GEMINI}"');
     });
 
     test('a value is never in the text, whatever the quoting', () {
@@ -307,7 +307,7 @@ void main() {
     test('a script that was written by a here-document reads the value from the variable and never contains it', () async {
       final dir = await Directory.systemTemp.createTemp('placeholder_test');
       try {
-        final p = prepare('cd ${dir.path} && cat > s.sh <<\'EOF\'\nprintf %s "\$ARCE_SECRET_GEMINI"  # {{secret:gemini}}\nEOF\nbash s.sh');
+        final p = prepare('cd ${dir.path} && cat > s.sh <<\'EOF\'\nprintf %s "\$AINUM_SECRET_GEMINI"  # {{secret:gemini}}\nEOF\nbash s.sh');
         expect(p.problem, isNull);
         expect(await run(p), gemini);
         expect(File('${dir.path}/s.sh').readAsStringSync(), isNot(contains(gemini)), reason: 'the value was not written to a file');

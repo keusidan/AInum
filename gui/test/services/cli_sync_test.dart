@@ -113,21 +113,29 @@ void main() {
     String? at(String os, Map<String, String> env, {String? workspace}) =>
         CliSettingsFile.resolvePath(os: os, env: env, androidWorkspace: workspace);
 
-    test('ARCE_HOME first, then the system settings folder, as the command line does', () {
+    test('ARCE_HOME (the older name) first, then the system settings folder, as the command line does', () {
       expect(at('linux', {'ARCE_HOME': '/opt/arce', 'HOME': '/home/u'}), '/opt/arce/config/settings.toml');
-      expect(at('linux', {'XDG_CONFIG_HOME': '/xdg', 'HOME': '/home/u'}), '/xdg/arce/settings.toml');
-      expect(at('linux', {'XDG_CONFIG_HOME': 'relative', 'HOME': '/home/u'}), '/home/u/.config/arce/settings.toml');
-      expect(at('linux', {'HOME': '/home/u'}), '/home/u/.config/arce/settings.toml');
+      expect(at('linux', {'XDG_CONFIG_HOME': '/xdg', 'HOME': '/home/u'}), '/xdg/ainum/settings.toml');
+      expect(at('linux', {'XDG_CONFIG_HOME': 'relative', 'HOME': '/home/u'}), '/home/u/.config/ainum/settings.toml');
+      expect(at('linux', {'HOME': '/home/u'}), '/home/u/.config/ainum/settings.toml');
       expect(at('linux', {}), isNull);
-      expect(at('macos', {'HOME': '/Users/u'}), '/Users/u/Library/Application Support/arce/settings.toml');
-      expect(at('windows', {'APPDATA': r'C:\Users\u\AppData\Roaming'}), r'C:\Users\u\AppData\Roaming\arce\settings.toml');
+      expect(at('macos', {'HOME': '/Users/u'}), '/Users/u/Library/Application Support/ainum/settings.toml');
+      expect(at('windows', {'APPDATA': r'C:\Users\u\AppData\Roaming'}), r'C:\Users\u\AppData\Roaming\ainum\settings.toml');
       expect(at('windows', {'ARCE_HOME': r'D:\arce', 'APPDATA': r'C:\x'}), r'D:\arce\config\settings.toml');
+    });
+
+    test('AINUM_HOME before ARCE_HOME, and the older arce folder until the command line moves it', () {
+      expect(at('linux', {'AINUM_HOME': '/opt/ainum', 'ARCE_HOME': '/opt/arce'}), '/opt/ainum/config/settings.toml');
+      expect(
+        CliSettingsFile.resolvePath(os: 'linux', env: {'HOME': '/home/u'}, exists: (p) => p == '/home/u/.config/arce'),
+        '/home/u/.config/arce/settings.toml',
+      );
     });
 
     test("Android: the home of the app's Linux environment; iOS: none", () {
       expect(
         at('android', {'ARCE_HOME': '/ignored'}, workspace: '/data/user/0/ai.arce.app/files/workspace'),
-        '/data/user/0/ai.arce.app/files/workspace/home/.config/arce/settings.toml',
+        '/data/user/0/ai.arce.app/files/workspace/home/.config/ainum/settings.toml',
       );
       expect(at('android', {}), isNull);
       expect(at('ios', {'HOME': '/x'}), isNull);
