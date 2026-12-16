@@ -19,7 +19,9 @@
 #
 # THE CLI. The APK carries the command line (the linux-aarch64 `ainum` of the release ainum-v<version>,
 # built by release-ainum.yml, never here) as lib/arm64-v8a/libainum.so (decision A1); proot shows it as
-# /usr/local/bin/ainum and /usr/local/bin/arce. The job `cli` waits up to 60 minutes for that release
+# /usr/local/bin/ainum and /usr/local/bin/arce. Next to it is the same release's android-aarch64 `ainum`
+# as lib/arm64-v8a/libainum_native.so: the app starts that one without proot (`ainum app-server`) and
+# reads its settings, keys and providers through it. The job `cli` waits up to 60 minutes for that release
 # (.github/actions/ainum-cli); a real run fails rather than publish without it, and `publish` checks the
 # APK's copy against the release again (also for a reused run). A dry run does not wait: it uses the
 # newest complete ainum-v* release, with a warning.
@@ -94,7 +96,7 @@ jobs:
         uses: ./.github/actions/ainum-cli
         with:
           version: ${{ needs.prepare.outputs.version }}
-          files: linux-aarch64.tar.gz
+          files: linux-aarch64.tar.gz android-aarch64.tar.gz
           dry-run: ${{ env.DRY_RUN }}
           token: ${{ github.token }}
 
@@ -196,7 +198,7 @@ jobs:
         uses: ./.github/actions/ainum-cli
         with:
           version: ${{ needs.cli.outputs.version }}
-          files: linux-aarch64.tar.gz
+          files: linux-aarch64.tar.gz android-aarch64.tar.gz
           dir: ainum-cli
           token: ${{ github.token }}
 
@@ -222,6 +224,12 @@ jobs:
           dest=android/app/src/main/jniLibs/arm64-v8a
           install -m 0755 "../ainum-cli/$package/ainum" "$dest/libainum.so"
           echo "file=$GITHUB_WORKSPACE/ainum-cli/$package/ainum" >> "$GITHUB_OUTPUT"
+          # the android-aarch64 program, started by the app itself (no proot) as `ainum app-server`
+          native="ainum-v$CLI_VERSION-android-aarch64"
+          tar -C ../ainum-cli -xzf "../ainum-cli/$native.tar.gz"
+          file "../ainum-cli/$native/ainum"
+          install -m 0755 "../ainum-cli/$native/ainum" "$dest/libainum_native.so"
+          echo "native=$GITHUB_WORKSPACE/ainum-cli/$native/ainum" >> "$GITHUB_OUTPUT"
           ls -l "$dest"
 
       # ccache keeps the compiled objects of llama.cpp and the JNI bridge between runs.
@@ -280,13 +288,14 @@ jobs:
       - name: Check proot and the CLI in the APK
         run: |
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
-          python3 - "build/app/outputs/flutter-apk/app-release.apk" "${{ steps.proot.outputs.dir }}" "$aapt2" "${{ steps.cli.outputs.file }}" <<'PY'
+          python3 - "build/app/outputs/flutter-apk/app-release.apk" "${{ steps.proot.outputs.dir }}" "$aapt2" "${{ steps.cli.outputs.file }}" "${{ steps.cli.outputs.native }}" <<'PY'
           import hashlib, re, subprocess, sys, zipfile
-          apk, built, aapt2, cli = sys.argv[1:5]
+          apk, built, aapt2, cli, native = sys.argv[1:6]
           problems = []
           expected = {name: f"{built}/{name}" for name in ("libproot.so", "libproot_loader.so")}
           if cli:
               expected["libainum.so"] = cli  # the downloaded linux-aarch64 `ainum`, checked against its .sha256
+              expected["libainum_native.so"] = native  # the downloaded android-aarch64 `ainum`
           else:
               print("::warning::no CLI in this dry run, so libainum.so is not checked")
           with zipfile.ZipFile(apk) as z:
@@ -391,7 +400,7 @@ jobs:
         uses: ./.github/actions/ainum-cli
         with:
           version: ${{ needs.prepare.outputs.version }}
-          files: linux-aarch64.tar.gz
+          files: linux-aarch64.tar.gz android-aarch64.tar.gz
           dir: ainum-cli
           token: ${{ github.token }}
 
@@ -400,19 +409,22 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           package="ainum-v$VERSION-linux-aarch64"
+          native="ainum-v$VERSION-android-aarch64"
           tar -C ainum-cli -xzf "ainum-cli/$package.tar.gz"
-          python3 - "dist/AInum-v$VERSION-android.apk" "ainum-cli/$package/ainum" <<'PY'
+          tar -C ainum-cli -xzf "ainum-cli/$native.tar.gz"
+          python3 - "dist/AInum-v$VERSION-android.apk" "ainum-cli/$package/ainum" "ainum-cli/$native/ainum" <<'PY'
           import hashlib, os, sys, zipfile
-          apk, cli = sys.argv[1:3]
-          with zipfile.ZipFile(apk) as z:
-              try:
-                  data = z.read("lib/arm64-v8a/libainum.so")
-              except KeyError:
-                  print("::error::the APK has no lib/arm64-v8a/libainum.so (the CLI); build it again with this workflow")
+          apk, cli, native = sys.argv[1:4]
+          for name, source in (("libainum.so", cli), ("libainum_native.so", native)):
+              with zipfile.ZipFile(apk) as z:
+                  try:
+                      data = z.read(f"lib/arm64-v8a/{name}")
+                  except KeyError:
+                      print(f"::error::the APK has no lib/arm64-v8a/{name} (the CLI); build it again with this workflow")
+                      sys.exit(1)
+              if hashlib.sha256(data).digest() != hashlib.sha256(open(source, "rb").read()).digest():
+                  print(f"::error::lib/arm64-v8a/{name} in the APK is not the `ainum` of the release ainum-v{os.environ['VERSION']}")
                   sys.exit(1)
-          if hashlib.sha256(data).digest() != hashlib.sha256(open(cli, "rb").read()).digest():
-              print(f"::error::lib/arm64-v8a/libainum.so in the APK is not the `ainum` of the release ainum-v{os.environ['VERSION']}")
-              sys.exit(1)
           print("the APK carries the CLI of its own version")
           PY
 

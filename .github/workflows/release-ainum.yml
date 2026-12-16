@@ -1,10 +1,10 @@
-# Builds the `ainum` command line / launcher (and its copy `arce`) for five platforms and publishes them
+# Builds the `ainum` command line / launcher (and its copy `arce`) for six platforms and publishes them
 # as the release ainum-v<version> with a SHA-256 file next to every archive.
 #
 # WHEN IT RUNS. This is a monorepo with work branches, so a release must never start from one (claude/**,
 # dev, a pull request). A branch push starts it only on main:
 #   - push to `main` that changes ainum/Cargo.toml (raise `version`) -> built and published, unless the
-#     release ainum-v<version> already has all 10 files (then every job is skipped and the run is green)
+#     release ainum-v<version> already has all 12 files (then every job is skipped and the run is green)
 #   - push of the tag ainum-v0.1.0 (it must point at a commit that main already contains, and its
 #     version must be the `version` in ainum/Cargo.toml)
 #   - Actions tab -> "Release AInum" -> Run workflow. It publishes only when run on main or on a tag;
@@ -18,9 +18,13 @@
 # Files of the release ainum-v<version> (the version comes from ainum/Cargo.toml):
 #   ainum-v<version>-linux-x86_64.tar.gz      ainum-v<version>-linux-aarch64.tar.gz
 #   ainum-v<version>-macos-x86_64.tar.gz      ainum-v<version>-macos-aarch64.tar.gz
-#   ainum-v<version>-windows-x86_64.zip       each with <file>.sha256 ("sha256sum" format)
+#   ainum-v<version>-windows-x86_64.zip       ainum-v<version>-android-aarch64.tar.gz
+#   each with <file>.sha256 ("sha256sum" format)
 # Every archive holds one folder with `ainum`, `arce` (the same binary under the other name), LICENSE
 # and README.md. install.sh, install.ps1 and `ainum update` read these names; keep them in step.
+# The android-aarch64 one is for the Android app only (release-android.yml puts it in the APK, where the
+# app starts it without proot as `ainum app-server`); nothing installs it on a PC. It is built with the
+# NDK that the runner image already has, so this workflow downloads no compiler of its own.
 #
 # Independent of the GUI: it shares no job, action or concurrency group with the release-<platform>.yml
 # workflows (they only download this release, through .github/actions/ainum-cli), and it is not "latest" (the Android release is: the earlier native app reads /releases/latest).
@@ -117,13 +121,13 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
             have="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/ainum-v$VERSION" --jq '.assets[] | select(.state == "uploaded") | .name' 2> /dev/null || true)"
             lack=""
-            for f in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-x86_64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip; do
+            for f in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-x86_64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip android-aarch64.tar.gz; do
               for name in "ainum-v$VERSION-$f" "ainum-v$VERSION-$f.sha256"; do
                 grep -qxF -- "$name" <<< "$have" || lack="$lack $name"
               done
             done
             if [ -z "$lack" ]; then
-              echo "ainum-v$VERSION already has all 10 files; nothing to do"
+              echo "ainum-v$VERSION already has all 12 files; nothing to do"
               skip=true
             else
               echo "ainum-v$VERSION lacks:$lack"
@@ -148,6 +152,8 @@ jobs:
           # built on the Apple silicon runner (cross-compiled), so it is not run there
           - { runner: macos-15, target: x86_64-apple-darwin, os_word: macos, arch_word: x86_64, exe: "", test: false }
           - { runner: windows-2022, target: x86_64-pc-windows-msvc, os_word: windows, arch_word: x86_64, exe: ".exe", test: true }
+          # for the Android app (cross-compiled with the image's NDK, so it is not run here)
+          - { runner: ubuntu-24.04, target: aarch64-linux-android, os_word: android, arch_word: aarch64, exe: "", test: false, android: true }
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET: ${{ matrix.target }}
@@ -163,6 +169,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
+
+      # The C parts (ring, aws-lc) and the link need the NDK's clang for the app's lowest Android version
+      # (minSdk in gui/android/app/build.gradle.kts). The runner image ships the NDK; nothing is downloaded.
+      - name: Use the Android NDK
+        if: matrix.android
+        shell: bash
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          api="$(sed -n 's/^[[:space:]]*minSdk[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' gui/android/app/build.gradle.kts | head -1)"
+          [ -n "$api" ] || { echo "::error::No minSdk in gui/android/app/build.gradle.kts"; exit 1; }
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          clang="$bin/aarch64-linux-android$api-clang"
+          [ -x "$clang" ] || { echo "::error::The runner image has no NDK clang at $clang"; exit 1; }
+          echo "NDK $ndk, API $api"
+          {
+            echo "CC_aarch64_linux_android=$clang"
+            echo "CXX_aarch64_linux_android=$clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "RANLIB_aarch64_linux_android=$bin/llvm-ranlib"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$clang"
+          } >> "$GITHUB_ENV"
 
       - name: Test
         if: matrix.test
@@ -180,6 +207,15 @@ jobs:
           out="$("target/$TARGET/release/$BIN" --version)"
           echo "$out"
           [ "$out" = "ainum $VERSION" ] || { echo "::error::'$out' is not 'ainum $VERSION'"; exit 1; }
+
+      - name: Check it is an Android program
+        if: matrix.android
+        shell: bash
+        run: |
+          out="$(file "target/$TARGET/release/ainum")"
+          echo "$out"
+          grep -q 'ARM aarch64' <<< "$out" && grep -qi 'android' <<< "$out" \
+            || { echo "::error::not an aarch64 Android program"; exit 1; }
 
       - name: Package (tar.gz)
         if: matrix.os_word != 'windows'
@@ -245,11 +281,11 @@ jobs:
           ls -l
           for f in "ainum-v$VERSION-linux-x86_64.tar.gz" "ainum-v$VERSION-linux-aarch64.tar.gz" \
                    "ainum-v$VERSION-macos-x86_64.tar.gz" "ainum-v$VERSION-macos-aarch64.tar.gz" \
-                   "ainum-v$VERSION-windows-x86_64.zip"; do
+                   "ainum-v$VERSION-windows-x86_64.zip" "ainum-v$VERSION-android-aarch64.tar.gz"; do
             [ -f "$f" ] && [ -f "$f.sha256" ] || { echo "::error::$f or its .sha256 is missing"; exit 1; }
             sha256sum --check "$f.sha256"
           done
-          [ "$(find . -type f | wc -l)" -eq 10 ] || { echo "::error::expected exactly 10 files"; exit 1; }
+          [ "$(find . -type f | wc -l)" -eq 12 ] || { echo "::error::expected exactly 12 files"; exit 1; }
 
       - name: Publish
         env:
@@ -261,6 +297,7 @@ jobs:
           cat > notes.md <<NOTES
           \`ainum\` $VERSION: the \`arce\` command line plus the launcher commands \`ainum gui\`, \`ainum update\`, \`ainum doctor\` and \`ainum relay\`.
           Every archive holds \`ainum\`, \`arce\` (the same program), LICENSE and README.md. Check a download with its \`.sha256\` file.
+          The android-aarch64 archive is the one the Android app carries; it is not for a PC.
 
           Install: download \`install.sh\` (macOS / Linux) or \`install.ps1\` (Windows) from the repository, read it, and run it. It checks the SHA-256 before it installs anything.
           NOTES
