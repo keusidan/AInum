@@ -16,7 +16,7 @@ use super::overlays::{Ctx, Out, Overlay, ProbeState, tokens};
 use super::picker::{FilterMode, Item, ListPicker, PickerKey};
 use super::style::Styles;
 use super::text::{truncate, width, wrap_plain};
-use crate::provider::{self, ProviderConfig};
+use crate::provider::ProviderConfig;
 use crate::theme::Token;
 
 #[derive(Clone)]
@@ -202,7 +202,8 @@ impl Form {
                 }
                 let url = v(1);
                 url_ok(&url)?;
-                let mut p = preset.as_ref().and_then(|pid| provider::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
+                let mut p =
+                    preset.as_ref().and_then(|pid| crate::presets::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
                 p.id = id.clone();
                 p.base_url = url.clone();
                 let problems = p.problems();
@@ -479,7 +480,7 @@ impl ProviderOverlay {
                 }
                 PickerKey::Select => {
                     let sel = p.selected().map(|i| i.value.clone());
-                    let preset = sel.flatten().and_then(|id| provider::presets().into_iter().find(|p| p.id == id));
+                    let preset = sel.flatten().and_then(|id| crate::presets::presets().into_iter().find(|p| p.id == id));
                     self.mode = PMode::Form(Form::add_provider(preset.as_ref()));
                     Out::stay()
                 }
@@ -594,7 +595,7 @@ impl ProviderOverlay {
 }
 
 fn presets_picker() -> ListPicker<Option<String>> {
-    let mut items: Vec<Item<Option<String>>> = provider::presets()
+    let mut items: Vec<Item<Option<String>>> = crate::presets::presets()
         .into_iter()
         .map(|p| Item::new(Some(p.id.clone()), p.id.clone()).detail(p.name.clone()).search(p.base_url))
         .collect();
@@ -731,7 +732,7 @@ mod tests {
     fn adding_a_provider_from_a_preset_asks_only_for_the_key_and_validates_the_rest() {
         let s = snap();
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
-            let preset = provider::presets().into_iter().next().unwrap();
+            let preset = crate::presets::presets().into_iter().next().unwrap();
             let mut f = Form::add_provider(Some(&preset));
             assert_eq!(f.focus, 2, "the key is the one thing left to fill");
             f.paste("secret-key-value");

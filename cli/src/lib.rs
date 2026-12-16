@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod markdown;
 pub mod mcp;
 pub mod permissions;
+pub mod presets;
 pub mod repl;
 pub mod secrets;
 pub mod session;

@@ -484,8 +484,10 @@ fn strip_null(v: Value) -> Value {
 async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
     match action {
         ProvidersCmd::Presets => {
-            for p in provider::presets() {
-                println!("{} {} {}", accent(&pad(&p.id, 12)), pad(&p.name, 28), faint(&p.base_url));
+            let all = crate::presets::presets();
+            let width = all.iter().map(|p| p.name.chars().count()).max().unwrap_or(0) + 2;
+            for p in all {
+                println!("{} {} {}", accent(&pad(&p.id, 12)), pad(&p.name, width), faint(&p.base_url));
             }
         }
         ProvidersCmd::List => {
@@ -512,7 +514,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
         }
         ProvidersCmd::Add { preset, id, url, name, text_tools } => {
             let mut p = match preset {
-                Some(pid) => provider::presets()
+                Some(pid) => crate::presets::presets()
                     .into_iter()
                     .find(|p| p.id == *pid)
                     .with_context(|| format!("no preset {pid} (see ainum providers presets)"))?,

@@ -176,7 +176,7 @@ fn list_files(cwd: PathBuf) -> Vec<String> {
 /// Provider changes made in the screen go to the same files the commands use; the key goes only to
 /// the secret store. Returns what to tell the user.
 fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
-    use crate::provider::{self, ModelConfig};
+    use crate::provider::ModelConfig;
     use crate::secrets::SecretStore;
     match e {
         Effect::AddProvider { preset, id, url, key } => {
@@ -184,7 +184,7 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
             if list.iter().any(|p| p.id == id) {
                 anyhow::bail!("{id} already exists");
             }
-            let mut p = preset.as_ref().and_then(|pid| provider::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
+            let mut p = preset.as_ref().and_then(|pid| crate::presets::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
             p.id = id.clone();
             p.base_url = url;
             let problems = p.problems();
@@ -247,7 +247,7 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
 fn start_probe(tx: UnboundedSender<AppEvent>, paths: &Paths, cwd: &std::path::Path, id: &str) {
     use crate::secrets::SecretStore;
     let list = settings::load(paths, cwd).map(|l| l.settings.providers).unwrap_or_default();
-    let found = list.into_iter().chain(crate::provider::presets()).find(|p| p.id == id);
+    let found = list.into_iter().chain(crate::presets::presets()).find(|p| p.id == id);
     let Some(p) = found else {
         let _ = tx.send(AppEvent::Probe { id: id.into(), result: Err("This provider was not found".into()) });
         return;
