@@ -1124,6 +1124,8 @@ impl App {
             ("/permissions", _) => return self.open_named("permissions"),
             ("/status", _) => return self.open_named("status"),
             ("/sessions", true) => return self.open_named("sessions"),
+            // with no id, every session to pick from (the app's too), not just this folder's newest
+            ("/resume", true) => return self.open_named("sessions"),
             ("/share", true) => return self.open_named("share"),
             ("/share", false) => {
                 return match arg {
@@ -1326,6 +1328,14 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         a.on_ui(UiEvent::Approve { req: request(ToolKind::Command), reply: Reply(tx) });
         rx
+    }
+
+    #[test]
+    fn resume_without_an_id_opens_the_list_of_every_session() {
+        let mut a = app();
+        let fx = a.run_slash("/resume");
+        assert_eq!(fx, vec![Effect::LoadSessions]);
+        assert!(matches!(a.overlay, Some(Overlay::Sessions(_))));
     }
 
     #[test]

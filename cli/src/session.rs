@@ -8,6 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,9 @@ pub struct Session {
     pub cache_key: String,
     /// writes are skipped (tests, `--no-session`)
     pub ephemeral: bool,
+    /// how long the file was when it was last read or written here; a longer one means another
+    /// program (the app) went on with the conversation
+    seen: AtomicU64,
 }
 
 fn new_id() -> String {
@@ -85,6 +89,7 @@ impl Session {
             turn: 0,
             cache_key: random_key(),
             ephemeral,
+            seen: AtomicU64::new(0),
         };
         if !ephemeral {
             fs::create_dir_all(sessions_dir)?;
@@ -110,6 +115,7 @@ impl Session {
             turn: 0,
             cache_key: format!("arce-{id}"),
             ephemeral: false,
+            seen: AtomicU64::new(text.len() as u64),
         };
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
             let Ok(rec) = serde_json::from_str::<Record>(line) else { continue };
@@ -136,9 +142,30 @@ impl Session {
         if self.ephemeral {
             return Ok(());
         }
+        let before = file_len(&self.file);
         let mut f = OpenOptions::new().create(true).append(true).open(&self.file)?;
         writeln!(f, "{}", serde_json::to_string(rec)?)?;
+        drop(f);
+        // only our own line was added: the file is still the one read; otherwise leave it to be read again
+        if before == self.seen.load(Ordering::Relaxed) {
+            self.seen.store(file_len(&self.file), Ordering::Relaxed);
+        }
         Ok(())
+    }
+
+    /// Reads the session again when another program (the app) wrote to it since it was read or
+    /// written here; returns whether it did.
+    pub fn reload_if_changed(&mut self) -> Result<bool> {
+        if self.ephemeral || !self.file.is_file() || file_len(&self.file) == self.seen.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        let dir = self.file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let fresh = Session::open(&dir, &self.id)?;
+        self.history = fresh.history;
+        self.title = fresh.title;
+        self.turn = self.turn.max(fresh.turn);
+        self.seen.store(fresh.seen.load(Ordering::Relaxed), Ordering::Relaxed);
+        Ok(true)
     }
 
     pub fn push(&mut self, m: Message) -> Result<()> {
@@ -221,6 +248,10 @@ struct Saved {
     path: PathBuf,
     existed: bool,
     backup: String,
+}
+
+fn file_len(path: &Path) -> u64 {
+    fs::metadata(path).map(|m| m.len()).unwrap_or(0)
 }
 
 /// [history] without assistant tool calls whose results never came (and anything after them).
@@ -359,6 +390,31 @@ mod tests {
         assert_eq!(list(dir.path())[0].title, "Title");
         assert_eq!(search(dir.path(), "AGAIN").len(), 1);
         assert!(search(dir.path(), "again nothing").is_empty());
+    }
+
+    #[test]
+    fn what_another_program_appends_is_read_before_the_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Session::create(dir.path(), Path::new("/w"), "m", false).unwrap();
+        s.push(Message::user("hello")).unwrap();
+        assert!(!s.reload_if_changed().unwrap(), "our own lines are not a change");
+        // the app's lines: messages in the same format, and records of its own that are skipped
+        let mut f = OpenOptions::new().append(true).open(&s.file).unwrap();
+        writeln!(f, r#"{{"t":"msg","m":{{"role":"assistant","content":"","tool_calls":[{{"id":"gui-1","name":"run_command","arguments":"{{\"command\":\"ls\"}}"}}]}}}}"#).unwrap();
+        writeln!(f, r#"{{"t":"msg","m":{{"role":"tool","tool_call_id":"gui-1","name":"run_command","content":"a.txt"}}}}"#).unwrap();
+        writeln!(f, r#"{{"t":"gui","from":0,"hist":3,"messages":[{{"id":0,"role":"user","text":"hello"}}]}}"#).unwrap();
+        writeln!(f, r#"{{"t":"gui_meta","provider":null,"model":null,"ref":null}}"#).unwrap();
+        writeln!(f, r#"{{"t":"title","title":"From the app"}}"#).unwrap();
+        drop(f);
+        assert!(s.reload_if_changed().unwrap());
+        assert_eq!(s.history.len(), 3);
+        assert!(matches!(&s.history[1], Message::Assistant { tool_calls, .. } if tool_calls[0].arguments == r#"{"command":"ls"}"#));
+        assert_eq!(s.title, "From the app");
+        assert!(!s.reload_if_changed().unwrap());
+        s.push(Message::user("next")).unwrap();
+        assert!(!s.reload_if_changed().unwrap());
+        assert_eq!(Session::open(dir.path(), &s.id).unwrap().history.len(), 4);
+        assert_eq!(list(dir.path())[0].messages, 4);
     }
 
     #[test]

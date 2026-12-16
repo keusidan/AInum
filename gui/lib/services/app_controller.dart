@@ -64,6 +64,7 @@ import 'model_manager.dart';
 import 'preview_server.dart';
 import 'chat_handle.dart';
 import 'cli_keys.dart';
+import 'cli_sessions.dart';
 import 'cli_settings_file.dart';
 import 'local_server.dart';
 import 'provider_store.dart';
@@ -355,6 +356,12 @@ class AppController extends ChangeNotifier {
     );
     final history = await ConversationDatabase.open(
       supportDirectory: supportDirectory,
+      // every conversation is kept in the command line's sessions folder too, so either side can go on with it
+      cli: (support) => CliSessions.detect(
+        support: support,
+        androidWorkspace: Host.isAndroid ? workspace : null,
+        workspace: workspace,
+      ),
     );
     final updates = updateService ?? UpdateService(settings, foreground: foreground);
     final cloud = CloudEngine(const _NoProvider());
@@ -790,7 +797,11 @@ class AppController extends ChangeNotifier {
       _lifecycle = AppLifecycleListener(
         onPause: () => unawaited(_saveKv()),
         // the command line may have changed the shared model settings meanwhile
-        onResume: () => unawaited(providers.reloadFromCli()),
+        onResume: () {
+          unawaited(providers.reloadFromCli());
+          // and may have gone on with a conversation
+          unawaited(syncCliSessions());
+        },
       );
     } catch (e) {
       debugPrint('no lifecycle events: $e');
@@ -813,6 +824,9 @@ class AppController extends ChangeNotifier {
     // the model lists that are missing or old are read in the background
     unawaited(autoReadModelLists().catchError((Object e) => debugPrint('could not read the model lists: $e')));
     try {
+      // what the command line wrote while the app was closed
+      await syncCliSessions();
+      _watchCliSessions();
       await refreshConversations();
       final item = conversations.where((c) => c.generating).firstOrNull;
       if (item != null) {
@@ -1439,6 +1453,59 @@ class AppController extends ChangeNotifier {
     return ConversationSearch.find(history, conversations, query);
   }
 
+  /// Takes in what the command line changed in its sessions (see [ConversationDatabase.syncFromCli]);
+  /// the conversation on screen is shown again when it changed and is not answering.
+  Future<void> syncCliSessions() {
+    if (history.cli == null) return Future.value();
+    final done = _writer.then((_) async {
+      try {
+        final busy = {
+          for (final s in _sessions)
+            if (s.id != null && s.chat.isRunning) s.id!,
+        };
+        final changed = await history.syncFromCli(busy: busy);
+        if (changed.isEmpty) return;
+        final open = _current;
+        final id = open.id;
+        if (id != null && changed.contains(id) && !open.chat.isRunning) {
+          final snapshot = await history.get(id);
+          if (snapshot != null) {
+            open.chat.restore(snapshot);
+          } else {
+            // the command line removed it
+            newConversation();
+          }
+        }
+        await refreshConversations();
+      } catch (e) {
+        debugPrint('could not read the command line sessions: $e');
+      }
+    });
+    _writer = done;
+    return done;
+  }
+
+  StreamSubscription<FileSystemEvent>? _cliWatch;
+  Timer? _cliWatchDelay;
+
+  /// A PC's command line can run beside the app: its sessions folder is watched, and read shortly
+  /// after it changes.
+  void _watchCliSessions() {
+    final cli = history.cli;
+    if (cli == null || !_isDesktop) return;
+    unawaited(() async {
+      try {
+        await cli.dir.create(recursive: true);
+        _cliWatch = cli.dir.watch().listen((_) {
+          _cliWatchDelay?.cancel();
+          _cliWatchDelay = Timer(const Duration(milliseconds: 800), () => unawaited(syncCliSessions()));
+        }, onError: (Object e) => debugPrint('cannot watch the sessions folder: $e'));
+      } catch (e) {
+        debugPrint('cannot watch the sessions folder: $e');
+      }
+    }());
+  }
+
   Future<void> refreshConversations() async {
     conversations = await history.list();
     notifyListeners();
@@ -1858,6 +1925,8 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _cliWatchDelay?.cancel();
+    unawaited(_cliWatch?.cancel());
     _lifecycle?.dispose();
     chat.removeListener(_syncForeground);
     chat.dispose();

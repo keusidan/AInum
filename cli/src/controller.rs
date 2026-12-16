@@ -553,6 +553,12 @@ impl Controller {
         text.push_str(&files);
         let agent = agents::select(input, has_attachments, &self.settings.agent, self.last_agent);
         self.last_agent = Some(agent);
+        // the app may have gone on with this conversation meanwhile
+        match self.session.reload_if_changed() {
+            Ok(true) => self.ui.notice(Level::Info, "This session was continued elsewhere (the app); going on from there"),
+            Ok(false) => {}
+            Err(e) => self.ui.notice(Level::Warn, &format!("cannot read the session again: {e}")),
+        }
         if let Err(e) = self.session.next_turn() {
             return Outcome::Failed(format!("cannot save the session: {e}"));
         }

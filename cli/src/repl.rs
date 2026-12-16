@@ -35,7 +35,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/undo", "Restore the files changed in the last turn"),
     ("/new", "Start a new session"),
     ("/sessions", "List sessions (/sessions <word> to search)"),
-    ("/resume", "Open a session (/resume <id>)"),
+    ("/resume", "Open a session (/resume <id>; with no id, list them)"),
     ("/export", "Export the conversation as Markdown (/export file.md)"),
     ("/add-dir", "Add a working folder"),
     ("/permissions", "Show the mode and rules"),
@@ -360,13 +360,19 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                 }
             }
         }
+        "/resume" if rest.is_empty() => {
+            // every session to pick from (the app's too), not just this folder's newest
+            let list = session::list(&c.paths.sessions_dir());
+            if list.is_empty() {
+                println!("{}", muted("No sessions yet"));
+            }
+            for i in list.into_iter().take(20) {
+                println!("  {} {} {}", accent(&i.id), pad(&i.title, 40), faint(&format!("messages: {} · {}", i.messages, i.cwd)));
+            }
+            println!("{}", faint("Open one with /resume <id>"));
+        }
         "/resume" => {
-            let id = if rest.is_empty() {
-                Session::latest(&c.paths.sessions_dir(), &c.cwd).ok_or_else(|| anyhow::anyhow!("no sessions in this folder"))?
-            } else {
-                rest.to_string()
-            };
-            c.session = Session::open(&c.paths.sessions_dir(), &id)?;
+            c.session = Session::open(&c.paths.sessions_dir(), rest)?;
             println!("{} {} (messages: {})", muted("Session"), c.session.title, c.session.history.len());
             for m in c.session.history.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev() {
                 let (who, t) = match m {

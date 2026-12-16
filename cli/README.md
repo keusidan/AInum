@@ -63,7 +63,7 @@ git diff | ainum -p "この差分をレビューして" --output-format json
 日本語の入力中は、文字キーをどこにも割り当てていません（入力が空のときの `?` を除く）。幅は表示幅で数えます。
 
 画面の中で選ぶもの（どれも同じ一覧の部品で、`/` で絞り込み、Enter で決定、Esc で戻る）:
-`/model`（最近使ったものが先。Enter はこの実行だけ、Ctrl+S は既定として保存）・`/provider`（接続の確認 `t`、一覧の更新 `r`、キー `k`、URL `e`、追加 `a`。キーは伏せ字で貼り付け、`secrets.json` にだけ保存）・`/settings`（Models | Chat & Coding | Appearance | Data & Privacy | Sharing | Advanced & About。Tab でユーザー／プロジェクトの保存先。信頼していないプロジェクトには、送り先や実行するものを決める設定は書けません）・`/permissions`・`/status`・`/sessions`（再開）・`/share`（共有の承認と管理。下の「キーを渡さずに共有する」）。
+`/model`（最近使ったものが先。Enter はこの実行だけ、Ctrl+S は既定として保存）・`/provider`（接続の確認 `t`、一覧の更新 `r`、キー `k`、URL `e`、追加 `a`。キーは伏せ字で貼り付け、`secrets.json` にだけ保存）・`/settings`（Models | Chat & Coding | Appearance | Data & Privacy | Sharing | Advanced & About。Tab でユーザー／プロジェクトの保存先。信頼していないプロジェクトには、送り先や実行するものを決める設定は書けません）・`/permissions`・`/status`・`/sessions`・`/resume`（再開。GUI の会話も同じ一覧に並び、どちらで続けても同じ会話になります）・`/share`（共有の承認と管理。下の「キーを渡さずに共有する」）。
 
 端末だけの設定（`ainum config set ui.tui false`、`/settings` の Appearance でも）:
 
