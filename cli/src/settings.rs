@@ -217,11 +217,13 @@ pub fn persist(path: &Path, key: &str, value: Value) -> Result<()> {
     let mut check = serde_json::to_value(Settings::default())?;
     merge(&mut check, doc.clone());
     serde_json::from_value::<Settings>(check).with_context(|| format!("the value of {key} has the wrong shape"))?;
-    let toml_value: toml::Value = serde_json::from_value(strip_nulls(doc))?;
+    // the file keeps its comments and layout where the values did not change
+    let old = std::fs::read_to_string(path).unwrap_or_default();
+    let text = crate::settings_text::rewrite(&old, &strip_nulls(doc))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, toml::to_string_pretty(&toml_value)?)?;
+    std::fs::write(path, text)?;
     Ok(())
 }
 

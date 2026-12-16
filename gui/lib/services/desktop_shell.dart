@@ -36,7 +36,11 @@ class DesktopShellSettings {
 
   /// Docker Hub's official Ubuntu image: the same system the Android environment has.
   static const defaultImage = 'ubuntu:24.04';
-  static const defaultContainer = 'arce-workspace';
+  static const defaultContainer = 'ainum-workspace';
+
+  /// The container's name before it was [defaultContainer]. Settings saved then keep it, so an
+  /// existing container (with what was installed in it) stays in use.
+  static const legacyContainer = 'arce-workspace';
 
   /// Run commands inside the container (true) or on the PC itself (false).
   final bool sandbox;

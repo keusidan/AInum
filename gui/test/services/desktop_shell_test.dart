@@ -45,7 +45,7 @@ void main() {
   group('in the container', () {
     test('it is made with the workspace at /workspace and nothing else of the PC, and without a network when off', () {
       final args = DesktopShell.createArguments(const DesktopShellSettings(), '/home/me/ws');
-      expect(args, containsAllInOrder(['run', '-d', '--name', 'arce-workspace', '-v', '/home/me/ws:/workspace', '-w', '/workspace']));
+      expect(args, containsAllInOrder(['run', '-d', '--name', 'ainum-workspace', '-v', '/home/me/ws:/workspace', '-w', '/workspace']));
       expect(args.where((a) => a == '-v'), hasLength(1), reason: 'one folder of the PC only');
       expect(args, isNot(contains('--network')));
       expect(args.sublist(args.length - 3), ['ubuntu:24.04', 'sleep', 'infinity']);
@@ -54,7 +54,7 @@ void main() {
 
     test('a command names its secrets but never their values, and is stopped inside by timeout', () {
       final args = DesktopShell.execArguments(const DesktopShellSettings(), 'echo hi', '/workspace/app', 30, ['GH_TOKEN']);
-      expect(args, containsAllInOrder(['exec', '-i', '-w', '/workspace/app', '-e', 'GH_TOKEN', 'arce-workspace', 'timeout', '-s', 'KILL', '30', 'sh', '-c', 'echo hi']));
+      expect(args, containsAllInOrder(['exec', '-i', '-w', '/workspace/app', '-e', 'GH_TOKEN', 'ainum-workspace', 'timeout', '-s', 'KILL', '30', 'sh', '-c', 'echo hi']));
     });
 
     test('the engine is found, the container is made the first time, and the value of a secret goes in the environment only', () async {

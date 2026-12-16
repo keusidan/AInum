@@ -1144,6 +1144,16 @@ class AppSettings {
     'desktopDangerPatterns': desktopDangerPatterns,
   };
 
+  /// The settings that differ from the defaults, as the table `gui` of the command line's file keeps
+  /// them: a missing value reads as its default, so the file holds only what was changed.
+  Map<String, dynamic> toChangedJson() {
+    final defaults = const AppSettings().toJson();
+    return {
+      for (final e in toJson().entries)
+        if (jsonEncode(e.value) != jsonEncode(defaults[e.key])) e.key: e.value,
+    };
+  }
+
   /// Unknown, missing or wrongly typed values fall back to the defaults, so older or damaged
   /// saves keep loading (one bad value must not reset everything else).
   factory AppSettings.fromJson(Map<String, Object?> json) {
@@ -1539,7 +1549,10 @@ class SettingsStore extends ChangeNotifier {
     final raw = store._prefs.getString(_key);
     if (raw != null) {
       try {
-        store._value = AppSettings.fromJson((jsonDecode(raw) as Map).cast());
+        final saved = (jsonDecode(raw) as Map).cast<String, Object?>();
+        // an install from before the container's name changed keeps the container it has
+        saved.putIfAbsent('desktopContainerName', () => DesktopShellSettings.legacyContainer);
+        store._value = AppSettings.fromJson(saved);
       } catch (_) {
         // a damaged save must not block the app; the defaults apply
       }
@@ -1632,7 +1645,7 @@ class SettingsStore extends ChangeNotifier {
     Future<void> run() async {
       while (_guiDirty) {
         _guiDirty = false;
-        final json = _value.toJson();
+        final json = _value.toChangedJson();
         for (var attempt = 0; attempt < 3; attempt++) {
           try {
             final read = await file.read();

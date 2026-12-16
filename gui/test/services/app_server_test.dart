@@ -185,6 +185,10 @@ void main() {
       expect(store.value.maxTokens, 1234);
       expect(server.text, contains('[gui]'));
       expect(server.text, contains('maxTokens = 1234'));
+      final gui = CliSettings.parse(server.text!).gui!;
+      expect(gui.containsKey('thinking'), isFalse, reason: 'a value left at its default is not written');
+      expect(gui['desktopContainerName'], 'arce-workspace', reason: 'an older install keeps its container');
+      expect(store.value.desktopContainerName, 'arce-workspace');
       expect(CliSettings.parse(server.text!).model, 'a|b', reason: 'the command line\'s own keys stay');
       expect(server.secrets['gui.github'], 'ghp-old');
       final prefs = await SharedPreferences.getInstance();
@@ -202,6 +206,18 @@ void main() {
       final again = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
       expect(again.githubToken, '');
       expect(again.value.maxTokens, 999);
+    });
+
+    test('a new install writes only what was changed, and its container has the new name', () async {
+      SharedPreferences.setMockInitialValues({});
+      final server = FakeServer()..text = 'model = "a|b"\n';
+      final client = await AppServerClient.open(server);
+      final store = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+      expect(store.value.desktopContainerName, 'ainum-workspace');
+      await store.update((s) => s.copyWith(maxTokens: 777));
+      expect(CliSettings.parse(server.text!).gui, {'maxTokens': 777});
+      final again = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+      expect(jsonEncode(again.value.toJson()), jsonEncode(store.value.toJson()), reason: 'the defaults fill the rest');
     });
 
     test('a change made in the file reaches the app', () async {
@@ -263,10 +279,19 @@ void main() {
     final after = CliSettings.parse(File('${home.path}/config/settings.toml').readAsStringSync());
     expect(after.model, 'x|y');
     expect(after.gui?['maxTokens'], 4321);
-    expect(after.gui?['desktopDangerPatterns'], store.value.desktopDangerPatterns);
+    expect(after.gui?.containsKey('desktopDangerPatterns'), isFalse, reason: 'defaults are not written');
     final again = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
     expect(jsonEncode(again.value.toJson()), jsonEncode(store.value.toJson()));
     expect(again.githubToken, 'ghp-test');
+
+    // a comment written by hand survives a change made in the app, and the table `gui` stays last
+    final file = File('${home.path}/config/settings.toml');
+    file.writeAsStringSync('# my note\n${file.readAsStringSync()}');
+    await again.update((s) => s.copyWith(maxTokens: 5555));
+    final text = file.readAsStringSync();
+    expect(text, startsWith('# my note\nmodel = "x|y"'));
+    expect(text.substring(text.lastIndexOf('[')), startsWith('[gui]'));
+    expect(CliSettings.parse(text).gui?['maxTokens'], 5555);
   }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
 
   test('on Android the app starts the command line with the home of the Linux environment', () {

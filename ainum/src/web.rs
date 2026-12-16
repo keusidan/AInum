@@ -376,6 +376,12 @@ async fn put_settings(State(s): State<Arc<Shared>>, body: Body) -> Response {
         return (StatusCode::BAD_REQUEST, format!("not TOML: {e}")).into_response();
     }
     let file = s.paths.settings_file();
+    // the file keeps its comments and layout where the values did not change
+    let current = std::fs::read_to_string(&file).ok();
+    let text = match arce::settings_text::rewrite_text(current.as_deref(), &text) {
+        Ok(t) => t,
+        Err(e) => return (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+    };
     let result = write_settings(&file, &text);
     match result {
         Ok(meta) => axum::Json(serde_json::json!({ "stamp": stamp(&meta) })).into_response(),

@@ -231,8 +231,9 @@ class CliSettings {
     ];
   }
 
-  /// The whole file as TOML text. Every key the app does not share is written as it was read
-  /// (comments and the order of the lines are not kept: the command line does not keep them either).
+  /// The whole file as TOML text. Every key the app does not share is written as it was read.
+  /// Comments and the order of the lines are not kept here; the command line, which writes the file,
+  /// keeps them for every part whose values did not change.
   String encode() => TomlDocument.fromMap(_withoutNulls(_doc) as Map).toString();
 
   // ---------------------------------------------------------------------------------------------

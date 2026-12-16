@@ -8,7 +8,9 @@
 //!
 //! * `initialize` → `{protocolVersion, version, settingsPath, dataDir, secretsBackend}`
 //! * `settings/read` → `{path, text, revision}` (`text` and `revision` are null when there is no file)
-//! * `settings/write` `{text, baseRevision}` → `{revision}`. The text must be TOML. When the file is no
+//! * `settings/write` `{text, baseRevision}` → `{revision}`. The text must be TOML. The file is changed
+//!   to read as it, keeping the comments and layout of the parts whose values did not change (the
+//!   revision is the file's as written). When the file is no
 //!   longer the one `baseRevision` names (null: no file), nothing is written and the error
 //!   [`CONFLICT`] carries the file as it is now in `data` (`{text, revision}`).
 //! * `secrets/backend` → `{backend}` (`keyring` or `file`)
@@ -227,6 +229,10 @@ impl Handler {
                 data: Some(json!({"text": current, "revision": now})),
             });
         }
+        // the file keeps its comments and layout where the values did not change
+        let current = std::fs::read_to_string(&path).ok();
+        let text =
+            crate::settings_text::rewrite_text(current.as_deref(), text).map_err(|e| RpcError::new(INVALID_SETTINGS, format!("{e:#}")))?;
         write_atomic(&path, text.as_bytes()).map_err(|e| RpcError::new(IO_ERROR, format!("{}: {e}", path.display())))?;
         let revision = revision_of(text.as_bytes());
         self.seen.lock().unwrap_or_else(|p| p.into_inner()).settings = Some(revision.clone());

@@ -192,6 +192,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "toml",
+ "toml_edit",
  "unicode-segmentation",
  "unicode-width",
  "url",
@@ -3263,6 +3264,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

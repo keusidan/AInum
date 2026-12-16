@@ -38,6 +38,8 @@ similar = "2"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = "0.7"
 toml = "1.2.1"
+# rewrites settings.toml in place, keeping the comments and layout a person wrote (settings_text.rs)
+toml_edit = "0.25.19"
 unicode-width = "0.2.3"
 url = "2"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
