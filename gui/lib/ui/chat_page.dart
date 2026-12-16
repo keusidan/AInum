@@ -11,6 +11,7 @@ import '../core/attachments.dart';
 import '../core/chat_controller.dart';
 import '../core/generation.dart' show FinishReason;
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
@@ -600,7 +601,9 @@ class _Welcome extends StatelessWidget {
             Text('AInum', style: ts(context, 30, weight: FontWeight.w800, letterSpacing: .6, color: context.isDark ? const Color(0xFFC9C9C9) : c.ink.withValues(alpha: .8))),
             const SizedBox(height: 14),
             Text(
-              'ローカルのモデルや、OpenAI 互換の API につないで使います。\n下の入力欄に、聞きたいことを書いてください。',
+              Host.web
+                  ? 'OpenAI 互換の API につないで使います。設定の「モデル」でプロバイダを追加してください。\n下の入力欄に、聞きたいことを書いてください。'
+                  : 'ローカルのモデルや、OpenAI 互換の API につないで使います。\n下の入力欄に、聞きたいことを書いてください。',
               style: ts(context, 14, color: c.faint, height: 1.9),
             ),
           ]),

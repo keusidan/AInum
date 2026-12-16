@@ -241,7 +241,7 @@ class EnginePill extends StatelessWidget {
           // an online model answering means the device model is not what the user is waiting for
           final online = app.providers.active != null;
           loaded = online || app.models.isLoaded;
-          label = online ? app.modelLabelFor(null) : (app.models.isLoaded ? (app.models.loadedName ?? 'ローカルモデル') : 'ローカルモデル未接続');
+          label = online ? app.modelLabelFor(null) : (app.models.isLoaded ? app.localModelLabel : (Host.web ? 'モデル未設定' : 'ローカルモデル未接続'));
         }
         final failed = onChat && app.chat.state.error != null;
         final dot = failed ? c.red : (loaded ? c.green : c.faint);

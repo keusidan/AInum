@@ -1384,6 +1384,10 @@ class AppController extends ChangeNotifier {
   /// True when replies go to a provider outside this device.
   bool get usingCloud => providers.isCloud;
 
+  /// The name shown for the device model: the loaded one's, else 「ローカルモデル」. The browser version has no
+  /// device model, so there it says that no model is set.
+  String get localModelLabel => Host.web ? 'モデル未設定' : (models.loadedName ?? 'ローカルモデル');
+
   /// What the chat shows above the composer: who will answer, and whether it leaves the device.
   String get engineLabel {
     final config = providers.active;
@@ -1391,6 +1395,7 @@ class AppController extends ChangeNotifier {
       return '${config.label} · ${providers.activeModelId}（外部送信）';
     }
     if (providers.isCloud) return 'プロバイダの設定が未完了です';
+    if (Host.web) return 'モデル未設定 · デモ応答のみ';
     return engine.isLoaded
         ? '${models.loadedName ?? 'ローカルモデル'} · ${models.backend ?? ''}'
         : 'ローカルモデル未接続 · デモ応答のみ';
@@ -1687,12 +1692,12 @@ class AppController extends ChangeNotifier {
       final parsed = CodingSettings.parseRef(ref);
       if (parsed != null) {
         final (providerId, modelId) = parsed;
-        return providerId == CodingSettings.localProvider ? (models.loadedName ?? 'ローカルモデル') : modelId;
+        return providerId == CodingSettings.localProvider ? localModelLabel : modelId;
       }
       return ref;
     }
     if (providers.active != null) return providers.activeModelId;
-    return providers.isCloud ? '未設定' : (models.loadedName ?? 'ローカルモデル');
+    return providers.isCloud ? '未設定' : localModelLabel;
   }
 
   /// What the screen shows for the model in use: the conversation's own choice, or the app's.
@@ -1701,7 +1706,7 @@ class AppController extends ChangeNotifier {
       final parsed = CodingSettings.parseRef(ref);
       if (parsed != null) {
         final (providerId, modelId) = parsed;
-        if (providerId == CodingSettings.localProvider) return models.loadedName ?? 'ローカルモデル';
+        if (providerId == CodingSettings.localProvider) return localModelLabel;
         final config = providers.byId(providerId);
         return '${config == null ? providerId : (config.label.isEmpty ? config.id : config.label)} · $modelId';
       }
@@ -1709,7 +1714,7 @@ class AppController extends ChangeNotifier {
     }
     final config = providers.active;
     if (config != null) return '${config.label.isEmpty ? config.id : config.label} · ${providers.activeModelId}';
-    return providers.isCloud ? 'プロバイダの設定が未完了' : (models.loadedName ?? 'ローカルモデル');
+    return providers.isCloud ? 'プロバイダの設定が未完了' : localModelLabel;
   }
 
   /// Chooses the model the conversation on the screen answers with: [ref] in the `provider|model`

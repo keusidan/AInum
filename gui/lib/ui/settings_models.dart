@@ -183,7 +183,7 @@ class _ModelList extends StatelessWidget {
     final store = app.providers;
     final coding = s.coding;
     final providers = store.providers;
-    final active = store.isCloud ? '${store.active?.label ?? store.activeId} · ${store.activeModelId}' : 'ローカルモデル';
+    final active = store.isCloud ? '${store.active?.label ?? store.activeId} · ${store.activeModelId}' : app.localModelLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

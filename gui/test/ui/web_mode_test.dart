@@ -40,6 +40,19 @@ void main() {
     expect(find.byKey(const ValueKey('nav-models')), findsNothing);
   });
 
+  testWidgets('the chat never speaks of a device model: no model is set until a provider is added', (tester) async {
+    setSize(tester, const Size(1280, 800));
+    final app = await makeApp(tester);
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+    expect(app.localModelLabel, 'モデル未設定');
+    expect(app.engineLabel, 'モデル未設定 · デモ応答のみ');
+    expect(app.modelLabelFor(null), 'モデル未設定');
+    expect(find.textContaining('ローカルモデル'), findsNothing);
+    expect(find.textContaining('ローカルのモデル'), findsNothing);
+    expect(find.textContaining('モデル未設定'), findsWidgets);
+  });
+
   testWidgets('wide: the history sidebar has no モデル管理', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);

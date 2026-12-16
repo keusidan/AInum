@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../ai/model_tree.dart';
 import '../core/coding_plan.dart';
 import '../services/app_controller.dart';
+import '../services/host.dart';
 import '../services/settings.dart';
 import 'arce_text_field.dart';
 import 'model_tree_view.dart';
@@ -684,9 +685,9 @@ class ModelRefField extends StatelessWidget {
   final String title;
   final double width;
 
-  static const _roots = [
-    TreeLeaf('', '未選択'),
-    TreeLeaf('${CodingSettings.localProvider}|', 'ローカルモデル'),
+  static List<TreeLeaf> get _roots => [
+    const TreeLeaf('', '未選択'),
+    if (!Host.web) const TreeLeaf('${CodingSettings.localProvider}|', 'ローカルモデル'),
   ];
 
   String _label() {
@@ -694,7 +695,7 @@ class ModelRefField extends StatelessWidget {
     final parsed = CodingSettings.parseRef(value);
     if (parsed == null) return value;
     final (providerId, model) = parsed;
-    if (providerId == CodingSettings.localProvider) return 'ローカルモデル';
+    if (providerId == CodingSettings.localProvider) return app.localModelLabel;
     final provider = app.providers.byId(providerId);
     return '${provider == null ? providerId : (provider.label.isEmpty ? provider.id : provider.label)} · $model';
   }

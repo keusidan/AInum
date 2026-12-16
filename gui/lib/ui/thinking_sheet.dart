@@ -76,7 +76,7 @@ class ThinkingSheet extends StatelessWidget {
               Expanded(child: Text('思考', style: ts(context, 14, weight: FontWeight.w700))),
             ]),
             const SizedBox(height: 2),
-            Text(cloud ? '${provider.label.isEmpty ? provider.id : provider.label} · ${model.id}' : 'ローカルモデル', style: ts(context, 12, color: c.muted)),
+            Text(cloud ? '${provider.label.isEmpty ? provider.id : provider.label} · ${model.id}' : app.localModelLabel, style: ts(context, 12, color: c.muted)),
             const SizedBox(height: 14),
             if (cloud) ..._online(context, provider, model) else ..._local(context, s),
             const SizedBox(height: 6),
