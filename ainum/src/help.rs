@@ -1,4 +1,5 @@
-//! `ainum --help`: arce's own help, then a short "Add to PATH" section for this install.
+//! `ainum --help`: arce's own help, then the launcher's commands and a short "Add to PATH" section
+//! for this install.
 //!
 //! arce's parser prints its help and ends the process, so the help is produced by a second run of
 //! this same program with [`AS_ARCE`] set (which makes it plain `arce` for that one run), and the
@@ -29,6 +30,16 @@ pub fn section(text: &str, color: bool) -> String {
     }
 }
 
+/// The commands this launcher handles itself (they are not in arce's own list).
+pub const LAUNCHER_COMMANDS: &str = "Launcher commands:
+  gui     Start the installed GUI app
+  web     Serve the browser version of the app on this computer
+  update  Replace this program with the latest release (--check only checks)
+  path    Show this program's folder and whether it is on PATH (--add adds it)
+  relay   Run the collaboration relay
+Each of them takes --help.
+";
+
 /// Runs `ainum <arg>` as arce and prints its output followed by the section. Returns the exit code
 /// or `None` when the second run could not be started.
 pub fn run(arg: &OsString) -> Option<i32> {
@@ -52,6 +63,8 @@ pub fn run(arg: &OsString) -> Option<i32> {
     let _ = stdout.write_all(&out.stdout);
     let code = out.status.code().unwrap_or(1);
     if code == 0 {
+        let _ = writeln!(stdout);
+        let _ = stdout.write_all(section(LAUNCHER_COMMANDS, color).as_bytes());
         if let Ok(st) = crate::path::current_status() {
             let _ = writeln!(stdout);
             let _ = stdout.write_all(section(&crate::path::help_section(&st), color).as_bytes());
@@ -64,6 +77,13 @@ pub fn run(arg: &OsString) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_commands_are_all_listed() {
+        for c in ["gui", "web", "update", "path", "relay"] {
+            assert!(LAUNCHER_COMMANDS.lines().any(|l| l.trim_start().starts_with(c)), "{c}");
+        }
+    }
 
     #[test]
     fn section_heading_is_styled_only_with_colour() {

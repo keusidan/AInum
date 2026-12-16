@@ -9,7 +9,7 @@
 //! * `ainum web` serves the browser version of the app on this computer (`web.rs`),
 //! * `ainum relay` runs the collaboration relay in this process (`ainum_relay::serve`),
 //! * `ainum path [--add]` shows (or adds) this program's folder on PATH,
-//! * `ainum --help` prints arce's help followed by how to put this install on PATH,
+//! * `ainum --help` prints arce's help, then the launcher commands and how to put this install on PATH,
 //! * `ainum --version` prints the version of this launcher.
 //!
 //! Everything else, including `ainum -p "..."`, goes to `arce` untouched. A copy of this binary named
@@ -48,7 +48,10 @@ async fn main() {
             None => arce::cli::main_entry().await,
         },
         Route::Doctor => {
-            doctor::print();
+            // `ainum doctor --help` shows only the help, without the report
+            if !args.iter().skip(2).any(|a| a == "--help" || a == "-h") {
+                doctor::print();
+            }
             // arce's own `doctor` (settings, keys, connections) follows, with its own flags.
             arce::cli::main_entry().await
         }

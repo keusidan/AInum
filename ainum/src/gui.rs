@@ -252,8 +252,24 @@ pub fn download_hint(os: Os) -> String {
     s
 }
 
+const USAGE: &str = "Usage: ainum gui [ARGS]...
+
+  Starts the installed GUI app and returns at once (the app keeps running on its own).
+  Any arguments are passed to the app.
+  Set AINUM_GUI to the app's path if it is installed somewhere non-standard.";
+
+/// Whether `ainum gui` was asked for its help (only the first argument counts, so the app can still
+/// get `--help` after other arguments).
+pub fn wants_help(args: &[OsString]) -> bool {
+    args.first().is_some_and(|a| a == "--help" || a == "-h")
+}
+
 /// `ainum gui [args]`: starts the app and returns at once (the app keeps running on its own).
 pub fn run(args: &[OsString]) -> i32 {
+    if wants_help(args) {
+        println!("{USAGE}");
+        return 0;
+    }
     let os = Os::current();
     let Some(found) = find_installed() else {
         eprintln!("{}", download_hint(os));
@@ -311,6 +327,15 @@ fn detach(cmd: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_is_asked_only_by_the_first_argument() {
+        let v = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(wants_help(&v(&["--help"])));
+        assert!(wants_help(&v(&["-h"])));
+        assert!(!wants_help(&v(&[])));
+        assert!(!wants_help(&v(&["--x", "--help"])));
+    }
 
     fn env() -> Env {
         Env {
