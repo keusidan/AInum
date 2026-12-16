@@ -897,12 +897,15 @@ class AdvancedSettings extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('アップデート'),
             if (Host.web)
-              const SettingsCard(children: [
+              SettingsCard(children: [
                 SettingRow(
-                  key: ValueKey('update-web-note'),
-                  title: 'ブラウザ版',
-                  subtitle: '開くたびに最新版を読み込みます',
-                  trailing: SizedBox.shrink(),
+                  key: const ValueKey('update-web-note'),
+                  title: '現在のバージョン',
+                  subtitle: 'ブラウザ版は、開くたびに最新版を読み込みます',
+                  trailing: ListenableBuilder(
+                    listenable: app.updates,
+                    builder: (context, _) => Text('v${app.updates.currentVersion ?? '—'}', key: const ValueKey('update-web-version'), style: ts(context, 12, weight: FontWeight.w600)),
+                  ),
                   last: true,
                 ),
               ])

@@ -83,6 +83,8 @@ void main() {
     app.openSettings(settingsPage('adv').section);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('update-web-note'), skipOffstage: false), findsOneWidget);
+    // the browser version shows which version is running, like the apps do
+    expect(find.descendant(of: find.byKey(const ValueKey('update-web-note'), skipOffstage: false), matching: find.text('v0.4.0', skipOffstage: false)), findsOneWidget);
     expect(find.text('自動で確認する', skipOffstage: false), findsNothing);
     expect(find.text('ダウンロード', skipOffstage: false), findsNothing);
   });

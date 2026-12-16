@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ import '../services/host.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
+import 'greeting.dart';
 import 'provider_widgets.dart' show pickChatModel;
 import 'shell_parts.dart';
 import 'svg_icons.dart';
@@ -583,8 +585,16 @@ Widget _resumeActions(AppController app) => Row(
 
 /// The first screen of an empty conversation: the name, and two lines about what to do. It sits a fifth of the
 /// way down, to the left, like the first line of a page.
-class _Welcome extends StatelessWidget {
+class _Welcome extends StatefulWidget {
   const _Welcome();
+
+  @override
+  State<_Welcome> createState() => _WelcomeState();
+}
+
+class _WelcomeState extends State<_Welcome> {
+  // chosen once, so the line does not change while the screen is shown
+  final String _greeting = greetingFor(greetingClock(), math.Random().nextInt(1 << 16));
 
   @override
   Widget build(BuildContext context) {
@@ -599,7 +609,9 @@ class _Welcome extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text('AInum', style: ts(context, 30, weight: FontWeight.w800, letterSpacing: .6, color: context.isDark ? const Color(0xFFC9C9C9) : c.ink.withValues(alpha: .8))),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
+            Text(_greeting, key: const ValueKey('welcome-greeting'), style: ts(context, 18, weight: FontWeight.w600, color: c.ink.withValues(alpha: .75), height: 1.5)),
+            const SizedBox(height: 12),
             Text(
               Host.web
                   ? 'OpenAI 互換の API につないで使います。設定の「モデル」でプロバイダを追加してください。\n下の入力欄に、聞きたいことを書いてください。'
