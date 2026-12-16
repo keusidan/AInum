@@ -212,10 +212,11 @@ jobs:
         if: matrix.android
         shell: bash
         run: |
-          out="$(file "target/$TARGET/release/ainum")"
+          # -b leaves the path out of the answer (it has "android" in it whatever the file is)
+          out="$(file -b "target/$TARGET/release/ainum")"
           echo "$out"
-          grep -q 'ARM aarch64' <<< "$out" && grep -qi 'android' <<< "$out" \
-            || { echo "::error::not an aarch64 Android program"; exit 1; }
+          grep -q 'ARM aarch64' <<< "$out" && grep -q '/system/bin/linker64' <<< "$out" \
+            || { echo "::error::not an aarch64 Android program (its loader is not /system/bin/linker64)"; exit 1; }
 
       - name: Package (tar.gz)
         if: matrix.os_word != 'windows'
