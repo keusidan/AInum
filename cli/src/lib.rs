@@ -19,6 +19,7 @@ pub mod presets;
 pub mod repl;
 pub mod secrets;
 pub mod session;
+pub mod session_files;
 pub mod settings;
 pub mod settings_text;
 pub mod share;

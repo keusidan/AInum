@@ -47,6 +47,11 @@ const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
 /// The largest settings file accepted.
 const MAX_SETTINGS: usize = 1024 * 1024;
 
+/// The largest message (and frame) taken on the app-server WebSocket. A session text can be as long
+/// as an append takes (32 MiB), and as a JSON string in a message its quotes and backslashes are
+/// escaped, so there is room for it to grow to four times its size.
+const MAX_RPC_MESSAGE: usize = 4 * arce::session_files::MAX_APPEND;
+
 /// The largest release archive downloaded.
 const MAX_ZIP: usize = 200 * 1024 * 1024;
 
@@ -291,10 +296,12 @@ async fn guard(State(s): State<Arc<Shared>>, req: Request, next: axum::middlewar
 
 // ---------------------------------------------------------------- the endpoints
 
-/// The messages of `ainum app-server` over a WebSocket, with the settings and keys of this command line.
+/// The messages of `ainum app-server` over a WebSocket, with the settings, keys and sessions of this
+/// command line. Each socket has its own [arce::app_server::Handler], so what it last saw (and so what
+/// its notifications announce) starts with the socket; `secrets/get` is refused here.
 async fn rpc(State(s): State<Arc<Shared>>, ws: WebSocketUpgrade) -> Response {
     let handler = Arc::new(arce::app_server::Handler::with(s.paths.clone(), false));
-    ws.max_message_size(MAX_SETTINGS * 2).on_upgrade(move |socket| rpc_session(socket, handler))
+    ws.max_message_size(MAX_RPC_MESSAGE).max_frame_size(MAX_RPC_MESSAGE).on_upgrade(move |socket| rpc_session(socket, handler))
 }
 
 async fn rpc_session(mut socket: WebSocket, handler: Arc<arce::app_server::Handler>) {

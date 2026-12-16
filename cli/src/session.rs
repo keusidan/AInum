@@ -66,6 +66,16 @@ pub struct Session {
     seen: AtomicU64,
 }
 
+/// Whether [id] can name a session: lowercase letters, digits and `_ . -`, starting with a letter or
+/// a digit, at most 64 characters (`^[a-z0-9][a-z0-9_.\-]{0,63}$`). The ids this command line makes
+/// (`20261211-093000-1a2b`) are of this kind; the app checks the same rule.
+pub fn valid_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    let Some(first) = bytes.first() else { return false };
+    let plain = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    bytes.len() <= 64 && plain(first) && bytes[1..].iter().all(|b| plain(b) || matches!(b, b'_' | b'.' | b'-'))
+}
+
 fn new_id() -> String {
     let now = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let tail: u32 = rand::random::<u32>() % 0x10000;
@@ -144,7 +154,11 @@ impl Session {
         }
         let before = file_len(&self.file);
         let mut f = OpenOptions::new().create(true).append(true).open(&self.file)?;
-        writeln!(f, "{}", serde_json::to_string(rec)?)?;
+        // the line and its end in one write, so another program appending to the same file (the app,
+        // through `ainum app-server`) never lands between the two
+        let mut line = serde_json::to_string(rec)?;
+        line.push('\n');
+        f.write_all(line.as_bytes())?;
         drop(f);
         // only our own line was added: the file is still the one read; otherwise leave it to be read again
         if before == self.seen.load(Ordering::Relaxed) {
@@ -452,6 +466,18 @@ mod tests {
             Message::Tool { tool_call_id: "2".into(), name: "x".into(), content: "r".into() },
         ];
         assert_eq!(without_dangling_calls(h).len(), 3);
+    }
+
+    #[test]
+    fn session_ids_follow_the_rule() {
+        assert!(valid_id(&new_id()));
+        assert!(valid_id("a"));
+        assert!(valid_id("0.b_c-d"));
+        assert!(valid_id(&"a".repeat(64)));
+        assert!(!valid_id(&"a".repeat(65)));
+        for bad in ["", "-a", ".a", "_a", "A", "a/b", "a b", "..", "a\\b", "é"] {
+            assert!(!valid_id(bad), "{bad:?}");
+        }
     }
 
     #[test]
