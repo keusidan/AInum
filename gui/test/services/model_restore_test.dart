@@ -30,6 +30,20 @@ void main() {
 
   File target(String suffix) => File('${support.path}/models/${spec.fileName}$suffix');
 
+  test('deleting a model downloaded in this run takes its card back to ダウンロード', () async {
+    await target('').create(recursive: true);
+    final manager = await open();
+    manager.downloads[spec.id] = const DownloadInstalled(); // what a finished download or verify leaves
+
+    await manager.delete(manager.fileOf(spec), spec: spec);
+
+    expect(await target('').exists(), isFalse);
+    expect(manager.downloadStateOf(spec), isA<DownloadIdle>());
+    expect(manager.error, isNull);
+    await manager.delete(manager.fileOf(spec), spec: spec); // a second tap on a gone file is quiet
+    expect(manager.error, isNull);
+  });
+
   test('a model that was left half downloaded shows as paused with its bytes', () async {
     await target('.part').create(recursive: true);
     await target('.part').writeAsBytes(List.filled(1234, 1));

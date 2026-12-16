@@ -471,7 +471,7 @@ class _ModelCard extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 _TextAction('整合性', () => models.verify(spec)),
                 const SizedBox(width: 10),
-                _TextAction('削除', () => models.delete(file)),
+                _TextAction('削除', () => models.delete(file, spec: spec)),
               ]),
             ),
         ]);

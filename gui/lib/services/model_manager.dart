@@ -417,12 +417,20 @@ class ModelManager extends ChangeNotifier {
     }
   }
 
-  Future<void> delete(File file) async {
+  /// Deletes a model file. [spec] is the catalog or ranking entry it was downloaded for: its remembered download
+  /// state goes too, or its card would keep offering 読み込み and 削除 for a file that is gone.
+  Future<void> delete(File file, {ModelSpec? spec}) async {
     if (file.path == loadedPath) return;
-    await file.delete();
-    final part = File('${file.path}.part');
-    if (await part.exists()) await part.delete();
-    await SegmentedDownload.deleteSegments(part);
+    try {
+      if (await file.exists()) await file.delete();
+      final part = File('${file.path}.part');
+      if (await part.exists()) await part.delete();
+      await SegmentedDownload.deleteSegments(part);
+      if (spec != null) downloads.remove(spec.id);
+      error = null;
+    } on FileSystemException catch (e) {
+      error = '削除できませんでした: ${e.message}';
+    }
     await refresh();
   }
 
