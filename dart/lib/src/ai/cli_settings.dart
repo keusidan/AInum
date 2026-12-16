@@ -121,6 +121,24 @@ class CliSettings {
   /// A copy of the value of the top-level [key] as read (any key, not only the shared ones).
   Object? valueOf(String key) => _copy(_doc[key]);
 
+  /// The app's own settings (the table `gui`, which the command line does not read), or null when
+  /// the file has none.
+  Map<String, dynamic>? get gui {
+    final raw = _doc['gui'];
+    return raw is Map ? (_copy(raw) as Map).cast<String, dynamic>() : null;
+  }
+
+  /// The app's own fields of each provider (the list `gui_providers`, which the command line does not
+  /// read), or null when the file has none.
+  List<Map<String, dynamic>>? get guiProviders {
+    final raw = _doc['gui_providers'];
+    if (raw is! List) return null;
+    return [
+      for (final entry in raw)
+        if (entry is Map) (_copy(entry) as Map).cast<String, dynamic>(),
+    ];
+  }
+
   List<Map<String, dynamic>> get _providerTables => [
     if (_doc['providers'] is List)
       for (final entry in _doc['providers'] as List)
@@ -144,6 +162,25 @@ class CliSettings {
       _doc.remove('fallback_enabled');
     } else {
       _doc['fallback_enabled'] = on;
+    }
+  }
+
+  /// Replaces the table `gui` with [settings] (null removes it). Values that are null are left out:
+  /// TOML has none, and the app reads a missing value as its default.
+  set gui(Map<String, dynamic>? settings) {
+    if (settings == null) {
+      _doc.remove('gui');
+    } else {
+      _doc['gui'] = _withoutNulls(settings);
+    }
+  }
+
+  /// Replaces the list `gui_providers` (null removes it).
+  set guiProviders(List<Map<String, dynamic>>? tables) {
+    if (tables == null) {
+      _doc.remove('gui_providers');
+    } else {
+      _doc['gui_providers'] = _withoutNulls(tables);
     }
   }
 

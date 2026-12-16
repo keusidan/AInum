@@ -338,7 +338,12 @@ class AppController extends ChangeNotifier {
     final server = webServer != null
         ? await AppServerClient.connectWeb(webServer.origin, webServer.token)
         : await AppServerClient.startBundled();
-    final settings = await SettingsStore.load();
+    // the app's own settings are the table `gui` of the command line's file, its tokens the command line's
+    // secrets (the browser never gets a secret from `ainum web`: it keeps its own)
+    final settings = await SettingsStore.load(
+      cliSettings: server?.settingsSource(),
+      cliKeys: webServer == null ? server?.keys : null,
+    );
     // Android's environment keeps its workspace in the app's data folder (`LinuxEnv.kt`: filesDir/workspace); a PC
     // keeps it in the same place. iOS runs no commands.
     final workspace = workspaceDirectory ??
@@ -346,9 +351,11 @@ class AppController extends ChangeNotifier {
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
     final providers = await ProviderStore.load(
-      cliSettings: server?.settings ?? webServer?.settings ?? CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
+      cliSettings: server?.settingsSource() ?? webServer?.settings ?? CliSettingsFile.detect(androidWorkspace: Host.isAndroid ? workspace : null),
       // the browser never sees a key: `ainum web` adds it to each request
       cliKeys: webServer != null ? null : (server?.keys ?? await CliKeys.detect()),
+      // with the command line, what only the app knows about a provider is in its file too
+      appFieldsInFile: server != null,
     );
     // the browser version served by `ainum web`: the keys stay with that command line
     if (webServer != null) {
@@ -360,6 +367,7 @@ class AppController extends ChangeNotifier {
         if (notice.method == 'secrets/changed' && webServer != null) {
           providers.serverKeyIds = await server.secretIds().catchError((_) => providers.serverKeyIds);
         }
+        if (notice.method == 'settings/changed') await settings.reloadFromCli();
         if (notice.method == 'settings/changed' || notice.method == 'secrets/changed') {
           await providers.reloadFromCli();
         }

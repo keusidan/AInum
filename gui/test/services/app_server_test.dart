@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:arce_ai/services/app_server.dart';
+import 'package:arce_ai_base/ai.dart' show CliSettings;
 import 'package:arce_ai/services/provider_store.dart';
+import 'package:arce_ai/services/settings.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -98,16 +100,17 @@ void main() {
   test('settings are read and written with their revision; a stale write is a conflict', () async {
     final server = FakeServer()..text = 'model = "a|b"\n';
     final client = await AppServerClient.open(server);
-    final first = await client.settings.read();
+    final src = client.settingsSource();
+    final first = await src.read();
     expect(first!.text, 'model = "a|b"\n');
     expect(first.changed, isTrue);
-    expect((await client.settings.read())!.changed, isFalse);
-    await client.settings.write('model = "c|d"\n');
+    expect((await src.read())!.changed, isFalse);
+    await src.write('model = "c|d"\n');
     expect(server.text, 'model = "c|d"\n');
-    expect((await client.settings.read())!.changed, isFalse, reason: 'its own write is not a change');
+    expect((await src.read())!.changed, isFalse, reason: 'its own write is not a change');
     server.text = 'model = "e|f"\n';
     await expectLater(
-      client.settings.write('model = "g|h"\n'),
+      src.write('model = "g|h"\n'),
       throwsA(isA<AppServerException>().having((e) => e.isConflict, 'conflict', isTrue)),
     );
     expect(server.text, 'model = "e|f"\n', reason: 'nobody else\'s change is overwritten');
@@ -143,7 +146,7 @@ void main() {
       ..text = '[[providers]]\nid = "groq"\nlabel = "Groq"\nbase_url = "https://api.groq.com/openai/v1"\n';
     server.secrets['groq'] = 'gsk-1';
     final client = await AppServerClient.open(server);
-    final store = await ProviderStore.load(cliSettings: client.settings, cliKeys: client.keys);
+    final store = await ProviderStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
     expect([for (final p in store.providers) p.id], ['groq']);
     expect(store.keyOf('groq'), 'gsk-1');
 
@@ -153,6 +156,78 @@ void main() {
     expect(server.text, contains('openai'));
     expect(server.text, contains('Groq 2'));
     expect([for (final p in store.providers) p.id], containsAll(['groq', 'openai']));
+  });
+
+  test('what only the app knows about a provider is in the file too, without the catalog', () async {
+    final server = FakeServer()
+      ..text = '[[providers]]\nid = "groq"\nname = "Groq"\nbase_url = "https://api.groq.com/openai/v1"\n';
+    final client = await AppServerClient.open(server);
+    final store = await ProviderStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys, appFieldsInFile: true);
+    expect(server.text, contains('gui_providers'), reason: 'written once at the first start');
+    await store.save(store.byId('groq')!.copyWith(autoFetchModels: false, catalog: const []));
+    expect(CliSettings.parse(server.text!).guiProviders!.single['autoFetch'], false);
+    expect(server.text, isNot(contains('catalog')));
+
+    // another install of the app (nothing of its own yet) gets it from the file
+    SharedPreferences.setMockInitialValues({});
+    final fresh = await ProviderStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys, appFieldsInFile: true);
+    expect(fresh.byId('groq')!.autoFetchModels, isFalse);
+    expect(fresh.byId('groq')!.label, 'Groq');
+  });
+
+  group('the app\'s own settings and tokens live in the command line', () {
+    test('the first start copies them over and keeps the app\'s copy; later ones read the file', () async {
+      SharedPreferences.setMockInitialValues({'settings.v1': '{"maxTokens":1234,"theme":"dark"}'});
+      FlutterSecureStorage.setMockInitialValues({'github_token': 'ghp-old', 'search_key_brave': 'BSA-1'});
+      final server = FakeServer()..text = 'model = "a|b"\n';
+      final client = await AppServerClient.open(server);
+      final store = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+      expect(store.value.maxTokens, 1234);
+      expect(server.text, contains('[gui]'));
+      expect(server.text, contains('maxTokens = 1234'));
+      expect(CliSettings.parse(server.text!).model, 'a|b', reason: 'the command line\'s own keys stay');
+      expect(server.secrets['gui.github'], 'ghp-old');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('settings.v1'), contains('1234'), reason: 'the backup stays');
+
+      await store.update((s) => s.copyWith(maxTokens: 999));
+      expect(server.text, contains('maxTokens = 999'));
+      expect(prefs.getString('settings.v1'), contains('1234'), reason: 'the backup is not written any more');
+      await store.setGithubToken('ghp-new');
+      expect(server.secrets['gui.github'], 'ghp-new');
+      await store.setGithubToken('');
+      expect(server.secrets.containsKey('gui.github'), isFalse);
+
+      // a token the user took away in a terminal does not come back from the backup
+      final again = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+      expect(again.githubToken, '');
+      expect(again.value.maxTokens, 999);
+    });
+
+    test('a change made in the file reaches the app', () async {
+      final server = FakeServer()..text = '[gui]\nmaxTokens = 10\n';
+      final client = await AppServerClient.open(server);
+      final store = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+      expect(store.value.maxTokens, 10);
+      server.text = '[gui]\nmaxTokens = 20\n';
+      var told = 0;
+      store.addListener(() => told++);
+      await store.reloadFromCli();
+      expect(store.value.maxTokens, 20);
+      expect(told, 1);
+    });
+
+    test('secret ids the command line accepts, and two names never meet', () {
+      expect(cliSecretId('github_token'), 'gui.github');
+      expect(cliSecretId('search_key_brave-search'), 'gui.search.brave-search');
+      expect(cliSecretId('mcp_token_abc'), 'gui.mcp.abc');
+      final a = cliSecretId('shell_secret.MY_KEY');
+      final b = cliSecretId('shell_secret.my_key');
+      expect(a, isNot(b));
+      for (final id in [a, b, cliSecretId('shell_secret.${'x' * 80}'), cliSecretId('shell_secret.日本')]) {
+        expect(RegExp(r'^[a-z0-9][a-z0-9_.\-]{0,63}$').hasMatch(id), isTrue, reason: id);
+      }
+    });
   });
 
   // a real `ainum` when AINUM_TEST_APP_SERVER names one (the app's CI builds none), with its own home
@@ -165,18 +240,33 @@ void main() {
     final link = _RealLink(process);
     final client = await AppServerClient.open(link);
     addTearDown(client.close);
+    final src = client.settingsSource();
     expect(client.info['protocolVersion'], 1);
-    expect(await client.settings.read(), isNull);
-    await client.settings.write('model = "a|b"\n');
+    expect(await src.read(), isNull);
+    await src.write('model = "a|b"\n');
     expect(File('${home.path}/config/settings.toml').readAsStringSync(), 'model = "a|b"\n');
     expect(await client.keys.set('groq', 'gsk-test'), isTrue);
     expect(await client.keys.getAll(['groq']), {'groq': 'gsk-test'});
     final changed = client.notices.firstWhere((n) => n.method == 'settings/changed');
     File('${home.path}/config/settings.toml').writeAsStringSync('model = "c|d"\n');
     await changed.timeout(const Duration(seconds: 5));
-    expect((await client.settings.read())!.text, 'model = "c|d"\n');
+    expect((await src.read())!.text, 'model = "c|d"\n');
     final run = await Process.run(real, ['secrets', 'get', '--json', 'groq'], environment: env);
     expect(run.stdout, contains('gsk-test'), reason: 'the command line in a terminal sees the same key');
+
+    // the app's own settings in the table `gui`: the command line keeps them when it changes the file
+    final store = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+    await store.update((s) => s.copyWith(maxTokens: 4321));
+    await store.setGithubToken('ghp-test');
+    final set = await Process.run(real, ['config', 'set', 'model', 'x|y'], environment: env);
+    expect(set.exitCode, 0, reason: '${set.stderr}');
+    final after = CliSettings.parse(File('${home.path}/config/settings.toml').readAsStringSync());
+    expect(after.model, 'x|y');
+    expect(after.gui?['maxTokens'], 4321);
+    expect(after.gui?['desktopDangerPatterns'], store.value.desktopDangerPatterns);
+    final again = await SettingsStore.load(cliSettings: client.settingsSource(), cliKeys: client.keys);
+    expect(jsonEncode(again.value.toJson()), jsonEncode(store.value.toJson()));
+    expect(again.githubToken, 'ghp-test');
   }, skip: real.isEmpty ? 'AINUM_TEST_APP_SERVER is not set' : false);
 }
 

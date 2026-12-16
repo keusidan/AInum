@@ -138,13 +138,14 @@ class ProviderStore extends ChangeNotifier {
     FlutterSecureStorage? secure,
     CliSettingsSource? cliSettings,
     CliKeyStore? cliKeys,
+    bool appFieldsInFile = false,
   }) async {
     final store = ProviderStore(
       await SharedPreferences.getInstance(),
       secure: secure,
       cliSettings: cliSettings,
       cliKeys: cliKeys,
-    );
+    ).._guiProvidersInFile = appFieldsInFile && cliSettings != null;
     store._providers = ProviderList.decode(store._prefs.getString(_listKey));
     // checked below, once the command line's list is known
     store._active = store._prefs.getString(_activeKey) ?? ProviderList.localId;
@@ -296,6 +297,8 @@ class ProviderStore extends ChangeNotifier {
     final fallbackHere = !migrated && doc.fallback == null && _fallback.isNotEmpty;
     final modelHere = !migrated && doc.model == null ? _activeRef : null;
     await _applyCli(doc, keep: onlyHere);
+    // the app's own fields of the providers go into the file once, when it has none yet
+    if (_guiProvidersInFile && doc.guiProviders == null && _providers.isNotEmpty) await _writeCli((_) {});
     if (!migrated) {
       await _prefs.setBool(_cliMigratedKey, true);
       // the providers (and rules) the app had before it shared them go into the file, once
@@ -318,7 +321,7 @@ class ProviderStore extends ChangeNotifier {
   }) async {
     _cliBroken = false;
     _cliNoticeShown = false;
-    final listed = doc.providers(base: _providers);
+    final listed = doc.providers(base: _guiBase(doc));
     if (listed != null) _providers = [...listed, ...keep];
     final ref = doc.model;
     if (ref != null) {
@@ -397,6 +400,7 @@ class ProviderStore extends ChangeNotifier {
     // a file without the list starts from the app's whole list, so no provider is lost
     if (!doc.hasProviders) doc.setProviders(_providers);
     change(doc);
+    _writeGuiProviders(doc);
     final after = doc.encode();
     if (read == null || after != before) await file.write(after);
     _cliBroken = false;
@@ -408,6 +412,40 @@ class ProviderStore extends ChangeNotifier {
     }
     return true;
   }
+
+  /// The app's own fields of each provider, for [CliSettings.providers]: the file's `gui_providers` first
+  /// (the app's latest change of a provider wins over it), then what the app had. The catalog a provider
+  /// sent is only ever the app's copy (it can be long, and it is read again from the provider).
+  List<ProviderConfig> _guiBase(CliSettings doc, {bool appFirst = false}) {
+    final tables = doc.guiProviders;
+    if (tables == null) return _providers;
+    final mine = {for (final p in _providers) p.id: p};
+    final out = <String, ProviderConfig>{};
+    for (final table in tables) {
+      final id = table['id'];
+      if (id is! String || id.isEmpty) continue;
+      final own = mine[id]?.toJson();
+      out[id] = ProviderConfig.fromJson({...table, if (own != null && own['catalog'] != null) 'catalog': own['catalog']});
+    }
+    for (final p in _providers) {
+      if (appFirst || !out.containsKey(p.id)) out[p.id] = p;
+    }
+    return out.values.toList();
+  }
+
+  /// Writes the app's own fields of each provider of [doc] into its `gui_providers`, where the command
+  /// line has its file.
+  void _writeGuiProviders(CliSettings doc) {
+    if (!_guiProvidersInFile) return;
+    final merged = doc.providers(base: _guiBase(doc, appFirst: true)) ?? const <ProviderConfig>[];
+    doc.guiProviders = [
+      for (final p in merged) {...p.toJson()}..remove('catalog'),
+    ];
+  }
+
+  /// Whether the app's own fields of the providers go into the command line's file too (where the app
+  /// runs with its command line, not where it only shares the file).
+  bool _guiProvidersInFile = false;
 
   void _cliTrouble() {
     _cliBroken = true;

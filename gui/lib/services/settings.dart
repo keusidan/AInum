@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:arce_ai_base/ai.dart' show CliSettings, CliSettingsFormatException;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,9 @@ import '../core/search.dart';
 import '../core/shell_secrets.dart';
 import '../core/settings_spec.dart';
 import '../mcp/mcp_server.dart';
+import 'app_server.dart' show AppServerException;
+import 'cli_keys.dart';
+import 'cli_settings_file.dart';
 import 'desktop_shell.dart';
 import 'kv_snapshots.dart';
 
@@ -1450,14 +1454,33 @@ AppSettings withSettings(AppSettings current, List<SettingsChangeOk> changes) {
 
 /// Settings are one JSON document in shared preferences; the GitHub token lives in the
 /// platform's secure storage instead, because it can read a private repository.
+///
+/// Where the app runs with its command line ([cliSettings], [cliKeys]), both are the command line's:
+/// the settings are the table `gui` of its `settings.toml` and the tokens and keys are its secrets
+/// (`gui.github`, `gui.search.<id>`, …). What the app had before is copied there once and left where
+/// it was, untouched, as a backup.
 class SettingsStore extends ChangeNotifier {
-  SettingsStore(this._prefs, {FlutterSecureStorage? secure})
-    : _secure =
+  SettingsStore(this._prefs, {FlutterSecureStorage? secure, CliSettingsSource? cliSettings, CliKeyStore? cliKeys})
+    : _secureStorage =
           secure ??
           // the legacy keychain needs no entitlement or provisioning profile, so unsigned builds can use it
           const FlutterSecureStorage(
             mOptions: MacOsOptions(usesDataProtectionKeychain: false),
-          );
+          ),
+      _cliFile = cliSettings {
+    _secure = cliKeys == null ? _SecureBox(_secureStorage) : _CliBox(cliKeys, _secureStorage, _prefs);
+  }
+
+  /// Set once the settings the app kept itself were copied into the command line's file.
+  static const _cliMigratedKey = 'settings.cli.migrated';
+  final CliSettingsSource? _cliFile;
+
+  /// Whether the settings are the command line's (its file's table `gui`).
+  bool get fromCli => _cliFile != null;
+
+  /// The settings changed and are not in the command line's file yet.
+  bool _guiDirty = false;
+  Future<void>? _guiWriting;
 
   static const _key = 'settings.v1';
   static const _tokenKey = 'github_token';
@@ -1467,7 +1490,8 @@ class SettingsStore extends ChangeNotifier {
       'mcp_token'; // one server, before the list existed
 
   final SharedPreferences _prefs;
-  final FlutterSecureStorage _secure;
+  final FlutterSecureStorage _secureStorage;
+  late final _SecretBox _secure;
 
   AppSettings _value = const AppSettings();
   AppSettings get value => _value;
@@ -1505,10 +1529,12 @@ class SettingsStore extends ChangeNotifier {
   /// Kept for a save from before multiple servers.
   String get mcpToken => mcpTokenOf('default');
 
-  static Future<SettingsStore> load({FlutterSecureStorage? secure}) async {
+  static Future<SettingsStore> load({FlutterSecureStorage? secure, CliSettingsSource? cliSettings, CliKeyStore? cliKeys}) async {
     final store = SettingsStore(
       await SharedPreferences.getInstance(),
       secure: secure,
+      cliSettings: cliSettings,
+      cliKeys: cliKeys,
     );
     final raw = store._prefs.getString(_key);
     if (raw != null) {
@@ -1518,6 +1544,7 @@ class SettingsStore extends ChangeNotifier {
         // a damaged save must not block the app; the defaults apply
       }
     }
+    await store._loadFromCli();
     try {
       store._token = await store._secure.read(key: _tokenKey) ?? '';
       store._issueToken = await store._secure.read(key: _issueTokenKey) ?? '';
@@ -1551,12 +1578,97 @@ class SettingsStore extends ChangeNotifier {
       store._mcpTokens.clear();
       store._shellSecretValues.clear();
     }
+    await store._secure.loaded();
     return store;
+  }
+
+  /// Takes the settings from the command line's file (its table `gui`). The first time, the settings
+  /// the app kept itself go there instead. A file that cannot be read leaves the app's own copy in use.
+  Future<void> _loadFromCli() async {
+    final file = _cliFile;
+    if (file == null) return;
+    final CliSettings doc;
+    try {
+      final read = await file.read();
+      doc = read == null ? CliSettings.empty() : CliSettings.parse(read.text);
+    } catch (e) {
+      debugPrint('settings.toml [gui]: $e');
+      return;
+    }
+    final gui = doc.gui;
+    if (gui != null) {
+      try {
+        _value = AppSettings.fromJson(gui);
+      } catch (_) {
+        // a table that does not fit: the defaults (and the file is written again on the next change)
+      }
+      if (_prefs.getBool(_cliMigratedKey) != true) await _prefs.setBool(_cliMigratedKey, true);
+      return;
+    }
+    if (_prefs.getBool(_cliMigratedKey) == true) {
+      // the table was taken out of the file: the defaults, as the command line would have them
+      _value = const AppSettings();
+      return;
+    }
+    // the first start with the command line: what the app had goes into the file
+    await _prefs.setBool(_cliMigratedKey, true);
+    _guiDirty = true;
+    await _flushGui();
+  }
+
+  /// Reads the settings again when the command line's file changed (someone edited the table `gui`).
+  Future<void> reloadFromCli() async {
+    if (_cliFile == null || _guiDirty) return;
+    final before = jsonEncode(_value.toJson());
+    await _loadFromCli();
+    if (jsonEncode(_value.toJson()) != before) notifyListeners();
+  }
+
+  /// Writes the settings into the command line's file; changes made while a write runs go in the next.
+  Future<void> _flushGui() {
+    final running = _guiWriting;
+    if (running != null) return running;
+    final file = _cliFile!;
+    Future<void> run() async {
+      while (_guiDirty) {
+        _guiDirty = false;
+        final json = _value.toJson();
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            final read = await file.read();
+            final doc = read == null ? CliSettings.empty() : CliSettings.parse(read.text);
+            doc.gui = json;
+            await file.write(doc.encode());
+            break;
+          } on AppServerException catch (e) {
+            if (e.isConflict) continue;
+            debugPrint('settings.toml [gui]: $e');
+            break;
+          } on CliSettingsFormatException catch (e) {
+            // a file the user broke is not written over; the settings stay in the app until it reads again
+            debugPrint('settings.toml [gui]: $e');
+            break;
+          } catch (e) {
+            debugPrint('settings.toml [gui]: $e');
+            break;
+          }
+        }
+      }
+    }
+
+    final next = run().whenComplete(() => _guiWriting = null);
+    _guiWriting = next;
+    return next;
   }
 
   Future<void> update(AppSettings Function(AppSettings) change) async {
     _value = change(_value);
     notifyListeners();
+    if (_cliFile != null) {
+      _guiDirty = true;
+      await _flushGui();
+      return;
+    }
     await _prefs.setString(_key, jsonEncode(_value.toJson()));
   }
 
@@ -1662,7 +1774,12 @@ class SettingsStore extends ChangeNotifier {
     if (!_value.searchApis.any((a) => a.id == 'brave-search')) {
       final preset = SearchApiConfig.presets['Brave Search']!;
       _value = _value.copyWith(searchApis: [..._value.searchApis, SearchApiConfig.fromJson({...preset.toJson(), 'id': 'brave-search'})]);
-      await _prefs.setString(_key, jsonEncode(_value.toJson()));
+      if (_cliFile != null) {
+        _guiDirty = true;
+        await _flushGui();
+      } else {
+        await _prefs.setString(_key, jsonEncode(_value.toJson()));
+      }
     }
     if (searchKeyOf('brave-search').isEmpty) {
       _searchKeys['brave-search'] = legacy;
@@ -1698,4 +1815,115 @@ class SettingsStore extends ChangeNotifier {
       // keep the token for this run only when the system keyring is missing
     }
   }
+}
+
+/// Where the app's tokens and keys are kept: [read], [write] and [delete] by the app's own name for each.
+abstract class _SecretBox {
+  Future<String?> read({required String key});
+  Future<void> write({required String key, required String value});
+  Future<void> delete({required String key});
+
+  /// Every secret was read once at start (a box that copies the app's own ones somewhere notes it).
+  Future<void> loaded() async {}
+}
+
+/// The platform's secure storage.
+class _SecureBox extends _SecretBox {
+  _SecureBox(this._storage);
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read({required String key}) => _storage.read(key: key);
+
+  @override
+  Future<void> write({required String key, required String value}) => _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete({required String key}) => _storage.delete(key: key);
+}
+
+/// The command line's secrets. Until every secret has been read once, one the command line does not
+/// have yet is taken from the app's own storage and copied over (the app's copy stays, as a backup).
+class _CliBox extends _SecretBox {
+  _CliBox(this._keys, this._legacy, this._prefs);
+
+  final CliKeyStore _keys;
+  final FlutterSecureStorage _legacy;
+  final SharedPreferences _prefs;
+
+  static const _migratedKey = 'settings.cli.secrets.migrated';
+
+  bool get _migrated => _prefs.getBool(_migratedKey) ?? false;
+
+  @override
+  Future<String?> read({required String key}) async {
+    final id = cliSecretId(key);
+    final shared = await _keys.getAll([id]);
+    if (shared == null) throw StateError('the command line did not answer');
+    final value = shared[id];
+    if (value != null && value.isNotEmpty) return value;
+    if (_migrated) return null;
+    String? old;
+    try {
+      old = await _legacy.read(key: key);
+    } catch (_) {
+      return null;
+    }
+    if (old != null && old.isNotEmpty) await _keys.set(id, old);
+    return old;
+  }
+
+  @override
+  Future<void> write({required String key, required String value}) async {
+    if (!await _keys.set(cliSecretId(key), value)) throw StateError('the command line did not keep it');
+  }
+
+  @override
+  Future<void> delete({required String key}) async {
+    await _keys.remove(cliSecretId(key));
+    try {
+      // the backup goes too: a secret the user took away must not come back from it
+      await _legacy.delete(key: key);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> loaded() async {
+    if (!_migrated) await _prefs.setBool(_migratedKey, true);
+  }
+}
+
+/// The command line's id for the app's secret [ref] (its name in the app's own storage): `gui.github`,
+/// `gui.search.<id>`, `gui.mcp.<id>`, `gui.shell.<name>`, … A part that is not already a valid id is made
+/// one, with a short hash so two names never meet.
+String cliSecretId(String ref) {
+  String part(String prefix, String name) {
+    final lower = name.toLowerCase();
+    final cleaned = lower.replaceAll(RegExp(r'[^a-z0-9_.\-]'), '-');
+    var body = cleaned == name && cleaned.isNotEmpty ? cleaned : '$cleaned-${_fnv32(name)}';
+    final room = 64 - prefix.length;
+    if (body.length > room) body = '${body.substring(0, room - 9)}-${_fnv32(name)}';
+    return '$prefix$body';
+  }
+
+  return switch (ref) {
+    'github_token' => 'gui.github',
+    'github_issue_token' => 'gui.github-issue',
+    'mcp_token' => 'gui.mcp-legacy',
+    'brave_api_key' => 'gui.brave-legacy',
+    _ when ref.startsWith('search_key_') => part('gui.search.', ref.substring('search_key_'.length)),
+    _ when ref.startsWith('mcp_token_') => part('gui.mcp.', ref.substring('mcp_token_'.length)),
+    _ when ref.startsWith('shell_secret.') => part('gui.shell.', ref.substring('shell_secret.'.length)),
+    _ => part('gui.', ref),
+  };
+}
+
+String _fnv32(String s) {
+  var h = 0x811c9dc5;
+  for (final b in utf8.encode(s)) {
+    h ^= b;
+    h = (h * 0x01000193) & 0xffffffff;
+  }
+  return h.toRadixString(16).padLeft(8, '0');
 }

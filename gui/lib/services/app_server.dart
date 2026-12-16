@@ -179,8 +179,9 @@ class AppServerClient {
     await _notices.close();
   }
 
-  /// The command line's settings file, through this connection.
-  late final AppServerSettings settings = AppServerSettings(this);
+  /// The command line's settings file, through this connection. Each user of the file takes its own (each
+  /// keeps the revision it read, so one never writes over what another wrote without reading it).
+  AppServerSettings settingsSource() => AppServerSettings(this);
 
   /// The command line's keys, through this connection (only where it gives them out).
   late final AppServerKeys keys = AppServerKeys(this);
