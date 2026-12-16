@@ -16,7 +16,7 @@ arce-ai-cli = { path = "../cli" }
 ainum-relay = { path = "../relay", package = "ainum-relay" }
 anyhow = "1.0.104"
 arce_base = { path = "../rust" }
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "json"] }
 clap = { version = "4.6.7", features = ["derive", "env"] }
 crossterm = "0.29.0"
 flate2 = "1"

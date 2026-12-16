@@ -116,6 +116,9 @@ enum Command {
         #[arg(long)]
         ping: bool,
     },
+    /// The app's connection to the command line (JSON-RPC on standard input and output)
+    #[command(hide = true)]
+    AppServer,
 }
 
 #[derive(Subcommand)]
@@ -465,6 +468,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
             println!("{} {} {}", green("✓"), root.display(), if *off { "is no longer trusted" } else { "is now trusted" });
         }
         Command::Doctor { ping } => doctor(&paths, &cwd, *ping).await?,
+        Command::AppServer => tokio::task::spawn_blocking(move || crate::app_server::run(paths)).await??,
     }
     Ok(())
 }

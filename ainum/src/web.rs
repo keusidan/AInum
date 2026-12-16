@@ -9,6 +9,9 @@
 //! * `GET /__ainum/cli/settings`, `PUT /__ainum/cli/settings`: the command line's settings file, which the
 //!   app shares with the command line as the desktop app does
 //! * `GET /__ainum/cli/keys`: the ids of the providers the command line has a key for (never a key)
+//! * `/__ainum/rpc`: a WebSocket carrying the messages of `ainum app-server` (the command line's settings and
+//!   keys), except that no key is given out. A browser cannot add a header to a WebSocket, so this one takes
+//!   the token as `?t=` and its `Origin` must be this server.
 //! * `/__ainum/fetch`: sends the request to the address in `X-Ainum-Url` and gives back the answer as it
 //!   streams. A browser page may not read most other sites (CORS); this lets it. When the request has no
 //!   `Authorization` and the address is under a provider's `base_url`, the command line's key for that
@@ -26,6 +29,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -124,6 +128,7 @@ async fn serve(args: Args) -> Result<()> {
         .route("/__ainum/info", get(info))
         .route("/__ainum/cli/settings", get(get_settings).put(put_settings))
         .route("/__ainum/cli/keys", get(keys))
+        .route("/__ainum/rpc", get(rpc))
         .route("/__ainum/fetch", any(fetch))
         .fallback(get(file))
         .layer(axum::middleware::from_fn_with_state(shared.clone(), guard))
@@ -252,14 +257,32 @@ pub fn host_allowed(host: Option<&str>, port: u16) -> bool {
     host.is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"))
 }
 
+/// Whether `origin` (a WebSocket request's `Origin`) is a page of this server.
+pub fn origin_allowed(origin: Option<&str>, port: u16) -> bool {
+    origin.is_some_and(|o| o == format!("http://127.0.0.1:{port}") || o == format!("http://localhost:{port}"))
+}
+
+/// The value of `t` in a query.
+fn query_token(query: Option<&str>) -> Option<String> {
+    query?.split('&').find_map(|pair| pair.strip_prefix("t=")).map(str::to_string)
+}
+
 async fn guard(State(s): State<Arc<Shared>>, req: Request, next: axum::middleware::Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok());
     if !host_allowed(host, s.port) {
         return (StatusCode::FORBIDDEN, "wrong host").into_response();
     }
     if req.uri().path().starts_with("/__ainum/") {
-        let token = req.headers().get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
-        if !same(token, &s.token) {
+        let token = if req.uri().path() == "/__ainum/rpc" {
+            let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
+            if !origin_allowed(origin, s.port) {
+                return (StatusCode::FORBIDDEN, "wrong origin").into_response();
+            }
+            query_token(req.uri().query()).unwrap_or_default()
+        } else {
+            req.headers().get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
+        };
+        if !same(&token, &s.token) {
             return (StatusCode::UNAUTHORIZED, "no token").into_response();
         }
     }
@@ -267,6 +290,43 @@ async fn guard(State(s): State<Arc<Shared>>, req: Request, next: axum::middlewar
 }
 
 // ---------------------------------------------------------------- the endpoints
+
+/// The messages of `ainum app-server` over a WebSocket, with the settings and keys of this command line.
+async fn rpc(State(s): State<Arc<Shared>>, ws: WebSocketUpgrade) -> Response {
+    let handler = Arc::new(arce::app_server::Handler::with(s.paths.clone(), false));
+    ws.max_message_size(MAX_SETTINGS * 2).on_upgrade(move |socket| rpc_session(socket, handler))
+}
+
+async fn rpc_session(mut socket: WebSocket, handler: Arc<arce::app_server::Handler>) {
+    let mut tick = tokio::time::interval(arce::app_server::WATCH_EVERY);
+    loop {
+        tokio::select! {
+            message = socket.recv() => {
+                let text = match message {
+                    Some(Ok(Message::Text(t))) => t.to_string(),
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                    Some(Ok(_)) => continue,
+                };
+                let h = handler.clone();
+                let reply = tokio::task::spawn_blocking(move || h.handle_text(&text)).await.ok().flatten();
+                if let Some(reply) = reply
+                    && socket.send(Message::Text(reply.into())).await.is_err()
+                {
+                    return;
+                }
+            }
+            _ = tick.tick() => {
+                let h = handler.clone();
+                let notes = tokio::task::spawn_blocking(move || h.changes()).await.unwrap_or_default();
+                for note in notes {
+                    if socket.send(Message::Text(note.to_string().into())).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
 
 async fn info() -> Response {
     axum::Json(serde_json::json!({ "app": "ainum", "version": crate::VERSION })).into_response()
@@ -552,6 +612,13 @@ mod tests {
         assert!(!host_allowed(Some("evil.example:37511"), 37511));
         assert!(!host_allowed(Some("127.0.0.1"), 37511));
         assert!(!host_allowed(None, 37511));
+        assert!(origin_allowed(Some("http://127.0.0.1:37511"), 37511));
+        assert!(origin_allowed(Some("http://localhost:37511"), 37511));
+        assert!(!origin_allowed(Some("http://evil.example"), 37511));
+        assert!(!origin_allowed(Some("http://127.0.0.1:37511.evil.example"), 37511));
+        assert!(!origin_allowed(None, 37511));
+        assert_eq!(query_token(Some("a=1&t=abc")), Some("abc".to_string()));
+        assert_eq!(query_token(Some("a=1")), None);
     }
 
     #[test]
