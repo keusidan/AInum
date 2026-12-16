@@ -79,7 +79,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('welcome')), findsOneWidget);
     expect(find.text('AInum'), findsWidgets);
-    expect(find.textContaining('OpenAI 互換の API につないで使います'), findsOneWidget);
+    expect(find.textContaining('OpenAI 互換の API につないで使います'), findsNothing, reason: 'the welcome screen has no description line');
     expect(find.byType(AinumLogo), findsOneWidget);
     expect(find.byKey(const ValueKey('header-menu')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
