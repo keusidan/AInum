@@ -544,7 +544,7 @@ impl ProviderOverlay {
                             Out::effect(Effect::Probe(id))
                         }
                         (KeyCode::Char('k' | 'e'), Some(id)) if crate::share::is_shared_provider(&id) => {
-                            Out::message("A shared provider has no key (to stop using it: arce share leave)")
+                            Out::message("A shared provider has no key (to stop using it: ainum share leave)")
                         }
                         (KeyCode::Char('k'), Some(id)) => {
                             self.mode = PMode::Form(Form::set_key(&id));

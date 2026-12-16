@@ -126,7 +126,7 @@ pub fn print() {
         "Launcher commands: ainum gui | ainum update [--check] | ainum path [--add] | ainum doctor | ainum relay [args] | ainum web | ainum --version"
     );
     println!();
-    println!("arce doctor");
+    println!("Settings, keys and connections");
 }
 
 #[cfg(test)]

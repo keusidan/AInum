@@ -45,11 +45,11 @@ pub async fn register(paths: &Paths, relay: Option<&str>, name: Option<&str>, re
     let settings = ShareSettings::load(paths);
     let share = SharePaths::new(paths, &settings);
     if let Some(id) = OwnerIdentity::load(&share)? {
-        bail!("Already registered (owner {}). To start over: arce share owner unregister", id.owner_id);
+        bail!("Already registered (owner {}). To start over: ainum share owner unregister", id.owner_id);
     }
     let relay = relay.map(str::to_string).filter(|r| !r.trim().is_empty()).unwrap_or_else(|| settings.relay_url.clone());
     if relay.trim().is_empty() {
-        bail!("A relay address is needed (--relay URL, or arce config set share.relay_url URL)");
+        bail!("A relay address is needed (--relay URL, or ainum config set share.relay_url URL)");
     }
     let relay = normalize_relay_url(&relay)?;
     let name = name
@@ -129,10 +129,10 @@ impl OwnerCtx {
     pub fn load(paths: &Paths) -> Result<OwnerCtx> {
         let settings = ShareSettings::load(paths);
         let share = SharePaths::new(paths, &settings);
-        let identity = OwnerIdentity::load(&share)?.context("Not registered as an owner yet (arce share owner register --relay URL)")?;
-        let seed = SecretStore::load(paths.secrets_file())
-            .value(OWNER_SEED_SECRET)
-            .context("The owner key is not in the key store (registered on another device? Start over with arce share owner unregister)")?;
+        let identity = OwnerIdentity::load(&share)?.context("Not registered as an owner yet (ainum share owner register --relay URL)")?;
+        let seed = SecretStore::load(paths.secrets_file()).value(OWNER_SEED_SECRET).context(
+            "The owner key is not in the key store (registered on another device? Start over with ainum share owner unregister)",
+        )?;
         let key = KeyPair::from_seed_b64(&seed).context("The owner key is corrupt")?;
         if key.public_key() != identity.public_key {
             bail!("The owner key doesn't match the registration (check {OWNER_SEED_SECRET} in the key store)");
@@ -255,7 +255,7 @@ impl OwnerCtx {
         let update = GrantUpdate { paused: None, scope: Some(scope.clone()), ttl_secs: form.ttl_secs };
         let view: GrantView = self.http.send_typed(&self.client.update_grant(&SystemClock, &g.grant_id, &update)).await?;
         if view.scope != scope {
-            bail!("The relay's answer didn't match your edit. Check with arce share owner grants");
+            bail!("The relay's answer didn't match your edit. Check with ainum share owner grants");
         }
         self.spool(&SpoolOp::Update { grant_id: g.grant_id, update }).await?;
         Ok(view)

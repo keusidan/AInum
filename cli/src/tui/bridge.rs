@@ -576,7 +576,7 @@ pub fn check_scope(key: &str, scope: Scope, project_trusted: bool) -> anyhow::Re
         let top = key.split('.').next().unwrap_or(key);
         if settings::UNTRUSTED_BLOCKED.contains(&top) {
             anyhow::bail!(
-                "{key} cannot be written to an untrusted project (it sets destinations or what runs. Trust the project with `arce trust`)"
+                "{key} cannot be written to an untrusted project (it sets destinations or what runs. Trust the project with `ainum trust`)"
             );
         }
     }

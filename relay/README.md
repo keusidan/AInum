@@ -18,7 +18,7 @@ cargo build --release -p ainum-relay
 ./target/release/ainum-relay --listen 0.0.0.0:8787 --public-url https://relay.example.org --state-file /var/lib/ainum-relay/state.json
 ```
 
-`ainum relay [options]` runs the same relay inside the `ainum` launcher (it is linked in; there is no second program to install) with the same options and environment variables. The relay ships with the AInum apps' sharing commands: owners use `arce share owner ...` (or `/share` in the full-screen UI) and guests use `arce share join <invite>`, see [`cli/README.md`](../cli/README.md).
+`ainum relay [options]` runs the same relay inside the `ainum` launcher (it is linked in; there is no second program to install) with the same options and environment variables. The relay ships with the AInum apps' sharing commands: owners use `ainum share owner ...` (or `/share` in the full-screen UI) and guests use `ainum share join <invite>`, see [`cli/README.md`](../cli/README.md).
 
 Every option can also be given as an environment variable (`AINUM_RELAY_LISTEN`, `AINUM_RELAY_STATE_FILE`, ...); see `ainum-relay --help`.
 

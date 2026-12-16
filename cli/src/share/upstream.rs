@@ -46,11 +46,11 @@ pub fn enabled_models(settings: &ShareSettings, providers: &[ProviderConfig]) ->
             continue;
         }
         let Some(p) = providers.iter().find(|p| p.id == pid) else {
-            out.problems.push(format!("{entry}: no provider {pid} (arce providers list)"));
+            out.problems.push(format!("{entry}: no provider {pid} (ainum providers list)"));
             continue;
         };
         if p.model(model).is_none() && !p.models.is_empty() {
-            out.problems.push(format!("{entry}: {pid} has no such model (arce providers add-model {pid} {model})"));
+            out.problems.push(format!("{entry}: {pid} has no such model (ainum providers add-model {pid} {model})"));
             continue;
         }
         if provider::sends_secrets_in_the_clear(&p.base_url) {

@@ -475,7 +475,7 @@ fn agent_hint(ctx: &OwnerCtx, serving_here: bool) -> &'static str {
     if serving_here || ctx.agent_running() {
         ""
     } else {
-        " (the sharing agent is stopped; it takes effect once you start it with s in /share or arce share owner serve)"
+        " (the sharing agent is stopped; it takes effect once you start it with s in /share or ainum share owner serve)"
     }
 }
 
@@ -500,7 +500,7 @@ fn rows(s: &ShareState) -> Vec<Item<Row>> {
     } else if s.registered {
         Item::new(Row::Info, "Sharing agent: stopped (s to start)").dim(true)
     } else {
-        Item::new(Row::Info, "Not connected yet (not registered as an owner: arce share owner register --relay URL)").dim(true)
+        Item::new(Row::Info, "Not connected yet (not registered as an owner: ainum share owner register --relay URL)").dim(true)
     };
     rows.push(link);
     if let Some(e) = &s.error {

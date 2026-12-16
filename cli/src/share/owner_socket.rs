@@ -233,7 +233,7 @@ fn describe_connect_error(e: &tokio_tungstenite::tungstenite::Error) -> String {
     use tokio_tungstenite::tungstenite::Error;
     match e {
         Error::Http(resp) => match resp.status().as_u16() {
-            401 | 403 => "the relay refused (wrong key or not registered; you may need to run arce share owner register again)".into(),
+            401 | 403 => "the relay refused (wrong key or not registered; you may need to run ainum share owner register again)".into(),
             503 => "the relay is not accepting connections right now".into(),
             code => format!("the relay returned HTTP {code}"),
         },

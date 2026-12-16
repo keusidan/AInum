@@ -22,7 +22,7 @@ use crate::theme::{accent, faint, green, muted, red};
 use crate::ui::{JsonUi, TerminalUi, Ui, pad};
 
 #[derive(Parser)]
-#[command(name = "arce", version, about = "AInum — a coding and chat assistant for the terminal", long_about = None)]
+#[command(name = "ainum", version, about = "AInum — a coding and chat assistant for the terminal", long_about = None)]
 struct Cli {
     /// The first message to send (with -p: send it and exit)
     prompt: Vec<String>,
@@ -488,7 +488,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             let store = SecretStore::load(paths.secrets_file());
             let list = user_providers(paths)?;
             if list.is_empty() {
-                println!("{}", muted("No providers (try arce providers add --preset openrouter)"));
+                println!("{}", muted("No providers (try ainum providers add --preset openrouter)"));
             }
             for p in list {
                 let key = if !p.api_key_env.is_empty() && std::env::var(&p.api_key_env).is_ok() || store.value(&p.id).is_some() {
@@ -511,7 +511,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 Some(pid) => provider::presets()
                     .into_iter()
                     .find(|p| p.id == *pid)
-                    .with_context(|| format!("no preset {pid} (see arce providers presets)"))?,
+                    .with_context(|| format!("no preset {pid} (see ainum providers presets)"))?,
                 None => ProviderConfig {
                     id: id.clone().context("--id is required")?,
                     base_url: url.clone().context("--url is required")?,
@@ -536,7 +536,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             }
             let mut list = user_providers(paths)?;
             if list.iter().any(|x| x.id == p.id) {
-                bail!("{} already exists (to remove it: arce providers remove {})", p.id, p.id);
+                bail!("{} already exists (to remove it: ainum providers remove {})", p.id, p.id);
             }
             if provider::sends_secrets_in_the_clear(&p.base_url) {
                 eprintln!("{} This address is not encrypted (the key could be read)", crate::theme::amber("▲"));
@@ -548,7 +548,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             println!(
                 "{}",
                 faint(&format!(
-                    "Next: arce secrets set {id}  →  arce providers models {id}  →  arce providers add-model {id} <model>  →  arce config set model \"{id}|<model>\""
+                    "Next: ainum secrets set {id}  →  ainum providers models {id}  →  ainum providers add-model {id} <model>  →  ainum config set model \"{id}|<model>\""
                 ))
             );
         }
@@ -557,7 +557,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             let before = list.len();
             if crate::share::is_shared_provider(id) {
                 bail!(
-                    "{id} is a provider borrowed through sharing. To stop, use `arce share leave {}` (this also cleans up the grant record)",
+                    "{id} is a provider borrowed through sharing. To stop, use `ainum share leave {}` (this also cleans up the grant record)",
                     id.trim_start_matches(crate::share::SHARED_PROVIDER_PREFIX)
                 );
             }
@@ -566,7 +566,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 bail!("no provider {id}");
             }
             save_providers(paths, &list)?;
-            println!("{} Removed {id} (remove its key with arce secrets rm {id})", green("✓"));
+            println!("{} Removed {id} (remove its key with ainum secrets rm {id})", green("✓"));
         }
         ProvidersCmd::AddModel { provider: pid, model, context, max_output, thinking } => {
             let mut list = user_providers(paths)?;
@@ -757,7 +757,7 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
         if key.is_some() {
             ok(&format!("{}: key set", p.id))
         } else {
-            warn(&format!("{}: no key (arce secrets set {})", p.id, p.id))
+            warn(&format!("{}: no key (ainum secrets set {})", p.id, p.id))
         }
         if ping {
             match fetch_models(p, key).await {

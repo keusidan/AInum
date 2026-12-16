@@ -202,7 +202,7 @@ pub fn scope_error_message(e: ScopeError, scope: &Scope, limits: &ScopeLimits, s
         ScopeError::ModelNotEnabled => {
             let bad = scope.models.iter().find(|m| !enabled.contains(m)).cloned().unwrap_or_default();
             if enabled.is_empty() {
-                format!("{bad} is not shared (no models are shared; arce share owner enable <provider|model>)")
+                format!("{bad} is not shared (no models are shared; ainum share owner enable <provider|model>)")
             } else {
                 format!("{bad} is not shared (shared: {})", enabled.join(", "))
             }

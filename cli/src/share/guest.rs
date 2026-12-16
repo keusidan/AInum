@@ -159,7 +159,7 @@ pub async fn join(paths: &Paths, invite_text: &str, opts: &JoinOptions, mut prog
     let share = SharePaths::new(paths, &settings);
     let mut record = match read_json::<GuestRecord>(&share.guest_file(&invite.owner_id))? {
         Some(r) if r.state == GuestState::Active => {
-            bail!("You already joined this owner ({}). See arce share status", r.provider_id)
+            bail!("You already joined this owner ({}). See ainum share status", r.provider_id)
         }
         Some(r) if !r.request_id.is_empty() => {
             progress(JoinProgress::Sent { request_id: r.request_id.clone(), resumed: true });
@@ -181,7 +181,7 @@ pub async fn join(paths: &Paths, invite_text: &str, opts: &JoinOptions, mut prog
             Err(e) => return Err(e),
         }
         if tokio::time::Instant::now() >= deadline {
-            bail!("Timed out waiting for a reply. The request is still there; check later with arce share status");
+            bail!("Timed out waiting for a reply. The request is still there; check later with ainum share status");
         }
         tokio::time::sleep(Duration::from_secs(settings.guest_poll_secs)).await;
     }
@@ -376,11 +376,11 @@ pub async fn leave(paths: &Paths, which: Option<&str>) -> Result<String> {
                 r.provider_id == w || r.owner_id == w || r.owner_name == w || r.provider_id.strip_prefix(SHARED_PROVIDER_PREFIX) == Some(w)
             })
             .or_else(|| all.iter().find(|r| r.owner_id.starts_with(w) && w.len() >= 6))
-            .with_context(|| format!("You haven't joined {w} (arce share status)"))?,
+            .with_context(|| format!("You haven't joined {w} (ainum share status)"))?,
         None => match all.as_slice() {
             [one] => one,
             [] => bail!("You haven't joined any owner"),
-            _ => bail!("You joined more than one owner. Pick one (arce share status)"),
+            _ => bail!("You joined more than one owner. Pick one (ainum share status)"),
         },
     }
     .clone();

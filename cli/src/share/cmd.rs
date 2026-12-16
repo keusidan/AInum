@@ -241,7 +241,7 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
             println!(
                 "  Invite code: {}   {}",
                 accent(&r.pairing_code),
-                faint("(shown only this once; to make a new one: arce share owner rotate-code)")
+                faint("(shown only this once; to make a new one: ainum share owner rotate-code)")
             );
             println!("  Invite text (send it to your guest):");
             println!("  {}", r.invite);
@@ -251,9 +251,9 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
             }
             let s = ShareSettings::load(paths);
             if s.models.is_empty() {
-                println!("{}", faint("Next: arce share owner enable <provider|model>  →  arce share owner serve"));
+                println!("{}", faint("Next: ainum share owner enable <provider|model>  →  ainum share owner serve"));
             } else {
-                println!("{}", faint("Next: arce share owner serve"));
+                println!("{}", faint("Next: ainum share owner serve"));
             }
         }
         OwnerCmd::Serve => serve_cmd(paths).await?,
@@ -268,7 +268,7 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
                 print_request(r);
             }
             if !list.is_empty() {
-                println!("{}", faint("Approve: arce share owner approve <id>   Decline: deny <id>   Decline and block: block <id>"));
+                println!("{}", faint("Approve: ainum share owner approve <id>   Decline: deny <id>   Decline and block: block <id>"));
             }
         }
         OwnerCmd::Approve { id, form } => {
@@ -351,7 +351,7 @@ async fn owner_cmd(action: &OwnerCmd, paths: &Paths) -> Result<()> {
             let s = ShareSettings::load(paths);
             let e = super::upstream::enabled_models(&s, &super::upstream::owner_providers(paths));
             if s.models.is_empty() {
-                println!("{}", muted("No shared models (arce share owner enable <provider|model>)"));
+                println!("{}", muted("No shared models (ainum share owner enable <provider|model>)"));
             }
             for (m, p) in &e.models {
                 println!("{} {}", accent(&pad(m, 28)), faint(&format!("← {p}")));
@@ -400,7 +400,7 @@ fn agent_note(ctx: &OwnerCtx) {
     if ctx.agent_running() {
         println!("{}", faint("Told the running agent"));
     } else {
-        println!("{}", amber("▲ The sharing agent is not running. This takes effect the next time you run arce share owner serve"));
+        println!("{}", amber("▲ The sharing agent is not running. This takes effect the next time you run ainum share owner serve"));
     }
 }
 
@@ -408,7 +408,7 @@ async fn owner_status(paths: &Paths) -> Result<()> {
     let ctx = OwnerCtx::load(paths)?;
     println!("{} {}  {}", muted("Owner"), accent(&ctx.identity.owner_id), faint(&ctx.identity.name));
     println!("{} {}", muted("Relay"), ctx.identity.relay_url);
-    println!("{} {}", muted("Agent"), if ctx.agent_running() { green("running") } else { amber("stopped (arce share owner serve)") });
+    println!("{} {}", muted("Agent"), if ctx.agent_running() { green("running") } else { amber("stopped (ainum share owner serve)") });
     let e = ctx.enabled();
     println!(
         "{} {}",
@@ -456,7 +456,7 @@ fn print_serve_event(e: &ServeEvent) {
             if !r.note.is_empty() {
                 println!("    Note: {}", r.note);
             }
-            println!("    Approve: arce share owner approve {}   Decline: arce share owner deny {}", r.request_id, r.request_id);
+            println!("    Approve: ainum share owner approve {}   Decline: ainum share owner deny {}", r.request_id, r.request_id);
         }
         ServeEvent::Socket(SocketEvent::RequestUpdated { request_id, status }) => {
             if matches!(status, RequestStatus::Cancelled | RequestStatus::Expired) {
@@ -523,7 +523,7 @@ async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_u
             );
             println!(
                 "{}",
-                faint("(If you stop waiting with Ctrl+C, the request stays. Pick it up again with the same command or arce share status)")
+                faint("(If you stop waiting with Ctrl+C, the request stays. Pick it up again with the same command or ainum share status)")
             );
         }
     })
@@ -540,9 +540,9 @@ async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_u
         }
         Poll::Ended(RequestStatus::Denied) => bail!("The owner declined"),
         Poll::Ended(RequestStatus::Cancelled) => bail!("The request was withdrawn"),
-        Poll::Ended(_) => bail!("The request expired. Run arce share join again"),
+        Poll::Ended(_) => bail!("The request expired. Run ainum share join again"),
         Poll::TokenLost => bail!(
-            "Approved, but the token could not be received (it is handed over only once; the relay may have restarted, or an earlier pickup failed). Run arce share join again"
+            "Approved, but the token could not be received (it is handed over only once; the relay may have restarted, or an earlier pickup failed). Run ainum share join again"
         ),
         Poll::Pending => bail!("No reply yet"),
     }
@@ -552,7 +552,7 @@ async fn join_cmd(paths: &Paths, invite: &str, note: &Option<String>, intended_u
 async fn status_cmd(paths: &Paths) -> Result<()> {
     let list = guest::status(paths).await;
     if list.is_empty() {
-        println!("{}", muted("You haven't joined any shares (arce share join <invite>)"));
+        println!("{}", muted("You haven't joined any shares (ainum share join <invite>)"));
         return Ok(());
     }
     for s in list {

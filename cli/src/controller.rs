@@ -60,7 +60,7 @@ pub struct Controller {
 }
 
 /// What the demo model says: it answers without any network and tells how to connect a real model.
-const DEMO_REPLY: &str = "This is a reply from the demo model (no network is used).\n\nTo connect a real model:\n\n1. `arce providers add --preset openrouter` (for other providers, see `arce providers presets`)\n2. `arce secrets set openrouter` (the key is entered without showing it on screen)\n3. `arce config set model \"openrouter|<model name>\"`\n\nIn the full-screen view, you can also set this up with Ctrl+L or /provider.";
+const DEMO_REPLY: &str = "This is a reply from the demo model (no network is used).\n\nTo connect a real model:\n\n1. `ainum providers add --preset openrouter` (for other providers, see `ainum providers presets`)\n2. `ainum secrets set openrouter` (the key is entered without showing it on screen)\n3. `ainum config set model \"openrouter|<model name>\"`\n\nIn the full-screen view, you can also set this up with Ctrl+L or /provider.";
 
 /// The demo model's reply, sent through the same events as a real one (no request is made).
 fn demo_completion(on_event: &mut (dyn FnMut(StreamEvent) + Send)) -> llm::Completion {
@@ -104,7 +104,7 @@ impl Controller {
             .providers()
             .into_iter()
             .find(|p| p.id == pid)
-            .ok_or_else(|| format!("provider {pid} does not exist (add it with arce providers add)"))?;
+            .ok_or_else(|| format!("provider {pid} does not exist (add it with ainum providers add)"))?;
         // a model that is not in the list is still used: the list is only for settings
         let m = p.model(mid).cloned().unwrap_or_else(|| ModelConfig { id: mid.to_string(), ..Default::default() });
         Ok((p, m))
@@ -280,7 +280,7 @@ impl Controller {
                 status: None,
                 body: String::new(),
                 message: format!(
-                    "no API key for {} (set it with `arce secrets set {}` or in the environment variable {})",
+                    "no API key for {} (set it with `ainum secrets set {}` or in the environment variable {})",
                     p.label(),
                     p.id,
                     if p.api_key_env.is_empty() { crate::secrets::env_name(&p.id) } else { p.api_key_env.clone() }

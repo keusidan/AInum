@@ -129,7 +129,7 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
             }
             if !refused.is_empty() {
                 warnings.push(format!(
-                    "this folder is not trusted, so these keys in {} were not read: {} (trust it with `arce trust`)",
+                    "this folder is not trusted, so these keys in {} were not read: {} (trust it with `ainum trust`)",
                     project_path.display(),
                     refused.join(", ")
                 ));

@@ -65,7 +65,7 @@ fn info_text(kind: InfoKind, ctx: &Ctx) -> String {
         InfoKind::Version => format!("AInum cli {}", env!("CARGO_PKG_VERSION")),
         InfoKind::UserFile => s.user_file.display().to_string(),
         InfoKind::ProjectFile => s.project_file.display().to_string(),
-        InfoKind::Trust => if s.trusted { "Trusted" } else { "Untrusted (trust with arce trust)" }.to_string(),
+        InfoKind::Trust => if s.trusted { "Trusted" } else { "Untrusted (trust with ainum trust)" }.to_string(),
         InfoKind::DataDir => s.data_dir.join("sessions").display().to_string(),
         InfoKind::SecretsFile => s.data_dir.join("secrets.json").display().to_string(),
         InfoKind::ShareConnection => if ctx.share.connected {

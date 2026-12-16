@@ -144,7 +144,7 @@ pub async fn run(paths: &Paths, events: mpsc::UnboundedSender<ServeEvent>, stop:
         let _ = events.send(ServeEvent::Warning(p.clone()));
     }
     if enabled.models.is_empty() {
-        bail!("No models are shared (arce share owner enable <provider|model>)");
+        bail!("No models are shared (ainum share owner enable <provider|model>)");
     }
     let _lock = LockGuard::acquire(&ctx.share, &ctx.settings)?;
     let agent = build_agent(&ctx, enabled.models.clone());
