@@ -46,6 +46,7 @@ void main() {
       {'type': 'file', 'path': 'Qwen3-0.6B-Q4_K_M.gguf', 'size': 5, 'lfs': {'size': 396705472}},
       {'type': 'file', 'path': 'Qwen3-0.6B-BF16.gguf', 'size': 5, 'lfs': {'size': 1198182208}},
       {'type': 'file', 'path': 'mmproj-F16.gguf', 'size': 5, 'lfs': {'size': 100}},
+      {'type': 'file', 'path': 'mtp-Qwen3-0.6B-Q8_0.gguf', 'size': 5, 'lfs': {'size': 100}},
       {'type': 'file', 'path': 'big-Q4_K_M-00001-of-00002.gguf', 'size': 5, 'lfs': {'size': 100}},
       {'type': 'directory', 'path': 'Q2'},
     ]);

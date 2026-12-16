@@ -79,12 +79,14 @@ class HubFile {
     return m?.group(1)?.toUpperCase();
   }
 
-  /// Weights this app can download and load: a top-level `.gguf`, not a vision projector, not one part of a file
-  /// split in several.
+  /// Weights this app can download and load: a top-level `.gguf`, not a vision projector, not a multi-token
+  /// prediction head (`mtp-…`, which only helps its main model and cannot run alone), not one part of a file split
+  /// in several.
   bool get usable =>
       !path.contains('/') &&
       fileName.toLowerCase().endsWith('.gguf') &&
       !fileName.toLowerCase().contains('mmproj') &&
+      !RegExp(r'(?:^|[-_.])mtp[-_.]', caseSensitive: false).hasMatch(fileName) &&
       !RegExp(r'-\d{5}-of-\d{5}\.gguf$').hasMatch(fileName);
 
   /// Not quantized (`F16`, `BF16`, `F32`): left out of the automatic choice.
