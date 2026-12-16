@@ -99,9 +99,9 @@ pub fn print() {
 
     let paths = arce::settings::Paths::detect();
     println!();
-    println!("Settings locations (shared with arce)");
-    if let Some(home) = std::env::var_os("ARCE_HOME").filter(|v| !v.is_empty()) {
-        println!("  ARCE_HOME    {}", PathBuf::from(home).display());
+    println!("Settings locations");
+    if let Some(home) = arce::settings::env_value(arce::settings::HOME_ENV, arce::settings::LEGACY_HOME_ENV) {
+        println!("  AINUM_HOME   {}", PathBuf::from(home).display());
     }
     println!("  Settings     {} {}", paths.settings_file().display(), exists_mark(&paths.settings_file()));
     println!("  Data         {} {}", paths.data_dir.display(), exists_mark(&paths.data_dir));

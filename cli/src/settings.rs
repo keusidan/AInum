@@ -1,8 +1,8 @@
 //! Settings: everything except secrets is a setting.
 //!
-//! The user's file is `~/.config/arce/settings.toml`; a project may add `.arce/settings.toml`. A
+//! The user's file is `~/.config/ainum/settings.toml`; a project may add `.ainum/settings.toml`. A
 //! project's file can change only what cannot send anything anywhere until the folder is trusted
-//! (`arce trust`): providers, fallback rules, permissions, hooks, MCP servers, search and HTTP settings
+//! (`ainum trust`): providers, fallback rules, permissions, hooks, MCP servers, search and HTTP settings
 //! of an untrusted folder are ignored, because a cloned repository is not the user.
 
 use std::path::{Path, PathBuf};
@@ -19,6 +19,52 @@ pub use arce_base::settings_spec::{
     strip_nulls, strip_untrusted, with_json, with_value,
 };
 
+/// The environment variable that puts every file of the command line under one folder.
+pub const HOME_ENV: &str = "AINUM_HOME";
+/// [`HOME_ENV`] before the command line was called `ainum`, read when the new one is not set.
+pub const LEGACY_HOME_ENV: &str = "ARCE_HOME";
+
+/// The folder of the user's files in the system's settings and data folders.
+pub const DIR_NAME: &str = "ainum";
+/// [`DIR_NAME`] before the command line was called `ainum`; such a folder is moved once.
+pub const LEGACY_DIR_NAME: &str = "arce";
+
+/// A project's own folder.
+pub const PROJECT_DIR: &str = ".ainum";
+/// [`PROJECT_DIR`] before the command line was called `ainum`, used when a project has no `.ainum/`.
+pub const LEGACY_PROJECT_DIR: &str = ".arce";
+
+/// The value of the environment variable [name], else of [legacy]; an empty value counts as unset.
+pub fn env_value(name: &str, legacy: &str) -> Option<std::ffi::OsString> {
+    [name, legacy].into_iter().find_map(|n| std::env::var_os(n).filter(|v| !v.is_empty()))
+}
+
+/// The folder [DIR_NAME] in [base]. An older [LEGACY_DIR_NAME] folder there is moved to it once, when
+/// there is no [DIR_NAME] folder yet; when the move fails, the older folder is used as it is.
+pub fn named_dir(base: &Path) -> PathBuf {
+    let dir = base.join(DIR_NAME);
+    let legacy = base.join(LEGACY_DIR_NAME);
+    if dir.exists() || !legacy.is_dir() {
+        return dir;
+    }
+    match std::fs::rename(&legacy, &dir) {
+        Ok(()) => dir,
+        Err(_) => legacy,
+    }
+}
+
+/// A project's own folder in [root]: `.ainum/`, or `.arce/` when only that one is there.
+pub fn project_dir(root: &Path) -> PathBuf {
+    let dir = root.join(PROJECT_DIR);
+    let legacy = root.join(LEGACY_PROJECT_DIR);
+    if !dir.is_dir() && legacy.is_dir() { legacy } else { dir }
+}
+
+/// A project's own settings file (in [project_dir]).
+pub fn project_settings_file(root: &Path) -> PathBuf {
+    project_dir(root).join("settings.toml")
+}
+
 #[derive(Clone)]
 pub struct Paths {
     pub config_dir: PathBuf,
@@ -27,12 +73,12 @@ pub struct Paths {
 
 impl Paths {
     pub fn detect() -> Paths {
-        if let Some(home) = std::env::var_os("ARCE_HOME").filter(|v| !v.is_empty()) {
+        if let Some(home) = env_value(HOME_ENV, LEGACY_HOME_ENV) {
             let home = PathBuf::from(home);
             return Paths { config_dir: home.join("config"), data_dir: home.join("data") };
         }
-        let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("arce");
-        let data = dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("arce");
+        let config = named_dir(&dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")));
+        let data = named_dir(&dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")));
         Paths { config_dir: config, data_dir: data }
     }
     pub fn settings_file(&self) -> PathBuf {
@@ -77,11 +123,11 @@ pub fn read_toml(path: &Path) -> Result<Option<Value>> {
     }
 }
 
-/// The project folder: the nearest folder upwards with `.arce/` or `.git`, else [cwd].
+/// The project folder: the nearest folder upwards with `.ainum/`, `.arce/` or `.git`, else [cwd].
 pub fn project_root(cwd: &Path) -> PathBuf {
     let mut dir = Some(cwd);
     while let Some(d) = dir {
-        if d.join(".arce").is_dir() || d.join(".git").exists() {
+        if d.join(PROJECT_DIR).is_dir() || d.join(LEGACY_PROJECT_DIR).is_dir() || d.join(".git").exists() {
             return d.to_path_buf();
         }
         dir = d.parent();
@@ -118,7 +164,7 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
     }
     let root = project_root(cwd);
     let trusted = is_trusted(paths, &root);
-    let project_path = root.join(".arce").join("settings.toml");
+    let project_path = project_settings_file(&root);
     let mut project_file = None;
     if let Some(mut project) = read_toml(&project_path)? {
         project_file = Some(project_path.clone());
@@ -215,7 +261,7 @@ impl UiExtras {
 /// anywhere, so an untrusted project may set them). A file that cannot be read counts as unset.
 pub fn ui_extras(paths: &Paths, cwd: &Path) -> UiExtras {
     let mut out = UiExtras::default();
-    let project = project_root(cwd).join(".arce").join("settings.toml");
+    let project = project_settings_file(&project_root(cwd));
     for file in [paths.settings_file(), project] {
         let Ok(Some(doc)) = read_toml(&file) else { continue };
         if let Some(v) = doc.pointer("/ui/tui").and_then(Value::as_bool) {
@@ -688,5 +734,34 @@ mod tests {
         assert!(text.contains("tone = \"x\""));
         assert!(text.contains("max_tool_rounds = 9"));
         assert!(persist(&f, "limits.max_tool_rounds", serde_json::json!("x")).is_err());
+    }
+
+    #[test]
+    fn an_older_folder_is_moved_once_and_a_newer_one_wins() {
+        let base = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(base.path().join("arce")).unwrap();
+        std::fs::write(base.path().join("arce/settings.toml"), "x = 1\n").unwrap();
+        let dir = named_dir(base.path());
+        assert_eq!(dir, base.path().join("ainum"));
+        assert_eq!(std::fs::read_to_string(dir.join("settings.toml")).unwrap(), "x = 1\n");
+        assert!(!base.path().join("arce").exists());
+        // a newer folder is never replaced by an older one that turns up later
+        std::fs::create_dir_all(base.path().join("arce")).unwrap();
+        assert_eq!(named_dir(base.path()), base.path().join("ainum"));
+        assert!(base.path().join("arce").exists());
+    }
+
+    #[test]
+    fn a_project_uses_its_older_folder_only_without_a_newer_one() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(project_dir(root.path()), root.path().join(".ainum"));
+        std::fs::create_dir_all(root.path().join(".arce")).unwrap();
+        assert_eq!(project_dir(root.path()), root.path().join(".arce"));
+        assert_eq!(project_settings_file(root.path()), root.path().join(".arce/settings.toml"));
+        std::fs::create_dir_all(root.path().join(".ainum")).unwrap();
+        assert_eq!(project_dir(root.path()), root.path().join(".ainum"));
+        let inner = root.path().join("a/b");
+        std::fs::create_dir_all(&inner).unwrap();
+        assert_eq!(project_root(&inner), root.path());
     }
 }

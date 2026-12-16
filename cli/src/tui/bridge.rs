@@ -403,7 +403,7 @@ impl Snapshot {
             share_settings: settings::ShareSettings::load(&c.paths),
             trusted: settings::is_trusted(&c.paths, &c.root),
             user_file: c.paths.settings_file(),
-            project_file: c.root.join(".arce").join("settings.toml"),
+            project_file: crate::settings::project_settings_file(&c.root),
             data_dir: c.paths.data_dir.clone(),
             mcp: c.mcp.clients.iter().map(|m| (m.id.clone(), m.tools.len())).collect(),
             last_meter: c.last_meter.as_ref().map(|m| m.line()).unwrap_or_default(),
@@ -540,7 +540,7 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
     let trusted = settings::is_trusted(&c.paths, &c.root);
     let file = match scope {
         Scope::User => c.paths.settings_file(),
-        Scope::Project => c.root.join(".arce").join("settings.toml"),
+        Scope::Project => crate::settings::project_settings_file(&c.root),
     };
     check_scope(key, scope, trusted)?;
     if settings::is_share_key(key) {

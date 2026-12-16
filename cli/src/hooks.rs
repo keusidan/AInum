@@ -47,7 +47,7 @@ pub async fn run(hooks: &[Hook], event: &str, tool: &str, payload: &Value, cwd: 
             c
         };
         cmd.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        cmd.env("ARCE_HOOK_EVENT", event).env("ARCE_HOOK_TOOL", tool);
+        cmd.env("AINUM_HOOK_EVENT", event).env("AINUM_HOOK_TOOL", tool).env("ARCE_HOOK_EVENT", event).env("ARCE_HOOK_TOOL", tool);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {

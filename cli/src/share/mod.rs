@@ -143,13 +143,13 @@ pub fn now_secs() -> u64 {
     SystemClock.now()
 }
 
-/// The name shown to the other side when the user has not set one: the login name, else "arce".
+/// The name shown to the other side when the user has not set one: the login name, else "ainum".
 pub fn default_display_name() -> String {
     ["USER", "USERNAME", "LOGNAME"]
         .iter()
         .find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty()))
         .map(|v| v.trim().chars().take(arce_base::collab::protocol::MAX_OWNER_NAME_CHARS).collect())
-        .unwrap_or_else(|| "arce".to_string())
+        .unwrap_or_else(|| "ainum".to_string())
 }
 
 /// `https://relay.example.com/` -> `https://relay.example.com`. Only http and https, no user name,

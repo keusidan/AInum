@@ -98,7 +98,7 @@ enum Command {
         #[command(subcommand)]
         action: SessionsCmd,
     },
-    /// Trust this folder (project). A trusted project also has the destinations, hooks and permissions in .arce/settings.toml read
+    /// Trust this folder (project). A trusted project also has the destinations, hooks and permissions in .ainum/settings.toml read
     Trust {
         path: Option<PathBuf>,
         /// Stop trusting it
@@ -129,7 +129,7 @@ enum ConfigCmd {
     Set {
         key: String,
         value: String,
-        /// Write to the project's .arce/settings.toml
+        /// Write to the project's .ainum/settings.toml
         #[arg(long)]
         project: bool,
     },
@@ -364,7 +364,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
         Command::Config { action } => match action {
             ConfigCmd::Path => {
                 println!("{}", paths.settings_file().display());
-                println!("{}", settings::project_root(&cwd).join(".arce/settings.toml").display());
+                println!("{}", settings::project_settings_file(&settings::project_root(&cwd)).display());
             }
             ConfigCmd::List => {
                 let loaded = settings::load(&paths, &cwd)?;
@@ -419,7 +419,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 } else {
                     settings::set_json(&settings::Settings::default(), key, parsed.clone())?;
                 }
-                let file = if *project { settings::project_root(&cwd).join(".arce/settings.toml") } else { paths.settings_file() };
+                let file = if *project { settings::project_settings_file(&settings::project_root(&cwd)) } else { paths.settings_file() };
                 settings::persist(&file, key, parsed)?;
                 println!("{} {key} = {value}  {}", green("✓"), faint(&file.display().to_string()));
             }

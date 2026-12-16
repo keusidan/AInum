@@ -155,7 +155,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         t(
             "run_command",
-            "Run a shell command in the working folder and return its exit code and output. Do not start servers that never end here; never wait with a fixed sleep. A secret goes in as {{secret:ID}} in the command or as the environment variable ARCE_SECRET_<ID> when listed in secrets.",
+            "Run a shell command in the working folder and return its exit code and output. Do not start servers that never end here; never wait with a fixed sleep. A secret goes in as {{secret:ID}} in the command or as the environment variable AINUM_SECRET_<ID> when listed in secrets.",
             obj(
                 json!({ "command": {"type":"string"}, "timeout_seconds": {"type":"integer"}, "secrets": {"type":"array","items":{"type":"string"}} }),
                 &["command"],
@@ -752,10 +752,10 @@ async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    c.env("ARCE_CLI", "1");
+    c.env("AINUM_CLI", "1").env("ARCE_CLI", "1");
     for id in &ids {
         if let Some(e) = env.book.entries.get(id) {
-            c.env(secrets::env_name(id), &e.value);
+            c.env(secrets::env_name(id), &e.value).env(secrets::legacy_env_name(id), &e.value);
         }
     }
     let mut child = match c.spawn() {
@@ -1307,7 +1307,7 @@ mod tests {
         let client = reqwest::Client::new();
         let cancel = CancellationToken::new();
         let env = env_for(&cwd, &roots, &settings, &book, &client, &cancel);
-        let a = args(json!({"command": "echo {{secret:tok}}; echo $ARCE_SECRET_TOK; exit 3", "secrets": ["tok"]}));
+        let a = args(json!({"command": "echo {{secret:tok}}; echo $AINUM_SECRET_TOK; exit 3", "secrets": ["tok"]}));
         let prep = prepare("run_command", &a, &env).unwrap();
         assert!(prep.secret);
         let out = run("run_command", &a, &env).await;

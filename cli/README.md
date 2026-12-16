@@ -108,7 +108,7 @@ ainum share leave
 
 **全画面の中で**: `/share` で、承認待ち（相手の名前・鍵の指紋・一言。`y` テンプレートで承認 / `e` 上限を直して承認 / `n` 断る / `b` 断って今後も受けない）、共有中の許可（使用量・`p` 一時停止と再開 / `e` 上限を直す / `u` 使用量 / `r` 取り消し（もう一度で確定））、借りている共有が見られます。`s` で共有エージェントを全画面の中で動かし・止め、`/share serve` / `/share stop` でも同じです。`share.serve_in_tui = true` なら、全画面を開くと自動で動き、リクエストが届くと通知が出ます。
 
-**設定**（`ainum config get|set share.<名前>`、`/settings` の Sharing。**ユーザーの設定ファイルにだけ**書けます。プロジェクトの `.arce/settings.toml` では共有を動かせません）:
+**設定**（`ainum config get|set share.<名前>`、`/settings` の Sharing。**ユーザーの設定ファイルにだけ**書けます。プロジェクトの `.ainum/settings.toml` では共有を動かせません）:
 
 | 設定 | 既定 | 意味 |
 | --- | --- | --- |

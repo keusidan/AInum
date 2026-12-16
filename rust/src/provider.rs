@@ -30,7 +30,7 @@ pub struct ProviderConfig {
     pub id: String,
     pub name: String,
     pub base_url: String,
-    /// The environment variable that holds the key; empty: `ARCE_SECRET_<ID>` or secret storage.
+    /// The environment variable that holds the key; empty: `AINUM_SECRET_<ID>` (or the older `ARCE_SECRET_<ID>`) or secret storage.
     pub api_key_env: String,
     pub models: Vec<ModelConfig>,
     /// Extra headers (never a key: names that look like credentials are refused on load).

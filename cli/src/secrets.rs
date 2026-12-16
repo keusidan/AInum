@@ -8,12 +8,12 @@
 //! puts the value in at the moment of use, only in the arguments of `http_request` and `run_command`,
 //! and only towards hosts bound to that secret.
 //!
-//! Lookup order: `ARCE_SECRET_<ID>`, then the key store, then `secrets.json`. Values already in
+//! Lookup order: `AINUM_SECRET_<ID>` (or the older `ARCE_SECRET_<ID>`), then the key store, then `secrets.json`. Values already in
 //! `secrets.json` stay there until they are set again; a new or changed value goes to the key store.
 //!
-//! The key store is detected once per process ([`backend`]). `ARCE_SECRET_BACKEND` overrides the
-//! detection for tests and operations: `file` never touches the key store, `keyring` uses it even when
-//! `ARCE_HOME` is set. Without it, a set `ARCE_HOME` means `file`: the OS key store is one per user and
+//! The key store is detected once per process ([`backend`]). `AINUM_SECRET_BACKEND` (or the older
+//! `ARCE_SECRET_BACKEND`) overrides the detection for tests and operations: `file` never touches the key
+//! store, `keyring` uses it even when a home is set. Without it, a set `AINUM_HOME` (or `ARCE_HOME`) means `file`: the OS key store is one per user and
 //! keyed by id alone, so separate homes (test runs, portable installs) would overwrite each other's keys.
 
 use std::collections::BTreeMap;
@@ -27,14 +27,16 @@ use serde::{Deserialize, Serialize};
 /// Placeholders, id normalization, allowed-host (SSRF) checks and redaction live in the
 /// shared core (`arce_base::secrets`); they are re-exported here so the rest of the CLI keeps
 /// using `crate::secrets::…`.
-pub use arce_base::secrets::{env_name, hosts, placeholders, redaction, slug, valid_id};
+pub use arce_base::secrets::{env_name, hosts, legacy_env_name, placeholders, redaction, slug, valid_id};
 
 /// The key store's service name; the account is the secret id.
 pub const KEY_STORE_SERVICE: &str = "AInum";
 /// Account used to check that the key store answers (never a valid secret id, so it cannot clash).
 const PROBE_ACCOUNT: &str = ":probe";
 /// Environment override of the backend (`file` or `keyring`), for tests and operations.
-pub const BACKEND_ENV: &str = "ARCE_SECRET_BACKEND";
+pub const BACKEND_ENV: &str = "AINUM_SECRET_BACKEND";
+/// [`BACKEND_ENV`] before the command line was called `ainum`, read when the new one is not set.
+pub const LEGACY_BACKEND_ENV: &str = "ARCE_SECRET_BACKEND";
 /// How long a key store may take to answer the probe before it counts as missing.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -200,12 +202,11 @@ impl SecretStore {
         }
     }
 
-    /// The value of [id]: `ARCE_SECRET_<ID>` in the environment first, then the key store, then the file.
+    /// The value of [id]: `AINUM_SECRET_<ID>` (or `ARCE_SECRET_<ID>`) in the environment first, then the
+    /// key store, then the file.
     pub fn value(&self, id: &str) -> Option<String> {
-        if let Ok(v) = std::env::var(env_name(id))
-            && !v.is_empty()
-        {
-            return Some(v);
+        if let Some(v) = crate::settings::env_value(&env_name(id), &legacy_env_name(id)) {
+            return Some(v.to_string_lossy().into_owned());
         }
         self.items.get(id).map(|s| s.value.clone()).filter(|v| !v.is_empty())
     }
@@ -341,10 +342,11 @@ fn detect() -> Option<KeyStore> {
     if cfg!(test) {
         return None;
     }
-    match std::env::var(BACKEND_ENV).unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+    let chosen = crate::settings::env_value(BACKEND_ENV, LEGACY_BACKEND_ENV).map(|v| v.to_string_lossy().trim().to_ascii_lowercase());
+    match chosen.as_deref().unwrap_or_default() {
         "file" => return None,
         "keyring" => {}
-        _ if std::env::var_os("ARCE_HOME").is_some_and(|v| !v.is_empty()) => return None,
+        _ if crate::settings::env_value(crate::settings::HOME_ENV, crate::settings::LEGACY_HOME_ENV).is_some() => return None,
         _ => {}
     }
     // A read of an entry that does not exist answers at once where a key store works, and does not

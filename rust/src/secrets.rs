@@ -67,10 +67,19 @@ pub fn valid_id(id: &str) -> bool {
     VALID.is_match(id)
 }
 
-/// `ARCE_SECRET_<ID>` with the id upper-cased and anything but letters and digits turned into `_`.
+/// `AINUM_SECRET_<ID>` with the id upper-cased and anything but letters and digits turned into `_`.
 pub fn env_name(id: &str) -> String {
-    let body: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
-    format!("ARCE_SECRET_{body}")
+    format!("AINUM_SECRET_{}", env_body(id))
+}
+
+/// The name [`env_name`] had before the command line was called `ainum` (`ARCE_SECRET_<ID>`), still read
+/// when the new one is not set.
+pub fn legacy_env_name(id: &str) -> String {
+    format!("ARCE_SECRET_{}", env_body(id))
+}
+
+fn env_body(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
 }
 
 /// Where a secret may be sent. Every rule refuses the way an attacker would write the address.
@@ -575,7 +584,8 @@ mod tests {
 
     #[test]
     fn env_names_are_upper_snake() {
-        assert_eq!(env_name("open-router.key"), "ARCE_SECRET_OPEN_ROUTER_KEY");
+        assert_eq!(env_name("open-router.key"), "AINUM_SECRET_OPEN_ROUTER_KEY");
+        assert_eq!(legacy_env_name("open-router.key"), "ARCE_SECRET_OPEN_ROUTER_KEY");
     }
 
     #[test]
