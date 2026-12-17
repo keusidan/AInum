@@ -12,11 +12,13 @@ export 'session_store.dart' show CliChanged, CliChanges;
 
 /// The command line's session folder, which holds every conversation of the app too.
 ///
-/// The command line keeps each session in `<id>.jsonl` there and is where conversations live: the
-/// app writes each conversation it saves into the folder (in the command line's format, plus records
-/// of its own that the command line skips), and reads back what the command line wrote, so a
-/// conversation can be continued on either side. The app's database stays as its copy for the
-/// history list and the search.
+/// The command line keeps each session in `<id>.jsonl` there and is where conversations live. A chat
+/// the command line answers (the app's turns through `app-server`, the terminal, `ainum -p`) is
+/// written there by the command line alone, with a `reply` record per turn that says who answered and
+/// how ([CliSession.ranOnCli]); the app only reads it back. A conversation the app answers itself (no
+/// command line to run it) is written by the app (in the command line's format, plus `gui` and
+/// `gui_meta` records that the command line skips), so it can be continued on either side. The app's
+/// database stays as its copy for the history list and the search.
 ///
 /// The folder is the command line's own: `$AINUM_HOME/data/sessions` when AINUM_HOME (or the older
 /// ARCE_HOME) is set, else `ainum/sessions` (`arce/` before the command line moved it) in the system's

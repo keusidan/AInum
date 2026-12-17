@@ -302,6 +302,45 @@ void main() {
       expect(got.messages.last.text, 'answer');
     });
 
+    test('a session the command line answered is taken in with who answered and how', () async {
+      await sessions.create(recursive: true);
+      const id = '20261217-210000-abcd';
+      File('${sessions.path}/$id.jsonl').writeAsStringSync([
+        jsonEncode({'t': 'meta', 'id': id, 'created': '2026-12-17T21:00:00+09:00', 'cwd': '/p', 'model': 'fake|m1'}),
+        jsonEncode({'t': 'turn', 'n': 1}),
+        jsonEncode({'t': 'title', 'title': 'question'}),
+        jsonEncode({'t': 'msg', 'm': {'role': 'user', 'content': 'question'}}),
+        jsonEncode({'t': 'msg', 'm': {'role': 'assistant', 'content': 'answer', 'reasoning': 'thought'}}),
+        jsonEncode(CliSessionCodec.replyRecord(
+          turn: 1,
+          started: '2026-12-17T21:00:05+09:00',
+          ended: '2026-12-17T21:00:09+09:00',
+          provider: 'fake',
+          model: 'm1',
+          refStated: true,
+          ref: 'fake|m1',
+          agent: 'general',
+          agentName: 'General Chat',
+          thinkingSecs: 2.5,
+          requests: 1,
+          inputTokens: 10,
+          outputTokens: 3,
+          ms: 4000,
+        )),
+      ].join('\n'));
+      expect(await db.syncFromCli(), {id});
+      final row = db.store.db.conversation(id)!;
+      expect((row.providerId, row.modelId), ('fake', 'm1'));
+      final got = (await db.get(id))!;
+      expect([for (final m in got.messages) m.text], ['question', 'answer']);
+      final reply = got.messages.last;
+      expect(reply.thinkingMs, 2500);
+      expect(reply.agent, 'General Chat');
+      expect(reply.finish?.name, 'eog');
+      expect(reply.time!.millisecondsSinceEpoch, DateTime.parse('2026-12-17T21:00:05+09:00').millisecondsSinceEpoch);
+      expect(got.messages.first.time!.millisecondsSinceEpoch, DateTime.parse('2026-12-17T21:00:05+09:00').millisecondsSinceEpoch);
+    });
+
     test('a deleted conversation goes to the trash, and a removed file removes the conversation', () async {
       final a = await db.save(null, first, generating: false);
       Directory('${sessions.path}/$a/checkpoints').createSync(recursive: true);

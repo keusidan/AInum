@@ -5,11 +5,31 @@ import 'dart:convert';
 /// into each other.
 ///
 /// A session file is a list of records, one JSON object per line, told apart by `t`. The command
-/// line writes `meta`, `msg`, `replace`, `title` and `turn`, and skips every line it cannot read.
-/// The app adds two kinds of its own, which the command line skips for that reason:
+/// line writes `meta`, `msg`, `replace`, `title`, `turn` and `reply`, and skips every line it cannot
+/// read. `reply` is written once per turn, after the turn's messages, and says how the reply of turn
+/// `turn` went:
+///
+/// ```json
+/// {"t":"reply","turn":3,"started":"2026-12-17T21:40:00.123+09:00","ended":"2026-12-17T21:40:12.456+09:00",
+///  "status":"completed","provider":"openai","model":"gpt-5","ref":"openai|gpt-5","agent":"coding",
+///  "agent_name":"Coding","thinking_secs":4.2,"usage":{"requests":3,"developer_requests":0,"tools":2,
+///  "input_tokens":12340,"output_tokens":512,"cached_tokens":9800,"ms":12333}}
+/// ```
+///
+/// `status` is `completed`, `interrupted` or `failed` (then with `error`); `provider` and `model`
+/// answered last; `ref` is the model the conversation keeps (`provider|model`, null when it follows
+/// the model in use, left out when the reply said nothing about it); `cached_tokens` is left out when
+/// no provider said.
+///
+/// The app wrote two kinds of its own before the command line wrote whole conversations, and still
+/// does for a conversation it answers itself; the command line skips them:
 /// - `gui`: what the chat screen shows (its messages, as `UiMessage` JSON), from message `from` on,
 ///   and how many messages of the model history (`hist`) that covers;
 /// - `gui_meta`: which provider and model answered, and the model the conversation keeps (`ref`).
+///
+/// What the command line wrote is shown as the lines came: each question, and one reply for what
+/// followed it, which its `reply` record dates and names (see [showMessages]). A compaction keeps what
+/// was shown before it; going back (the same messages, fewer of them) takes the shown ones back too.
 ///
 /// Working on decoded JSON keeps this free of Flutter, as the database layer is.
 class CliSessionCodec {
@@ -19,10 +39,32 @@ class CliSessionCodec {
   static const guiKind = 'gui';
   static const guiMetaKind = 'gui_meta';
 
+  /// The command line's record of how one reply went.
+  static const replyKind = 'reply';
+
+  /// The keys a shown reply gets from its `reply` record, besides the ones the app's messages have
+  /// (`agent`, `thinkingMs`, `finish`, `time`): who answered, what went wrong, and what it used
+  /// (`{requests, developerRequests, tools, inputTokens, outputTokens, cachedTokens?, ms}`, the meter
+  /// of the protocol's `turn/completed`).
+  static const providerKey = 'providerId';
+  static const modelKey = 'modelId';
+  static const errorKey = 'error';
+  static const usageKey = 'usage';
+
+  /// What the command line writes as a user message that is not the user's (it asks the model to go
+  /// on, or tells it something): such a message is not shown, and what the model wrote after it
+  /// goes on in the same reply.
+  static const _appNote = '[from the app]';
+  static const _continueReply =
+      '[from the app] Continue your previous reply exactly from where it stopped, without repeating the text you already wrote.';
+  static const _lengthContinue =
+      'The previous response was truncated due to length limits. Please continue exactly from where you stopped, without repeating the text you already wrote.';
+
   /// Reads a whole session file. Lines that are not JSON objects, and kinds it does not know, are
   /// skipped (as the command line does).
   static CliSession parse(String text) {
     final s = CliSession();
+    final shown = s._shown;
     for (final line in const LineSplitter().convert(text)) {
       if (line.trim().isEmpty) continue;
       final Object? decoded;
@@ -41,26 +83,52 @@ class CliSessionCodec {
           s.model = _str(rec['model']);
         case 'msg':
           final m = rec['m'];
-          if (m is Map) s.history.add(m.cast<String, Object?>());
+          if (m is Map) {
+            s.history.add(m.cast<String, Object?>());
+            shown.add(s.history, s.history.length - 1);
+          }
         case 'replace':
           final next = _maps(rec['history']);
+          final back = _isPrefix(next, s.history);
           if (s.display != null) {
             // going back (the same messages, fewer of them) takes the shown ones back too; any other
             // rewrite (a summary of the conversation) keeps what is shown and starts after it
-            s.covered = _isPrefix(next, s.history) ? (s.covered < next.length ? s.covered : next.length) : next.length;
+            s.covered = back ? (s.covered < next.length ? s.covered : next.length) : next.length;
           }
           s.history
             ..clear()
             ..addAll(next);
+          if (back) {
+            shown.back(s.history);
+          } else {
+            shown.keep();
+          }
         case 'title':
           s.title = _str(rec['title']);
+        case 'turn':
+          final n = rec['n'];
+          if (n is int) shown.turn(n);
+        case replyKind:
+          final reply = CliReply.fromRecord(rec);
+          if (reply == null) break;
+          s.lastReply = reply;
+          s.provider = reply.provider;
+          s.modelId = reply.model;
+          if (reply.refStated) {
+            s.modelRef = reply.ref;
+            s._refStated = true;
+          }
+          shown.reply(reply);
         case guiKind:
           final from = rec['from'];
           final hist = rec['hist'];
-          final shown = s.display ?? <Map<String, Object?>>[];
-          final keep = from is int && from >= 0 && from < shown.length ? from : shown.length;
-          s.display = [...shown.take(keep), ..._maps(rec['messages'])];
+          final display = s.display ?? <Map<String, Object?>>[];
+          final keep = from is int && from >= 0 && from < display.length ? from : display.length;
+          s.display = [...display.take(keep), ..._maps(rec['messages'])];
           s.covered = hist is int && hist >= 0 ? hist : s.history.length;
+          // what the app shows covers the history up to there; the command line's lines after it are
+          // shown after it
+          shown.restart(s.history, s.covered < s.history.length ? s.covered : s.history.length);
         case guiMetaKind:
           s.provider = rec['provider'] as String?;
           s.modelId = rec['model'] as String?;
@@ -187,58 +255,33 @@ class CliSessionCodec {
   }
 
   /// Chat messages for the command line's messages [history] that the app has not shown yet: each
-  /// question, and one reply for what followed it (its text, its thinking, a line per tool run).
+  /// question, and one reply for what followed it (its text, its thinking, a line per tool run). A
+  /// message the command line wrote for the model rather than the user wrote (a request to go on, a
+  /// note) is not shown, and the reply goes on after it. Every message is dated [timeMs].
   static List<Map<String, Object?>> showMessages(List<Map<String, Object?>> history, {required int timeMs}) {
-    final out = <Map<String, Object?>>[];
-    Map<String, Object?>? reply;
-    for (final m in history) {
-      switch (m['role']) {
-        case 'user':
-          reply = null;
-          final images = m['images'];
-          out.add({
-            'role': 'user',
-            'text': _str(m['content']),
-            'attachments': [
-              if (images is List)
-                for (var i = 0; i < images.length; i++) '画像 ${i + 1}',
-            ],
-            'time': timeMs,
-          });
-        case 'assistant':
-          if (reply == null) {
-            reply = {'role': 'assistant', 'text': '', 'thinking': '', 'activities': <Map<String, Object?>>[], 'time': timeMs};
-            out.add(reply);
-          }
-          final text = _str(m['content']).trim();
-          if (text.isNotEmpty) reply['text'] = _join(reply['text'] as String, text);
-          final reasoning = m['reasoning'];
-          if (reasoning is String && reasoning.trim().isNotEmpty) {
-            reply['thinking'] = _join(reply['thinking'] as String, reasoning.trim());
-          }
-          for (final c in _maps(m['tool_calls'])) {
-            (reply['activities'] as List).add({
-              'tool': _str(c['name']),
-              'summary': _callSummary(c['arguments']),
-              'links': const <Object?>[],
-              'failed': false,
-            });
-          }
-      }
+    final shown = _Shown();
+    for (var i = 0; i < history.length; i++) {
+      shown.add(history, i);
     }
-    return out;
+    return [
+      for (final m in shown.messages) {...m, 'time': timeMs},
+    ];
   }
 
   /// The conversation in the shape the app's store saves (`messages`, `history`, `nextId`), or null
   /// when it has no message to show. What the app wrote is shown as it was; what the command line
-  /// added after it is shown by [showMessages], dated [modifiedMs] (the first question of a session
-  /// the app never saw gets the time the session started).
+  /// added after it is shown as its lines came (see [showMessages]), with what its `reply` records
+  /// say. A message no record dates gets [modifiedMs] (the first question of a session the app never
+  /// saw gets the time the session started).
   static Map<String, Object?>? toSnapshot(CliSession s, {required int modifiedMs}) {
     final fromCli = s.display == null;
-    final added = showMessages(s.history.sublist(fromCli ? 0 : s.covered), timeMs: modifiedMs);
-    if (fromCli && added.isNotEmpty) {
+    final added = [for (final m in s._shown.messages) Map<String, Object?>.of(m)];
+    if (fromCli && added.isNotEmpty && added.first['time'] == null) {
       final created = DateTime.tryParse(s.created);
       if (created != null) added.first['time'] = created.millisecondsSinceEpoch;
+    }
+    for (final m in added) {
+      m['time'] ??= modifiedMs;
     }
     final shown = [...?s.display, ...added];
     if (shown.isEmpty) return null;
@@ -268,6 +311,53 @@ class CliSessionCodec {
 
   static Map<String, Object?> guiMetaRecord({String? provider, String? model, String? ref}) =>
       {'t': guiMetaKind, 'provider': provider, 'model': model, 'ref': ref};
+
+  /// A `reply` record as the command line writes it (for tests, and for anything that has to write
+  /// one in its place). [ref] is written only when [refStated].
+  static Map<String, Object?> replyRecord({
+    required int turn,
+    required String started,
+    required String ended,
+    String status = 'completed',
+    String? error,
+    String provider = '',
+    String model = '',
+    bool refStated = false,
+    String? ref,
+    String agent = '',
+    String agentName = '',
+    double thinkingSecs = 0,
+    int requests = 0,
+    int developerRequests = 0,
+    int tools = 0,
+    int inputTokens = 0,
+    int outputTokens = 0,
+    int? cachedTokens,
+    int ms = 0,
+  }) =>
+      {
+        't': replyKind,
+        'turn': turn,
+        'started': started,
+        'ended': ended,
+        'status': status,
+        'error': ?error,
+        'provider': provider,
+        'model': model,
+        if (refStated) 'ref': ref,
+        'agent': agent,
+        'agent_name': agentName,
+        'thinking_secs': thinkingSecs,
+        'usage': {
+          'requests': requests,
+          'developer_requests': developerRequests,
+          'tools': tools,
+          'input_tokens': inputTokens,
+          'output_tokens': outputTokens,
+          'cached_tokens': ?cachedTokens,
+          'ms': ms,
+        },
+      };
 
   static String _callJson(Map<String, Object?> call) {
     Object? args = call['arguments'];
@@ -366,4 +456,306 @@ class CliSession {
   String? provider;
   String? modelId;
   String? modelRef;
+
+  /// The newest `reply` record, or null when there is none.
+  CliReply? lastReply;
+
+  bool _refStated = false;
+
+  /// What the command line's lines after [display] show, built as they came.
+  final _Shown _shown = _Shown();
+
+  /// Whether the command line answered in this session: it wrote a `reply` record, and with it the
+  /// whole conversation. Where the app runs its chats through the command line, it writes no `gui`
+  /// or `gui_meta` record of its own for such a session.
+  bool get ranOnCli => lastReply != null;
+
+  /// Whether [modelRef] says which model the conversation keeps (null: it follows the model in use):
+  /// a `gui_meta` record said so, or a `reply` record of a turn the app started. Otherwise the session
+  /// says nothing about it and the app keeps what it had.
+  bool get knowsModelRef => display != null || _refStated;
+
+  /// What the command line's lines show after [display] (or all there is, when the app never wrote
+  /// this session), as [CliSessionCodec.toSnapshot] shows it but with no time where no record gave one.
+  List<Map<String, Object?>> get shown => [for (final m in _shown.messages) Map<String, Object?>.of(m)];
+}
+
+/// One `reply` record of a session file: how the reply of a turn went.
+class CliReply {
+  const CliReply({
+    required this.turn,
+    this.started,
+    this.ended,
+    required this.status,
+    this.error,
+    required this.provider,
+    required this.model,
+    this.refStated = false,
+    this.ref,
+    required this.agent,
+    required this.agentName,
+    this.thinkingSecs = 0,
+    this.requests = 0,
+    this.developerRequests = 0,
+    this.tools = 0,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cachedTokens,
+    this.ms = 0,
+  });
+
+  final int turn;
+  final DateTime? started;
+  final DateTime? ended;
+
+  /// `completed`, `interrupted` or `failed`.
+  final String status;
+  final String? error;
+  final String provider;
+  final String model;
+
+  /// Whether the record said which model the conversation keeps ([ref], null: the model in use).
+  final bool refStated;
+  final String? ref;
+  final String agent;
+  final String agentName;
+  final double thinkingSecs;
+  final int requests;
+  final int developerRequests;
+  final int tools;
+  final int inputTokens;
+  final int outputTokens;
+  final int? cachedTokens;
+  final int ms;
+
+  /// The finish reason the app stores for [status] (`eog`, `cancelled`, `error`).
+  String get finish => switch (status) {
+        'completed' => 'eog',
+        'interrupted' => 'cancelled',
+        _ => 'error',
+      };
+
+  /// What the reply used, as a shown message keeps it (the protocol's meter).
+  Map<String, Object?> get usage => {
+        'requests': requests,
+        'developerRequests': developerRequests,
+        'tools': tools,
+        'inputTokens': inputTokens,
+        'outputTokens': outputTokens,
+        if (cachedTokens != null) 'cachedTokens': cachedTokens,
+        'ms': ms,
+      };
+
+  /// [rec] read, or null when it names no turn.
+  static CliReply? fromRecord(Map<String, Object?> rec) {
+    final turn = rec['turn'];
+    if (turn is! int) return null;
+    final usage = rec['usage'] is Map ? (rec['usage'] as Map).cast<String, Object?>() : const <String, Object?>{};
+    int whole(Object? v) => v is num ? v.toInt() : 0;
+    final error = rec['error'];
+    final ref = rec['ref'];
+    final cached = usage['cached_tokens'];
+    final secs = rec['thinking_secs'];
+    return CliReply(
+      turn: turn,
+      started: DateTime.tryParse(CliSessionCodec._str(rec['started'])),
+      ended: DateTime.tryParse(CliSessionCodec._str(rec['ended'])),
+      status: CliSessionCodec._str(rec['status']),
+      error: error is String && error.isNotEmpty ? error : null,
+      provider: CliSessionCodec._str(rec['provider']),
+      model: CliSessionCodec._str(rec['model']),
+      refStated: rec.containsKey('ref') && (ref == null || ref is String),
+      ref: ref is String ? ref : null,
+      agent: CliSessionCodec._str(rec['agent']),
+      agentName: CliSessionCodec._str(rec['agent_name']),
+      thinkingSecs: secs is num && secs > 0 ? secs.toDouble() : 0,
+      requests: whole(usage['requests']),
+      developerRequests: whole(usage['developer_requests']),
+      tools: whole(usage['tools']),
+      inputTokens: whole(usage['input_tokens']),
+      outputTokens: whole(usage['output_tokens']),
+      cachedTokens: cached is num ? cached.toInt() : null,
+      ms: whole(usage['ms']),
+    );
+  }
+}
+
+/// One shown message and the messages of the history it was made from (`start` to `end`, not
+/// counting `end`); `start` is null once a compaction rewrote the history it came from.
+class _Entry {
+  _Entry(this.message, this.start, this.end);
+
+  final Map<String, Object?> message;
+  int? start;
+  int end;
+
+  bool get isReply => message['role'] == 'assistant';
+}
+
+/// The chat messages the command line's lines show, built line by line: each question, and one reply
+/// for what followed it; the `reply` records add to the replies of their turn.
+class _Shown {
+  final List<_Entry> _entries = [];
+
+  /// The turn the last `turn` record began, and where its shown messages start: [_born] is the first
+  /// message made in it, [_touched] the first one it changed (a reply it went on with comes before).
+  int? _turn;
+  int _born = 0;
+  int _touched = 0;
+
+  /// The model was asked to go on from where its reply stopped: its next words follow the reply's text
+  /// as they are, not as a new paragraph.
+  bool _goesOn = false;
+
+  List<Map<String, Object?>> get messages => [for (final e in _entries) e.message];
+
+  /// Shows message [i] of [history].
+  void add(List<Map<String, Object?>> history, int i) {
+    final m = history[i];
+    switch (m['role']) {
+      case 'user':
+        final content = CliSessionCodec._str(m['content']);
+        // a note for the model: the reply goes on after it
+        if (content == CliSessionCodec._continueReply || content == CliSessionCodec._lengthContinue) {
+          _goesOn = true;
+          return;
+        }
+        if (content.startsWith(CliSessionCodec._appNote)) return;
+        _goesOn = false;
+        final images = m['images'];
+        _entries.add(_Entry({
+          'role': 'user',
+          'text': content,
+          'attachments': [
+            if (images is List)
+              for (var i = 0; i < images.length; i++) '画像 ${i + 1}',
+          ],
+        }, i, i + 1));
+      case 'assistant':
+        if (_entries.isEmpty || !_entries.last.isReply) {
+          _entries.add(_Entry({'role': 'assistant', 'text': '', 'thinking': '', 'activities': <Map<String, Object?>>[]}, i, i + 1));
+        }
+        final entry = _entries.last;
+        entry.end = i + 1;
+        if (_entries.length - 1 < _touched) _touched = _entries.length - 1;
+        final reply = entry.message;
+        final content = CliSessionCodec._str(m['content']);
+        final before = reply['text'] as String;
+        if (_goesOn && before.isNotEmpty && content.trim().isNotEmpty) {
+          reply['text'] = '$before${content.trimRight()}';
+        } else if (content.trim().isNotEmpty) {
+          reply['text'] = CliSessionCodec._join(before, content.trim());
+        }
+        _goesOn = false;
+        final reasoning = m['reasoning'];
+        if (reasoning is String && reasoning.trim().isNotEmpty) {
+          reply['thinking'] = CliSessionCodec._join(reply['thinking'] as String, reasoning.trim());
+        }
+        for (final c in CliSessionCodec._maps(m['tool_calls'])) {
+          (reply['activities'] as List).add({
+            'tool': CliSessionCodec._str(c['name']),
+            'summary': CliSessionCodec._callSummary(c['arguments']),
+            'links': const <Object?>[],
+            'failed': false,
+          });
+        }
+      case 'tool':
+        // a result belongs to the reply that asked for it
+        if (_entries.isNotEmpty && _entries.last.isReply) _entries.last.end = i + 1;
+    }
+  }
+
+  /// The history went back to [history], which the one before started with: what was shown of the
+  /// messages that are gone is taken back (a reply cut in the middle is shown again up to there).
+  void back(List<Map<String, Object?>> history) {
+    final length = history.length;
+    while (_entries.isNotEmpty) {
+      final last = _entries.last;
+      final start = last.start;
+      if (start == null || last.end <= length) break;
+      _entries.removeLast();
+      if (start < length) {
+        for (var i = start; i < length; i++) {
+          add(history, i);
+        }
+        break;
+      }
+    }
+    _clamp();
+  }
+
+  /// The history was rewritten (a compaction): what is shown stays, and what comes next is shown after it.
+  void keep() {
+    for (final e in _entries) {
+      e.start = null;
+    }
+  }
+
+  /// What the app showed covers [history] up to [from]: what is shown here starts again after it.
+  void restart(List<Map<String, Object?>> history, int from) {
+    _entries.clear();
+    _turn = null;
+    _goesOn = false;
+    for (var i = from; i < history.length; i++) {
+      add(history, i);
+    }
+    _clamp();
+  }
+
+  void turn(int n) {
+    _turn = n;
+    _born = _touched = _entries.length;
+  }
+
+  /// Puts what [reply] says on the replies of its turn: who answered on each, and on the last one how
+  /// long the model thought, what the reply used and how it ended (added to what the reply had, when
+  /// the turn went on with a reply of an earlier one). A failed turn that wrote no reply gets an
+  /// empty one, to show how it ended.
+  void reply(CliReply reply) {
+    if (reply.turn != _turn) return;
+    _clamp();
+    final time = reply.started?.millisecondsSinceEpoch;
+    if (time != null) {
+      for (var i = _born; i < _entries.length; i++) {
+        _entries[i].message['time'] ??= time;
+      }
+    }
+    var replies = [
+      for (var i = _touched; i < _entries.length; i++)
+        if (_entries[i].isReply) _entries[i].message,
+    ];
+    if (replies.isEmpty) {
+      if (reply.status != 'failed') return;
+      final at = _entries.isEmpty ? 0 : _entries.last.end;
+      final failed = <String, Object?>{'role': 'assistant', 'text': '', 'thinking': '', 'activities': <Map<String, Object?>>[], 'time': time};
+      _entries.add(_Entry(failed, at, at));
+      replies = [failed];
+    }
+    for (final m in replies) {
+      if (reply.agentName.isNotEmpty) m['agent'] = reply.agentName;
+      m[CliSessionCodec.providerKey] = reply.provider;
+      m[CliSessionCodec.modelKey] = reply.model;
+    }
+    final last = replies.last;
+    final earlierMs = last['thinkingMs'];
+    last['thinkingMs'] = (earlierMs is num ? earlierMs.toInt() : 0) + (reply.thinkingSecs * 1000).round();
+    final earlier = last[CliSessionCodec.usageKey];
+    last[CliSessionCodec.usageKey] = earlier is Map ? _sum(earlier.cast<String, Object?>(), reply.usage) : reply.usage;
+    last['finish'] = reply.finish;
+    if (reply.status == 'failed' && reply.error != null) {
+      last[CliSessionCodec.errorKey] = reply.error;
+    } else {
+      last.remove(CliSessionCodec.errorKey);
+    }
+  }
+
+  void _clamp() {
+    if (_born > _entries.length) _born = _entries.length;
+    if (_touched > _entries.length) _touched = _entries.length;
+  }
+
+  static Map<String, Object?> _sum(Map<String, Object?> a, Map<String, Object?> b) => {
+        for (final key in {...a.keys, ...b.keys})
+          key: (a[key] is num ? (a[key] as num).toInt() : 0) + (b[key] is num ? (b[key] as num).toInt() : 0),
+      };
 }
