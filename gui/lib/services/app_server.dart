@@ -61,13 +61,55 @@ class AppServerStartError implements Exception {
   String toString() => [cause, if (path != null) '($path)', '', fix].join('\n');
 }
 
-/// A notification the command line sent: `settings/changed`, `secrets/changed` or `sessions/changed`.
+/// A notification the command line sent: `settings/changed`, `secrets/changed`, `sessions/changed`, and the
+/// notifications of a turn (`turn/text`, `turn/completed`, `session/title`, `serverRequest/resolved`, ...).
 class AppServerNotice {
   const AppServerNotice(this.method, this.params);
 
   final String method;
   final Map<String, dynamic> params;
+
+  /// The session the notification is about, when it names one.
+  String? get sessionId => params['sessionId'] is String ? params['sessionId'] as String : null;
+
+  /// The turn the notification belongs to, when it names one.
+  String? get turnId => params['turnId'] is String ? params['turnId'] as String : null;
 }
+
+/// A request the command line sends to the app (protocol 3): `turn/approve` or `turn/ask`. Its [id] is a
+/// text (`s1`, `s2`, ...), so it never meets the numbers of the app's own requests.
+class AppServerRequest {
+  const AppServerRequest(this.id, this.method, this.params);
+
+  final String id;
+  final String method;
+  final Map<String, dynamic> params;
+
+  String? get sessionId => params['sessionId'] is String ? params['sessionId'] as String : null;
+  String? get turnId => params['turnId'] is String ? params['turnId'] as String : null;
+}
+
+/// Answers one of the command line's requests: what it returns is the `result`; an error it throws goes
+/// back as an error answer (which the command line takes as a no).
+typedef AppServerRequestHandler = Future<Object?> Function(AppServerRequest request);
+
+/// What `turn/start` asks for: a new message, a new answer in place of the last one, or the rest of the
+/// last answer.
+enum TurnMode { send, regenerate, resume }
+
+/// A turn that runs in the command line (`turns/active`).
+class ActiveTurn {
+  const ActiveTurn(this.sessionId, this.turnId, {this.compaction = false});
+
+  final String sessionId;
+  final String turnId;
+
+  /// A compaction (`session/compact`), not a reply.
+  final bool compaction;
+}
+
+/// The JSON-RPC error code of a session that already runs a turn.
+const appServerBusy = -32006;
 
 /// The app's connection to its command line. Settings, keys and providers are the command line's: the app
 /// reads and writes them here instead of keeping a copy of its own.
@@ -82,6 +124,7 @@ class AppServerClient {
   late final StreamSubscription<String> _sub;
   final _pending = <int, Completer<Object?>>{};
   final _notices = StreamController<AppServerNotice>.broadcast();
+  final _handlers = <String, AppServerRequestHandler>{};
   var _next = 1;
   String? _goneReason;
 
@@ -115,17 +158,114 @@ class AppServerClient {
 
   /// Sends [method] and waits for its result. Throws [AppServerException] for an error answer, a timeout or a
   /// connection that is gone.
-  Future<Object?> call(String method, [Map<String, Object?> params = const {}]) {
+  Future<Object?> call(String method, [Map<String, Object?> params = const {}]) => _request(method, params, timeout);
+
+  /// [call] for a request that may take as long as the work it starts (a compaction): it waits until the
+  /// answer comes or the connection ends.
+  Future<Object?> callUntilDone(String method, [Map<String, Object?> params = const {}]) => _request(method, params, null);
+
+  Future<Object?> _request(String method, Map<String, Object?> params, Duration? within) {
     final gone = _goneReason;
     if (gone != null) return Future.error(AppServerException('the command line is not running: $gone'));
     final id = _next++;
     final done = Completer<Object?>();
     _pending[id] = done;
     _link.send(jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}));
-    return done.future.timeout(timeout, onTimeout: () {
+    if (within == null) return done.future;
+    return done.future.timeout(within, onTimeout: () {
       _pending.remove(id);
       throw AppServerException('the command line did not answer $method');
     });
+  }
+
+  /// Answers the command line's requests [method] with [handler] (null: no one answers them, and each is
+  /// refused at once). A request is answered when its handler is done, while the messages that come
+  /// meanwhile are read as usual: a question that waits for the user holds nothing up.
+  void handle(String method, AppServerRequestHandler? handler) {
+    if (handler == null) {
+      _handlers.remove(method);
+    } else {
+      _handlers[method] = handler;
+    }
+  }
+
+  void _onRequest(String id, String method, Map<String, dynamic> params) {
+    final handler = _handlers[method];
+    void answer(Map<String, Object?> body) {
+      if (_goneReason != null) return;
+      _link.send(jsonEncode({'jsonrpc': '2.0', 'id': id, ...body}));
+    }
+
+    if (handler == null) {
+      answer({'error': {'code': -32601, 'message': 'the app does not answer $method'}});
+      return;
+    }
+    unawaited(Future<Object?>.sync(() => handler(AppServerRequest(id, method, params))).then(
+      (result) => answer({'result': result}),
+      onError: (Object e) => answer({'error': {'code': -32603, 'message': '$e'}}),
+    ));
+  }
+
+  /// `turn/start`: starts a reply in session [sessionId] and gives back its turn id; the reply itself comes as
+  /// notifications ([notices], `turn/...`). [model] is `provider|model` (or `provider/model`), [agent] an
+  /// agent id or `auto`; both apply to this turn only. Throws [AppServerException] with [appServerBusy] when a
+  /// turn already runs in that session.
+  Future<String> startTurn(
+    String sessionId, {
+    String input = '',
+    List<String> images = const [],
+    String? model,
+    String? agent,
+    TurnMode mode = TurnMode.send,
+    String? cwd,
+  }) async {
+    final r = await call('turn/start', {
+      'sessionId': sessionId,
+      if (mode == TurnMode.send) 'input': input,
+      if (mode == TurnMode.send && images.isNotEmpty) 'images': images,
+      if (model != null && model.isNotEmpty) 'model': model,
+      if (agent != null && agent.isNotEmpty) 'agent': agent,
+      'mode': switch (mode) {
+        TurnMode.send => 'send',
+        TurnMode.regenerate => 'regenerate',
+        TurnMode.resume => 'continue',
+      },
+      if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+    });
+    final id = r is Map ? r['turnId'] : null;
+    if (id is! String) throw AppServerException('turn/start: no turn id');
+    return id;
+  }
+
+  /// `turn/interrupt`: stops the turn of [sessionId]; false when none runs.
+  Future<bool> interruptTurn(String sessionId) async {
+    final r = await call('turn/interrupt', {'sessionId': sessionId});
+    return r is Map && r['interrupted'] == true;
+  }
+
+  /// `turn/steer`: gives [text] to the reply that runs in [sessionId], read at its next break between two
+  /// tools (or before it ends); false when no reply runs there.
+  Future<bool> steerTurn(String sessionId, String text) async {
+    final r = await call('turn/steer', {'sessionId': sessionId, 'text': text});
+    return r is Map && r['queued'] == true;
+  }
+
+  /// `turns/active`: the turns that run now.
+  Future<List<ActiveTurn>> activeTurns() async {
+    final r = await call('turns/active');
+    final turns = r is Map ? r['turns'] : null;
+    return [
+      if (turns is List)
+        for (final t in turns)
+          if (t is Map && t['sessionId'] is String && t['turnId'] is String)
+            ActiveTurn(t['sessionId'] as String, t['turnId'] as String, compaction: t['kind'] == 'compact'),
+    ];
+  }
+
+  /// `session/compact`: has the command line summarize the earlier part of session [sessionId]; completes
+  /// when that is done (it takes as long as a reply).
+  Future<void> compactSession(String sessionId) async {
+    await callUntilDone('session/compact', {'sessionId': sessionId});
   }
 
   void _onLine(String line) {
@@ -147,6 +287,12 @@ class AppServerClient {
   void _onMessage(Object? message) {
     if (message is! Map) return;
     final id = message['id'];
+    final requested = message['method'];
+    if (id is String && requested is String) {
+      final params = message['params'];
+      _onRequest(id, requested, params is Map ? params.cast<String, dynamic>() : const {});
+      return;
+    }
     if (id == null) {
       final method = message['method'];
       final params = message['params'];

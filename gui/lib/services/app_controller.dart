@@ -37,6 +37,7 @@ import '../core/secret_book.dart';
 import '../core/settings_spec.dart';
 import '../core/tool_runtime.dart';
 import '../core/weather.dart';
+import '../data/llm_db.dart' show newId;
 import '../engine/demo_engine.dart';
 import '../mcp/mcp_client.dart';
 import '../mcp/http_request_tool.dart';
@@ -50,7 +51,9 @@ import '../engine/native_engine.dart';
 import 'conversation_database.dart';
 import 'conversation_search.dart';
 import 'device_info.dart';
+import 'device_kv_snapshots.dart';
 import 'device_model_api.dart';
+import 'device_model_loader.dart';
 import 'error_reporter.dart';
 import 'linux_env.dart';
 import 'model_availability_store.dart';
@@ -66,7 +69,9 @@ import 'preview_server.dart';
 import 'chat_handle.dart';
 import 'app_server.dart';
 import 'app_server_sessions.dart';
+import 'cli_chat.dart';
 import 'cli_keys.dart';
+import 'cli_pages.dart';
 import 'cli_sessions.dart';
 import 'cli_settings_file.dart';
 import 'local_server.dart';
@@ -125,10 +130,22 @@ class AppController extends ChangeNotifier {
     required this.linux,
     required this.availability,
     this.notifier = const ReplyNotifier(),
+    this.cliTurns,
   }) {
     // a provider that the server refused a cache field of turns the switch off: the user is told
     providers.onNotice = showToast;
     _current = _newSession();
+    // the title the command line wrote for a conversation (its file has it already)
+    _cliTitles = cliTurns?.titles.listen((t) {
+      final (id, title) = t;
+      for (final session in _sessions) {
+        if (session.id == id) session.titled = true;
+      }
+      _writer = _writer.then((_) async {
+        history.renameLocal(id, title);
+        await refreshConversations();
+      });
+    });
     chat = ChatHandle(_current.chat);
     chat.addListener(_syncForeground);
     _applyProvider();
@@ -138,6 +155,8 @@ class AppController extends ChangeNotifier {
   /// id of its conversation. The one on the screen is [_current]; the others that are still
   /// generating are in [_background].
   _Session _newSession() {
+    final turns = cliTurns;
+    if (turns != null) return _newCliSession(turns);
     final session = _Session();
     final stop = StopSignal();
     final meter = RunMeter();
@@ -177,6 +196,98 @@ class AppController extends ChangeNotifier {
     session.chat.addListener(() => _notifyAbout(session));
     return session;
   }
+
+  /// A chat that runs on the command line the app carries (see [cliTurns]): the command line runs the
+  /// model, the tools and their approvals, and writes the session file; the app shows the reply, answers
+  /// the cards and keeps the conversation's row, which it takes from that file once the reply is over.
+  _Session _newCliSession(CliTurns turns) {
+    final session = _Session();
+    session.chat = CliChatController(
+      // kept for the model choice of the conversation (see [_setSessionModel]); nothing generates with it
+      SessionEngine(engine, _lease),
+      turns: turns,
+      sessionId: () => session.id,
+      newSessionId: () {
+        final id = newId();
+        session.id = id;
+        session.cacheKey = 'arce-$id';
+        if (session.modelRef != null) unawaited(history.setModel(id, session.modelRef));
+        return id;
+      },
+      options: () => _cliTurnOptions(session),
+      settings: () => settings.value.toGeneration(models.loadedParamsB, cloud: true),
+      onFailure: (reason) => reportProblem('chat', reason),
+      onTurnStarted: (id, snapshot) {
+        _noteModelUsed();
+        final parsed = session.modelRef != null ? CodingSettings.parseRef(session.modelRef!) : null;
+        _writer = _writer.then((_) async {
+          try {
+            history.saveLocal(
+              id,
+              snapshot,
+              generating: true,
+              providerId: parsed?.$1 ?? providers.activeId,
+              modelId: parsed?.$2 ?? providers.activeModelId,
+            );
+            await refreshConversations();
+          } catch (e) {
+            debugPrint('could not save the conversation: $e');
+          }
+        });
+      },
+      onTurnEnded: (id, status) {
+        _writer = _writer.then((_) async {
+          try {
+            await history.clearGenerating(id);
+          } catch (_) {}
+        });
+        // the conversation's stored form is the session file the command line wrote; the screen keeps
+        // what it showed while the reply came (the pages, the tools)
+        unawaited(syncCliSessions(keepShown: {id}));
+      },
+      pageBlock: (title, path, url) => CliPages.block(
+        title: title,
+        path: path,
+        url: url,
+        workspace: workspaceDirectory,
+        workspaceInCli: Host.isAndroid ? '/workspace' : workspaceDirectory?.path,
+      ),
+    )..setThinking(settings.value.thinking);
+    session.chat.addListener(_syncForeground);
+    session.chat.addListener(() => _notifyAbout(session));
+    return session;
+  }
+
+  /// What a turn of [session] is started with: the conversation's model (or the app's active one), the
+  /// agent the user chose, and the workspace as the folder the command line works in.
+  CliTurnOptions _cliTurnOptions(_Session session) {
+    final ref = session.modelRef ?? CodingSettings.ref(providers.activeId, providers.activeModelId);
+    final parsed = CodingSettings.parseRef(ref);
+    String? model;
+    if (parsed != null) {
+      final (providerId, modelId) = parsed;
+      if (providerId == CodingSettings.localProvider) {
+        // the device model is the command line's provider `device` on a phone that serves it; elsewhere
+        // the command line keeps its own choice
+        model = deviceApi != null ? CodingSettings.ref(DeviceModelApi.providerId, DeviceModelApi.alias) : null;
+      } else if (modelId.isNotEmpty) {
+        model = ref;
+      }
+    }
+    final agent = settings.value.agentOverride.trim();
+    return CliTurnOptions(
+      model: model,
+      agent: agent.isEmpty ? null : agent,
+      // the command line on Android sees the workspace as /workspace
+      cwd: Host.isAndroid ? (workspaceDirectory == null ? null : '/workspace') : workspaceDirectory?.path,
+    );
+  }
+
+  StreamSubscription<(String, String)>? _cliTitles;
+
+  /// The chats run on the command line the app carries, through this (null: the app's own loop runs
+  /// them: iOS, the browser version, a build without the command line).
+  final CliTurns? cliTurns;
 
   String _lastRunning = '';
   final _lease = ExclusiveLease();
@@ -349,9 +460,13 @@ class AppController extends ChangeNotifier {
         : await AppServerClient.startBundled(androidWorkspace: Host.isAndroid ? workspace : null, deviceToken: deviceToken);
     // the app's own settings are the table `gui` of the command line's file, its tokens the command line's
     // secrets (the browser never gets a secret from `ainum web`: it keeps its own)
+    // the chats run on the command line the app carries; the browser version (served by `ainum web`) keeps
+    // its own loop
+    final commandLineChats = webServer == null && server != null;
     final settings = await SettingsStore.load(
       cliSettings: server?.settingsSource(),
       cliKeys: webServer == null ? server?.keys : null,
+      commandLineChats: commandLineChats,
     );
     // the model settings are shared with the command line the app carries (its settings.toml; on a PC
     // its key store too); widget tests never touch the real ones (both detect nothing there)
@@ -445,6 +560,7 @@ class AppController extends ChangeNotifier {
       linux: linux ?? McpTools.shellEnvironment,
       availability: availability ?? await ModelAvailabilityStore.load(),
       notifier: notifier ?? const ReplyNotifier(),
+      cliTurns: commandLineChats ? CliTurns(server) : null,
     );
     final local = app.engine.local;
     if (local is KvStatePersistence) {
@@ -478,6 +594,21 @@ class AppController extends ChangeNotifier {
   /// before when that is free, and writes its provider table into the command line's settings.
   Future<void> _startDeviceApi(String token) async {
     final local = engine.local;
+    final loader = DeviceModelLoader(
+      installed: () => models.installed,
+      loadedPath: () => models.loadedPath,
+      load: (file) => models.load(file),
+      restoreLast: models.restoreLastModel,
+      problem: () {
+        final warning = models.memoryWarning;
+        if (warning != null) {
+          return 'The model ${DeviceModelLoader.idOf(warning.file)} needs about ${_gb(warning.estimatedBytes)} GB of memory '
+              'and ${_gb(warning.availableBytes)} GB is free: load it in the app to confirm';
+        }
+        return models.error;
+      },
+    );
+    final support = history.supportDirectory;
     final api = DeviceModelApi(
       engine: local,
       lease: _lease,
@@ -486,6 +617,18 @@ class AppController extends ChangeNotifier {
         for (final f in models.installed)
           DeviceModelInfo(_modelId(f), loaded: f.path == models.loadedPath),
       ],
+      // a request may name another model of the device: it is loaded first
+      prepareModel: loader.prepare,
+      // each conversation of the command line keeps its cache, as the app's own do (a folder of its own:
+      // the app's service deletes files in `kv/` it does not know)
+      snapshots: local is KvStatePersistence
+          ? DeviceKvSnapshots(
+              directory: Directory('${support.path}${Platform.pathSeparator}kv_api'),
+              engine: local as KvStatePersistence,
+              config: () => settings.value.kvSnapshot,
+              fingerprint: _kvFingerprint,
+            )
+          : null,
       // the engine held another conversation's prompt: the app's own saved cache no longer matches it
       onBusyChanged: (busy) {
         if (busy) _kvOwner = null;
@@ -506,11 +649,9 @@ class AppController extends ChangeNotifier {
   }
 
   /// The model name a file is listed under (its name without the extension).
-  static String _modelId(File f) {
-    final name = f.uri.pathSegments.last;
-    final dot = name.lastIndexOf('.');
-    return dot > 0 ? name.substring(0, dot) : name;
-  }
+  static String _modelId(File f) => DeviceModelLoader.idOf(f);
+
+  static String _gb(int bytes) => (bytes / (1 << 30)).toStringAsFixed(1);
 
   /// Writes [deviceApi]'s provider table (with the context the model in memory was loaded with) into the
   /// command line's settings when it changed.
@@ -1561,7 +1702,10 @@ class AppController extends ChangeNotifier {
 
   /// Takes in what the command line changed in its sessions (see [ConversationDatabase.syncFromCli]);
   /// the conversation on screen is shown again when it changed and is not answering.
-  Future<void> syncCliSessions() {
+  ///
+  /// [keepShown] are conversations whose chat on the screen is not replaced by what the file says (a reply
+  /// of the command line that just ended: the screen keeps what it showed while it came).
+  Future<void> syncCliSessions({Set<String> keepShown = const {}}) {
     if (history.cli == null) return Future.value();
     final done = _writer.then((_) async {
       try {
@@ -1573,7 +1717,7 @@ class AppController extends ChangeNotifier {
         if (changed.isEmpty) return;
         final open = _current;
         final id = open.id;
-        if (id != null && changed.contains(id) && !open.chat.isRunning) {
+        if (id != null && changed.contains(id) && !open.chat.isRunning && !keepShown.contains(id)) {
           final snapshot = await history.get(id);
           if (snapshot != null) {
             open.chat.restore(snapshot);
@@ -2027,6 +2171,8 @@ class AppController extends ChangeNotifier {
     _toastTimer?.cancel();
     _cliWatchDelay?.cancel();
     unawaited(_cliWatch?.cancel());
+    unawaited(_cliTitles?.cancel());
+    cliTurns?.dispose();
     _lifecycle?.dispose();
     chat.removeListener(_syncForeground);
     chat.dispose();

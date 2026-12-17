@@ -1216,11 +1216,16 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
 /// replaces the plain question card for a tool call, whose text used to be a dumped map. The buttons
 /// answer at once and only once.
 class ToolApprovalCard extends StatefulWidget {
-  const ToolApprovalCard({super.key, required this.call, required this.tile, required this.onAnswer});
+  const ToolApprovalCard({super.key, required this.call, required this.tile, required this.onAnswer, this.approval});
 
   final McpCall call;
   final QuestionTile tile;
   final void Function(List<String> selected, String? freeText) onAnswer;
+
+  /// What the command line asks to approve, in a chat that runs on it: the card then shows its title
+  /// (the command, or what is written where), its detail (a diff, the arguments) and why it asks, and a
+  /// "no" can carry a reason for the model.
+  final CommandLineApproval? approval;
 
   @override
   State<ToolApprovalCard> createState() => _ToolApprovalCardState();
@@ -1230,13 +1235,61 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
   /// The button that was pressed; every button is dead after that (a second press used to run the tool twice).
   String? _answered;
   final _open = <String>{};
+  final _reason = TextEditingController();
 
   bool get _sent => _answered != null;
 
   void _answer(String option) {
     if (_sent) return;
     setState(() => _answered = option);
-    widget.onAnswer([option], null);
+    final reason = _reason.text.trim();
+    widget.onAnswer([option], option == ToolApproval.reject && reason.isNotEmpty ? reason : null);
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  /// The body of a card the command line asked for.
+  List<Widget> _commandLineBody(BuildContext context, CommandLineApproval a) {
+    final c = context.c;
+    final detail = a.detail.trim();
+    return [
+      _box(context, a.title),
+      if (detail.isNotEmpty) ...[
+        const SizedBox(height: 7),
+        _box(context, detail, maxHeight: 260),
+      ],
+      if (a.outside)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('作業フォルダーの外に触れます', style: ts(context, 12, color: c.amber, height: 1.5)),
+        ),
+      if (a.secret)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('秘密の値（キーなど）を使います', style: ts(context, 12, color: c.amber, height: 1.5)),
+        ),
+      const SizedBox(height: 8),
+      ArceTextField(
+        key: const ValueKey('approval-reason'),
+        controller: _reason,
+        readOnly: _sent,
+        style: ts(context, 12),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'やめる理由（任意。モデルに伝えます）',
+          hintStyle: ts(context, 12, color: c.faint),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(ArceColors.cardRadius),
+            borderSide: BorderSide(color: c.line),
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+    ];
   }
 
   String _full(Object? value) => value is String ? value : const JsonEncoder.withIndent('  ').convert(value);
@@ -1265,11 +1318,16 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
   Widget build(BuildContext context) {
     final c = context.c;
     final call = widget.call;
-    final shell = call.name == Protocol.runCommandName;
+    final approval = widget.approval;
+    final shell = approval != null ? approval.kind == 'command' : call.name == Protocol.runCommandName;
     final lines = widget.tile.title.split('\n');
-    final note = lines.length > 1 && lines[1].startsWith('（') ? lines[1] : '';
+    final note = approval != null
+        ? (approval.reason.trim().isEmpty ? '' : '（${approval.reason.trim()}）')
+        : lines.length > 1 && lines[1].startsWith('（') ? lines[1] : '';
     final body = <Widget>[];
-    if (shell) {
+    if (approval != null) {
+      body.addAll(_commandLineBody(context, approval));
+    } else if (shell) {
       final cwd = '${call.arguments['cwd'] ?? '/workspace'}';
       final seconds = call.arguments['timeout_seconds'];
       body
@@ -1337,7 +1395,7 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
               ),
             ],
           ),
-          if (!shell)
+          if (!shell || approval != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, bottom: 8),
               child: Text(
@@ -1360,7 +1418,7 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
             children: [
               for (final option in widget.tile.options)
                 if (option == ToolApproval.approve)
-                  PrimaryButton(label: _answered == ToolApproval.approve || _answered == ToolApproval.approveAlways ? '実行しています…' : option, onTap: _sent ? null : () => _answer(option))
+                  PrimaryButton(label: _answered != null && _answered != ToolApproval.reject ? '実行しています…' : option, onTap: _sent ? null : () => _answer(option))
                 else
                   SoftButton(label: option, onTap: _sent ? null : () => _answer(option)),
             ],

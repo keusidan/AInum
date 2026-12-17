@@ -1,4 +1,6 @@
+import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/protocol.dart';
+import 'package:arce_ai/services/cli_chat.dart';
 import 'package:arce_ai/ui/chat_widgets.dart';
 import 'package:arce_ai/ui/theme.dart';
 import 'package:flutter/material.dart';
@@ -109,5 +111,52 @@ void main() {
     await pump(tester, const McpCall('mcp_x__list_things', {}), rememberable: false);
     expect(find.text('（引数なし）'), findsOneWidget);
     expect(find.text(ToolApproval.approveAlways), findsNothing);
+  });
+
+  testWidgets('a card the command line asked for shows its title, detail and reason, and a no carries a reason', (tester) async {
+    tester.view.physicalSize = const Size(411, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final answers = <(List<String>, String?)>[];
+    const approval = CommandLineApproval(
+      tool: 'run_command',
+      title: r'$ cargo test',
+      detail: 'Runs in: /home/me/w',
+      reason: 'A command after reading external content',
+      canRemember: false,
+      kind: 'command',
+      outside: true,
+      secret: false,
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ToolApprovalCard(
+            call: const McpCall('run_command', {}),
+            tile: const QuestionTile(
+              title: r'$ cargo test',
+              options: [CliApprovalChoice.approve, CliApprovalChoice.reject],
+              allowFreeInput: false,
+              multiSelect: false,
+            ),
+            approval: approval,
+            onAnswer: (selected, free) => answers.add((selected, free)),
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('このコマンドを実行しますか？'), findsOneWidget);
+    expect(find.text(r'$ cargo test'), findsOneWidget);
+    expect(find.text('Runs in: /home/me/w'), findsOneWidget);
+    expect(find.text('A command after reading external content'), findsOneWidget);
+    expect(find.text('作業フォルダーの外に触れます'), findsOneWidget);
+    expect(find.text(CliApprovalChoice.approveForSession), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('approval-reason')), 'use the other test');
+    await tester.tap(find.text(CliApprovalChoice.reject));
+    await tester.pump();
+    expect(answers, hasLength(1));
+    expect(answers.single.$1, [CliApprovalChoice.reject]);
+    expect(answers.single.$2, 'use the other test');
   });
 }

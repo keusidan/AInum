@@ -529,9 +529,11 @@ class _MessagesState extends State<_Messages> {
                       if (state.progress != null) RunStatus(progress: state.progress!),
                       if (state.pendingQuestion != null && state.pendingTool != null)
                         ToolApprovalCard(
-                          key: ValueKey(state.messages.length),
+                          // each request of the command line is a card of its own, even within one message
+                          key: ValueKey<Object>(state.approval ?? state.messages.length),
                           call: state.pendingTool!,
                           tile: state.pendingQuestion!,
+                          approval: state.approval,
                           onAnswer: (selected, free) => app.chat.answer(selected, free),
                         )
                       else if (state.pendingQuestion != null)

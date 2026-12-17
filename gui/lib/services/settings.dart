@@ -19,6 +19,7 @@ import '../core/settings_spec.dart';
 import '../mcp/mcp_server.dart';
 import 'app_server.dart' show AppServerException;
 import 'cli_keys.dart';
+import 'cli_permissions.dart';
 import 'cli_settings_file.dart';
 import 'desktop_shell.dart';
 import 'kv_snapshots.dart';
@@ -1470,8 +1471,13 @@ AppSettings withSettings(AppSettings current, List<SettingsChangeOk> changes) {
 /// (`gui.github`, `gui.search.<id>`, …). What the app had before is copied there once and left where
 /// it was, untouched, as a backup.
 class SettingsStore extends ChangeNotifier {
-  SettingsStore(this._prefs, {FlutterSecureStorage? secure, CliSettingsSource? cliSettings, CliKeyStore? cliKeys})
-    : _secureStorage =
+  SettingsStore(
+    this._prefs, {
+    FlutterSecureStorage? secure,
+    CliSettingsSource? cliSettings,
+    CliKeyStore? cliKeys,
+    this.commandLineChats = false,
+  }) : _secureStorage =
           secure ??
           // the legacy keychain needs no entitlement or provisioning profile, so unsigned builds can use it
           const FlutterSecureStorage(
@@ -1487,6 +1493,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// Whether the settings are the command line's (its file's table `gui`).
   bool get fromCli => _cliFile != null;
+
+  /// The chats run on the command line: whether a command asks first, whether it asks after outside
+  /// content, and the title length are the command line's own settings then (see [CliPermissions]), not
+  /// the app's table `gui`.
+  final bool commandLineChats;
+
+  /// What the command line's file said of those settings when it was read or written last; a write
+  /// changes them there only when the app's differ from it.
+  CliPermissions? _cliPermissions;
 
   /// The settings changed and are not in the command line's file yet.
   bool _guiDirty = false;
@@ -1539,12 +1554,18 @@ class SettingsStore extends ChangeNotifier {
   /// Kept for a save from before multiple servers.
   String get mcpToken => mcpTokenOf('default');
 
-  static Future<SettingsStore> load({FlutterSecureStorage? secure, CliSettingsSource? cliSettings, CliKeyStore? cliKeys}) async {
+  static Future<SettingsStore> load({
+    FlutterSecureStorage? secure,
+    CliSettingsSource? cliSettings,
+    CliKeyStore? cliKeys,
+    bool commandLineChats = false,
+  }) async {
     final store = SettingsStore(
       await SharedPreferences.getInstance(),
       secure: secure,
       cliSettings: cliSettings,
       cliKeys: cliKeys,
+      commandLineChats: commandLineChats,
     );
     final raw = store._prefs.getString(_key);
     if (raw != null) {
@@ -1615,18 +1636,65 @@ class SettingsStore extends ChangeNotifier {
       } catch (_) {
         // a table that does not fit: the defaults (and the file is written again on the next change)
       }
+      _takeCliPermissions(doc);
       if (_prefs.getBool(_cliMigratedKey) != true) await _prefs.setBool(_cliMigratedKey, true);
       return;
     }
     if (_prefs.getBool(_cliMigratedKey) == true) {
       // the table was taken out of the file: the defaults, as the command line would have them
       _value = const AppSettings();
+      _takeCliPermissions(doc);
       return;
     }
+    _takeCliPermissions(doc);
     // the first start with the command line: what the app had goes into the file
     await _prefs.setBool(_cliMigratedKey, true);
     _guiDirty = true;
     await _flushGui();
+  }
+
+  /// With [commandLineChats], the settings the command line keeps itself are taken from [doc].
+  void _takeCliPermissions(CliSettings doc) {
+    if (!commandLineChats) return;
+    final read = CliPermissions.read(doc);
+    _cliPermissions = read;
+    _value = _value.copyWith(
+      shellConfirm: read.shellConfirm,
+      shellConfirmAfterExternal: read.afterExternal,
+      titleMaxChars: read.titleMaxChars.clamp(8, 80),
+    );
+  }
+
+  /// The text to write for [doc] with the app's settings: its table `gui`, and with [commandLineChats] the
+  /// command line's own keys when the app's differ from what the file says.
+  String _cliText(CliSettings doc, Map<String, dynamic> gui) {
+    if (!commandLineChats) {
+      doc.gui = gui;
+      return doc.encode();
+    }
+    doc.gui = {
+      for (final e in gui.entries)
+        if (!CliPermissions.guiKeys.contains(e.key)) e.key: e.value,
+    };
+    final text = doc.encode();
+    final inFile = CliPermissions.read(doc);
+    final wanted = CliPermissions(
+      shellConfirm: _value.shellConfirm,
+      afterExternal: _value.shellConfirmAfterExternal,
+      titleMaxChars: _value.titleMaxChars,
+    );
+    // what the app read is written back only when the user changed it here: a change made in the file
+    // meanwhile is not undone, and values the file was never read for (it could not be read) are not
+    // written over it
+    final before = _cliPermissions;
+    if (before == null || wanted.sameAs(inFile) || wanted.sameAs(before)) return text;
+    final out = wanted.writeInto(text, doc);
+    if (out == null) {
+      debugPrint('settings.toml [permissions]: not written (a value of an unknown kind)');
+      return text;
+    }
+    _cliPermissions = wanted;
+    return out;
   }
 
   /// Reads the settings again when the command line's file changed (someone edited the table `gui`).
@@ -1650,8 +1718,7 @@ class SettingsStore extends ChangeNotifier {
           try {
             final read = await file.read();
             final doc = read == null ? CliSettings.empty() : CliSettings.parse(read.text);
-            doc.gui = json;
-            await file.write(doc.encode());
+            await file.write(_cliText(doc, json));
             break;
           } on AppServerException catch (e) {
             if (e.isConflict) continue;

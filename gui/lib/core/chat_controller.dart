@@ -63,6 +63,43 @@ class UiMessage {
   final List<String> attachments;
   final DateTime? time;
 
+  /// This message with the card [question] (and the [tool] it asks about) set, or taken away when both are
+  /// null. [copyWith] cannot take a card away.
+  UiMessage withQuestion(QuestionTile? question, {McpCall? tool}) => UiMessage(
+    id: id,
+    role: role,
+    text: text,
+    thinking: thinking,
+    thinkingMs: thinkingMs,
+    thinkingSince: thinkingSince,
+    question: question,
+    tool: question == null ? null : tool,
+    finish: finish,
+    activities: activities,
+    agent: agent,
+    attachments: attachments,
+    time: time,
+  );
+
+  /// This message as written by the agent [agent] (its name as the screen shows it).
+  UiMessage withAgent(String? agent) => UiMessage(
+    id: id,
+    role: role,
+    text: text,
+    thinking: thinking,
+    thinkingMs: thinkingMs,
+    thinkingSince: thinkingSince,
+    question: question,
+    settings: settings,
+    provider: provider,
+    tool: tool,
+    finish: finish,
+    activities: activities,
+    agent: agent,
+    attachments: attachments,
+    time: time,
+  );
+
   UiMessage copyWith({
     String? text,
     String? thinking,
@@ -155,6 +192,59 @@ class UiMessage {
 
 const _unset = Object();
 
+/// What the command line asks the user to approve before a tool runs (protocol 3, `turn/approve`): shown on the
+/// approval card of a chat that runs on the command line.
+class CommandLineApproval {
+  const CommandLineApproval({
+    required this.tool,
+    required this.title,
+    this.detail = '',
+    this.reason = '',
+    this.canRemember = false,
+    this.kind = '',
+    this.outside = false,
+    this.secret = false,
+  });
+
+  /// The tool's name (`run_command`, `write_file`, `mcp_github__create_issue`, ...).
+  final String tool;
+
+  /// One line: `$ cargo test`, `Overwrite src/main.rs`.
+  final String title;
+
+  /// The rest of the card: a diff, the arguments, where a command runs.
+  final String detail;
+
+  /// Why it asks, when it is not the usual reason.
+  final String reason;
+
+  /// Whether "do not ask again in this conversation" can be offered (never for a command).
+  final bool canRemember;
+
+  /// What the call does: `read`, `write`, `command`, `network`, `interaction`, `settings` or `mcp`.
+  final String kind;
+
+  /// The call reaches outside the working folders.
+  final bool outside;
+
+  /// The call carries a secret.
+  final bool secret;
+
+  factory CommandLineApproval.fromParams(Map<String, dynamic> params) {
+    String text(String key) => params[key] is String ? params[key] as String : '';
+    return CommandLineApproval(
+      tool: text('tool'),
+      title: text('title'),
+      detail: text('detail'),
+      reason: text('reason'),
+      canRemember: params['canRemember'] == true,
+      kind: text('kind'),
+      outside: params['outside'] == true,
+      secret: params['secret'] == true,
+    );
+  }
+}
+
 class ChatState {
   const ChatState({
     this.messages = const [],
@@ -164,9 +254,14 @@ class ChatState {
     this.notice,
     this.progress,
     this.queued = const [],
+    this.approval,
   });
 
   final List<UiMessage> messages;
+
+  /// What the command line asks to approve now, in a chat that runs on the command line (the card is
+  /// [pendingQuestion] then, and [pendingTool] names the tool). Null otherwise.
+  final CommandLineApproval? approval;
   final TaskState task;
   final bool thinkingEnabled;
   final String? error;
@@ -228,6 +323,7 @@ class ChatState {
     Object? notice = _unset,
     Object? progress = _unset,
     List<String>? queued,
+    Object? approval = _unset,
   }) => ChatState(
     messages: messages ?? this.messages,
     task: task ?? this.task,
@@ -236,6 +332,7 @@ class ChatState {
     notice: identical(notice, _unset) ? this.notice : notice as String?,
     progress: identical(progress, _unset) ? this.progress : progress as RunProgress?,
     queued: queued ?? this.queued,
+    approval: identical(approval, _unset) ? this.approval : approval as CommandLineApproval?,
   );
 }
 
@@ -620,6 +717,19 @@ class ChatController extends ChangeNotifier {
     _state = change(_state);
     notifyListeners();
   }
+
+  /// Changes the state and tells the listeners: for a controller that runs the conversation elsewhere (see
+  /// `CliChatController`) and keeps this one's state, snapshot and restore.
+  @protected
+  void updateState(ChatState Function(ChatState) change) => _update(change);
+
+  /// The id of the next message; each call gives a new one.
+  @protected
+  int takeMessageId() => _nextId++;
+
+  /// Counts one more time the user wrote or answered (see [userInputs]).
+  @protected
+  void countUserInput() => _userInputs++;
 
   void setThinking(bool enabled) =>
       _update((s) => s.copyWith(thinkingEnabled: enabled));

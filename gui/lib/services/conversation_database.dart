@@ -144,6 +144,25 @@ class ConversationDatabase {
     return saved;
   }
 
+  /// Saves the conversation in the app's database only, under [id]: for a conversation whose reply the
+  /// command line writes (its session file is the command line's alone, and [syncFromCli] takes it in
+  /// once the reply is over).
+  void saveLocal(
+    String id,
+    ConversationSnapshot snapshot, {
+    required bool generating,
+    String providerId = 'local',
+    String modelId = '',
+  }) {
+    if (snapshot.messages.isEmpty) return;
+    store.save(id, snapshot.toJson(), generating: generating, providerId: providerId, modelId: modelId);
+  }
+
+  /// Sets the title the command line wrote for conversation [id] (its file has it already).
+  void renameLocal(String id, String title) {
+    if (_db.conversation(id) != null) store.rename(id, title);
+  }
+
   Future<void> _writeCli(String id, Map<String, Object?> json, {required String providerId, required String modelId}) async {
     final cli = this.cli;
     if (cli == null) return;
