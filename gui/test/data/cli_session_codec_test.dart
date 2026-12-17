@@ -387,4 +387,42 @@ void main() {
       );
     });
   });
+
+  test('a reopened reply gets back the tool runs and the blocks the screen showed', () {
+    final reply = _reply(1)
+      ..['tools'] = [
+        {'name': 'edit_file', 'summary': 'a.txt', 'ok': true, 'added': 2, 'removed': 1},
+        {'name': 'show', 'summary': 'Chart', 'ok': false},
+      ]
+      ..['blocks'] = [
+        {'after_chars': 6, 'markdown': '**plan**'},
+        {'after_chars': 6, 'page': {'title': 'Chart', 'path': '/w/c.html'}},
+        {'after_chars': 99, 'markdown': 'late'},
+      ];
+    final text = _lines([
+      _meta,
+      _turn(1),
+      _msg('user', 'do it'),
+      _msg('assistant', 'First ', calls: [
+        {'id': 'c1', 'name': 'edit_file', 'arguments': '{"path":"a.txt"}'},
+      ]),
+      _msg('tool', 'ok', callId: 'c1'),
+      _msg('assistant', 'Then.', calls: [
+        {'id': 'c2', 'name': 'show', 'arguments': '{"title":"Chart"}'},
+      ]),
+      _msg('tool', 'ok', callId: 'c2'),
+      _msg('assistant', 'Done.'),
+      reply,
+    ]);
+    final snap = CliSessionCodec.toSnapshot(CliSessionCodec.parse(text), modifiedMs: 0)!;
+    final answer = (snap['messages'] as List).cast<Map<String, Object?>>().last;
+    expect(answer['text'], 'First\n\n**plan**\n\n（ページ: Chart）\n\nThen.\n\nDone.\n\nlate');
+    expect(answer[CliSessionCodec.pagesKey], [
+      {'placeholder': '（ページ: Chart）', 'title': 'Chart', 'path': '/w/c.html'},
+    ]);
+    final activities = (answer['activities'] as List).cast<Map>();
+    expect([for (final a in activities) a['summary']], ['a.txt（+2 −1）', 'Chart']);
+    expect([for (final a in activities) a['failed']], [false, true]);
+  });
 }
+

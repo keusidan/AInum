@@ -159,7 +159,7 @@ impl Home {
         self.lines(id)
             .into_iter()
             .filter_map(|l| match serde_json::from_value::<Record>(l) {
-                Ok(Record::Reply(r)) => Some(r),
+                Ok(Record::Reply(r)) => Some(*r),
                 _ => None,
             })
             .collect()
@@ -698,6 +698,15 @@ async fn a_shown_page_and_a_model_written_title_reach_the_client() {
     let path = std::path::PathBuf::from(page["params"]["path"].as_str().unwrap());
     assert!(path.starts_with(home.paths().sessions_dir().join("p1").join("pages")), "{path:?}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("<p>hello</p>"));
+    // the reply's record keeps the page and the tool run, for a reader that opens the session later
+    let reply = &home.replies("p1")[0];
+    assert_eq!(reply.blocks.len(), 1, "{reply:?}");
+    let shown = reply.blocks[0].page.as_ref().unwrap();
+    assert_eq!((shown.title.as_str(), shown.path.as_str()), ("Greeting", path.to_str().unwrap()));
+    assert_eq!(reply.blocks[0].after_chars, 0);
+    assert_eq!(reply.tools.len(), 1);
+    assert_eq!(reply.tools[0].name, "show");
+    assert!(reply.tools[0].ok);
     // the placeholder title comes during the turn, the model's after its end
     let placeholder = notes.iter().find(|n| n["method"] == "session/title").expect("no placeholder title");
     assert_eq!(placeholder["params"]["title"], "show me a greeting page");

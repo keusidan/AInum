@@ -38,7 +38,7 @@ pub enum Record {
         n: u32,
     },
     /// how a reply ended (see [ReplyRecord]); written once per turn, after the turn's messages
-    Reply(ReplyRecord),
+    Reply(Box<ReplyRecord>),
 }
 
 /// What one reply was, written when its turn ends: who answered, how long the model thought, what the
@@ -69,6 +69,45 @@ pub struct ReplyRecord {
     /// how long the model thought, in seconds, over every request of the reply
     pub thinking_secs: f64,
     pub usage: ReplyUsage,
+    /// the tool runs as the screen listed them, in order (left out when none)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolRun>,
+    /// what the screen drew besides the text (a shown Markdown, a page), in order (left out when none)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<ShownBlock>,
+}
+
+/// One tool run of a reply, as `turn/toolEnd` (and `turn/toolDiff` before it) told the screen.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ToolRun {
+    pub name: String,
+    pub summary: String,
+    pub ok: bool,
+    /// lines the run added and removed, for a file tool that changed a file
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u32>,
+}
+
+/// A block the screen drew in a reply: a Markdown (`turn/shown`) or a page (`turn/page`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ShownBlock {
+    /// how many characters (Unicode scalar values) of the reply's text had come before it
+    pub after_chars: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageRef>,
+}
+
+/// A page the `show` tool made: its title, its file and, for a page a program serves, its address.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PageRef {
+    pub title: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// What a reply used (the `meter` of `turn/completed`).
@@ -271,7 +310,7 @@ impl Session {
 
     /// Notes how the reply of a turn ended (see [ReplyRecord]).
     pub fn record_reply(&self, reply: &ReplyRecord) -> Result<()> {
-        self.append(&Record::Reply(reply.clone()))
+        self.append(&Record::Reply(Box::new(reply.clone())))
     }
 
     pub fn next_turn(&mut self) -> Result<u32> {
@@ -526,14 +565,14 @@ mod tests {
             ..Default::default()
         };
         // not said, null and a model: three different records
-        let said = |r: &ReplyRecord| serde_json::to_value(Record::Reply(r.clone())).unwrap();
+        let said = |r: &ReplyRecord| serde_json::to_value(Record::Reply(Box::new(r.clone()))).unwrap();
         assert!(said(&reply).get("ref").is_none());
         reply.model_ref = Some(None);
         assert!(said(&reply)["ref"].is_null() && said(&reply).as_object().unwrap().contains_key("ref"));
         for r in [None, Some(None), Some(Some("p|m".to_string()))] {
             reply.model_ref = r;
-            let line = serde_json::to_string(&Record::Reply(reply.clone())).unwrap();
-            assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), Record::Reply(reply.clone()), "{line}");
+            let line = serde_json::to_string(&Record::Reply(Box::new(reply.clone()))).unwrap();
+            assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), Record::Reply(Box::new(reply.clone())), "{line}");
         }
         assert_eq!(said(&reply)["t"], "reply");
         assert_eq!(said(&reply)["usage"]["cached_tokens"], 4);

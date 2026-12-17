@@ -302,6 +302,28 @@ void main() {
     expect(CliSessionCodec.parse(server.files[id]!).history, hasLength(4));
   });
 
+  test('a page of a reply read back from the command line is drawn as the chat drew it', () async {
+    final id = await db.save(null, first, generating: false);
+    server.cliAppends(
+      id,
+      [
+        _line({'t': 'turn', 'n': 1}),
+        _line({'t': 'msg', 'm': {'role': 'user', 'content': 'a chart'}}),
+        _line({'t': 'msg', 'm': {'role': 'assistant', 'content': 'Here.'}}),
+        _line({
+          ...CliSessionCodec.replyRecord(turn: 1, started: '2026-12-17T21:00:00+09:00', ended: '2026-12-17T21:00:05+09:00'),
+          'blocks': [
+            {'after_chars': 5, 'page': {'title': 'Chart', 'path': '/w/c.html'}},
+          ],
+        }),
+      ].join(),
+    );
+    db.pageBlock = (title, path, url) async => '```arce-view\n$title $path\n```';
+    expect(await db.syncFromCli(), {id});
+    final got = (await db.get(id))!;
+    expect(got.messages.last.text, 'Here.\n\n```arce-view\nChart /w/c.html\n```');
+  });
+
   test('a write that meets a new message of the command line is held back until it is read', () async {
     final id = await db.save(null, first, generating: false);
     server.beforeAppend = () => server.cliAppends(id, _line({'t': 'msg', 'm': {'role': 'user', 'content': 'from cli'}}));

@@ -51,6 +51,11 @@ class CliSessionCodec {
   static const errorKey = 'error';
   static const usageKey = 'usage';
 
+  /// The pages a reopened reply showed (`title`, `path`, `url`, and the `placeholder` text that stands
+  /// for each in the reply's text): the app swaps each placeholder for the page's block, which only it
+  /// can make. Not stored.
+  static const pagesKey = 'cliPages';
+
   /// What the command line writes as a user message that is not the user's (it asks the model to go
   /// on, or tells it something): such a message is not shown, and what the model wrote after it
   /// goes on in the same reply.
@@ -502,6 +507,8 @@ class CliReply {
     this.outputTokens = 0,
     this.cachedTokens,
     this.ms = 0,
+    this.toolRuns = const [],
+    this.blocks = const [],
   });
 
   final int turn;
@@ -527,6 +534,14 @@ class CliReply {
   final int outputTokens;
   final int? cachedTokens;
   final int ms;
+
+  /// The tool runs as the screen listed them, as a shown message keeps them (`tool`, `summary`,
+  /// `links`, `failed`); empty when the record keeps none (an older command line).
+  final List<Map<String, Object?>> toolRuns;
+
+  /// What the screen drew besides the text, in order: `afterChars` (characters of the reply's text
+  /// before it), then `markdown`, or `title`, `path` and `url` for a page.
+  final List<Map<String, Object?>> blocks;
 
   /// The finish reason the app stores for [status] (`eog`, `cancelled`, `error`).
   String get finish => switch (status) {
@@ -556,6 +571,34 @@ class CliReply {
     final ref = rec['ref'];
     final cached = usage['cached_tokens'];
     final secs = rec['thinking_secs'];
+    final toolRuns = <Map<String, Object?>>[
+      for (final t in CliSessionCodec._maps(rec['tools']))
+        if (CliSessionCodec._str(t['name']).isNotEmpty)
+          {
+            'tool': CliSessionCodec._str(t['name']),
+            'summary': _withDiff(CliSessionCodec._str(t['summary']), t['added'], t['removed']),
+            'links': const <Object?>[],
+            'failed': t['ok'] != true,
+          },
+    ];
+    final blocks = <Map<String, Object?>>[];
+    for (final b in CliSessionCodec._maps(rec['blocks'])) {
+      final after = b['after_chars'];
+      final at = after is num && after > 0 ? after.toInt() : 0;
+      final markdown = b['markdown'];
+      final page = b['page'];
+      if (markdown is String && markdown.trim().isNotEmpty) {
+        blocks.add({'afterChars': at, 'markdown': markdown.trim()});
+      } else if (page is Map) {
+        final url = page['url'];
+        blocks.add({
+          'afterChars': at,
+          'title': CliSessionCodec._str(page['title']),
+          'path': CliSessionCodec._str(page['path']),
+          if (url is String && url.isNotEmpty) 'url': url,
+        });
+      }
+    }
     return CliReply(
       turn: turn,
       started: DateTime.tryParse(CliSessionCodec._str(rec['started'])),
@@ -576,7 +619,17 @@ class CliReply {
       outputTokens: whole(usage['output_tokens']),
       cachedTokens: cached is num ? cached.toInt() : null,
       ms: whole(usage['ms']),
+      toolRuns: toolRuns,
+      blocks: blocks,
     );
+  }
+
+  /// A tool run's line with the lines it changed, as the screen showed it (`a.txt（+2 −1）`).
+  static String _withDiff(String summary, Object? added, Object? removed) {
+    final a = added is num ? added.toInt() : 0;
+    final r = removed is num ? removed.toInt() : 0;
+    if (a == 0 && r == 0) return summary;
+    return '$summary（+$a −$r）';
   }
 }
 
@@ -589,6 +642,13 @@ class _Entry {
   int? start;
   int end;
 
+  /// For each message of the command line this reply was made from: its turn, the characters the
+  /// turn's replies had written once it was in ([_Shown._chars]), and the length of [message]'s text then.
+  final List<(int, int, int)> marks = [];
+
+  /// The turn each of the reply's `activities` came in.
+  final List<int> activityTurns = [];
+
   bool get isReply => message['role'] == 'assistant';
 }
 
@@ -600,6 +660,9 @@ class _Shown {
   /// The turn the last `turn` record began, and where its shown messages start: [_born] is the first
   /// message made in it, [_touched] the first one it changed (a reply it went on with comes before).
   int? _turn;
+
+  /// Characters of reply text the turn's messages hold so far (as the command line counts them).
+  int _chars = 0;
   int _born = 0;
   int _touched = 0;
 
@@ -651,7 +714,10 @@ class _Shown {
         if (reasoning is String && reasoning.trim().isNotEmpty) {
           reply['thinking'] = CliSessionCodec._join(reply['thinking'] as String, reasoning.trim());
         }
+        _chars += content.runes.length;
+        entry.marks.add((_turn ?? -1, _chars, (reply['text'] as String).length));
         for (final c in CliSessionCodec._maps(m['tool_calls'])) {
+          entry.activityTurns.add(_turn ?? -1);
           (reply['activities'] as List).add({
             'tool': CliSessionCodec._str(c['name']),
             'summary': CliSessionCodec._callSummary(c['arguments']),
@@ -704,6 +770,7 @@ class _Shown {
 
   void turn(int n) {
     _turn = n;
+    _chars = 0;
     _born = _touched = _entries.length;
   }
 
@@ -720,17 +787,20 @@ class _Shown {
         _entries[i].message['time'] ??= time;
       }
     }
-    var replies = [
+    var entries = [
       for (var i = _touched; i < _entries.length; i++)
-        if (_entries[i].isReply) _entries[i].message,
+        if (_entries[i].isReply) _entries[i],
     ];
-    if (replies.isEmpty) {
+    if (entries.isEmpty) {
       if (reply.status != 'failed') return;
       final at = _entries.isEmpty ? 0 : _entries.last.end;
       final failed = <String, Object?>{'role': 'assistant', 'text': '', 'thinking': '', 'activities': <Map<String, Object?>>[], 'time': time};
       _entries.add(_Entry(failed, at, at));
-      replies = [failed];
+      entries = [_entries.last];
     }
+    final replies = [for (final e in entries) e.message];
+    _putToolRuns(entries, reply);
+    _putBlocks(entries, reply);
     for (final m in replies) {
       if (reply.agentName.isNotEmpty) m['agent'] = reply.agentName;
       m[CliSessionCodec.providerKey] = reply.provider;
@@ -746,6 +816,99 @@ class _Shown {
       last[CliSessionCodec.errorKey] = reply.error;
     } else {
       last.remove(CliSessionCodec.errorKey);
+    }
+  }
+
+  /// The tool runs of [reply]'s record take the place of the lines its messages' tool calls made (the
+  /// record has what the screen showed: the tool's own line, the lines a file tool changed, whether it
+  /// failed). Each reply keeps as many lines as it had; any more go on the last one.
+  void _putToolRuns(List<_Entry> entries, CliReply reply) {
+    if (reply.toolRuns.isEmpty) return;
+    var next = 0;
+    for (final e in entries) {
+      final activities = (e.message['activities'] as List?) ?? <Object?>[];
+      final kept = <Object?>[];
+      final keptTurns = <int>[];
+      for (var i = 0; i < activities.length; i++) {
+        final turn = i < e.activityTurns.length ? e.activityTurns[i] : -1;
+        if (turn != reply.turn) {
+          kept.add(activities[i]);
+          keptTurns.add(turn);
+        } else if (next < reply.toolRuns.length) {
+          kept.add(Map<String, Object?>.of(reply.toolRuns[next++]));
+          keptTurns.add(turn);
+        }
+      }
+      e.message['activities'] = kept;
+      e.activityTurns
+        ..clear()
+        ..addAll(keptTurns);
+    }
+    final last = entries.last;
+    final rest = reply.toolRuns.skip(next).toList();
+    if (rest.isEmpty) return;
+    (last.message['activities'] as List).addAll([for (final r in rest) Map<String, Object?>.of(r)]);
+    last.activityTurns.addAll([for (final _ in rest) reply.turn]);
+  }
+
+  /// The blocks of [reply]'s record go into the text where they came: after the message of the command
+  /// line whose text they followed, or at the end of the last reply when no message reached that far.
+  /// A page goes in as a placeholder the app swaps for the page ([CliSessionCodec.pagesKey]).
+  void _putBlocks(List<_Entry> entries, CliReply reply) {
+    if (reply.blocks.isEmpty) return;
+    final inserts = Map<_Entry, List<(int, String)>>.identity();
+    for (final b in reply.blocks) {
+      final after = b['afterChars'] as int;
+      _Entry? at;
+      var pos = 0;
+      for (final e in entries) {
+        for (final (turn, chars, length) in e.marks) {
+          if (turn == reply.turn && chars >= after) {
+            at = e;
+            pos = length;
+            break;
+          }
+        }
+        if (at != null) break;
+      }
+      if (at == null) {
+        at = entries.last;
+        pos = (at.message['text'] as String).length;
+      }
+      final markdown = b['markdown'];
+      String text;
+      if (markdown is String) {
+        text = markdown;
+      } else {
+        final title = b['title'] as String;
+        final path = b['path'] as String;
+        text = '（ページ: ${title.isNotEmpty ? title : path}）';
+        final pages = (at.message[CliSessionCodec.pagesKey] as List?) ?? <Object?>[];
+        pages.add({'placeholder': text, 'title': title, 'path': path, if (b['url'] != null) 'url': b['url']});
+        at.message[CliSessionCodec.pagesKey] = pages;
+      }
+      (inserts[at] ??= []).add((pos, text));
+    }
+    for (final MapEntry(key: e, value: list) in inserts.entries) {
+      final old = e.message['text'] as String;
+      final out = StringBuffer();
+      var from = 0;
+      // the same place keeps the blocks' order
+      final sorted = [for (var i = 0; i < list.length; i++) (list[i].$1, i, list[i].$2)]
+        ..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+      for (final (pos, _, block) in sorted) {
+        final at = pos.clamp(from, old.length);
+        final before = '$out${old.substring(from, at)}';
+        out
+          ..clear()
+          ..write(before.trim().isEmpty ? block : '${before.trimRight()}\n\n$block');
+        from = at;
+      }
+      final rest = old.substring(from);
+      if (rest.trim().isNotEmpty) {
+        out.write(rest.startsWith('\n') ? '\n\n${rest.trimLeft()}' : '\n\n$rest');
+      }
+      e.message['text'] = out.toString();
     }
   }
 

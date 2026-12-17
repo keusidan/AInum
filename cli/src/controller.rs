@@ -614,6 +614,9 @@ impl Controller {
         let started = chrono::Local::now();
         self.thinking_secs = 0.0;
         self.answering.clear();
+        // what the reply shows besides its text goes into its record too
+        let log = crate::reply_log::ReplyLog::new(self.ui.clone());
+        self.ui = log.clone();
         self.ui.reply_start();
         let sent = matches!(start, Start::Send { .. });
         if !sent {
@@ -658,8 +661,10 @@ impl Controller {
         }
         // a reply that got its turn (begun: its `turn` record and its messages are in the file) is
         // recorded with how it ended
+        self.ui = log.inner();
         if let Some(agent) = agent_used {
-            let record = self.reply_record(agent, &outcome, &meter, started);
+            let mut record = self.reply_record(agent, &outcome, &meter, started);
+            (record.tools, record.blocks) = log.take();
             if let Err(e) = self.session.record_reply(&record) {
                 self.ui.notice(Level::Warn, &format!("cannot save the session: {e}"));
             }
@@ -699,6 +704,8 @@ impl Controller {
             agent: agent.id.into(),
             agent_name: agent.name.into(),
             thinking_secs: (self.thinking_secs * 1000.0).round() / 1000.0,
+            tools: vec![],
+            blocks: vec![],
             usage: session::ReplyUsage {
                 requests: meter.requests,
                 developer_requests: meter.developer_requests,

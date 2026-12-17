@@ -47,6 +47,10 @@ class ConversationDatabase {
   /// is no command line: iOS, the standalone browser version, tests).
   final SessionStore? cli;
 
+  /// Makes the block of a page the command line's `show` tool made, for a reply read back from its
+  /// session file (null: the reply keeps the page's placeholder line).
+  Future<String?> Function(String title, String path, String? url)? pageBlock;
+
   /// The app's data folder; the paths in the `assets` table are relative to it. A browser has none (a
   /// placeholder that is never read).
   Directory get supportDirectory => _support;
@@ -182,6 +186,29 @@ class ConversationDatabase {
     }
   }
 
+  /// Swaps the placeholder of each page in [messages] for the page's block ([pageBlock]).
+  Future<void> _putPages(List<Map<String, Object?>> messages) async {
+    for (final m in messages) {
+      final pages = m.remove(CliSessionCodec.pagesKey);
+      final make = pageBlock;
+      if (pages is! List || make == null) continue;
+      var text = m['text'] as String? ?? '';
+      for (final p in pages) {
+        if (p is! Map) continue;
+        final placeholder = p['placeholder'];
+        if (placeholder is! String || !text.contains(placeholder)) continue;
+        String? block;
+        try {
+          block = await make(p['title'] as String? ?? '', p['path'] as String? ?? '', p['url'] as String?);
+        } catch (_) {
+          block = null;
+        }
+        if (block != null) text = text.replaceFirst(placeholder, block);
+      }
+      m['text'] = text;
+    }
+  }
+
   /// Takes into the database what the command line changed in its sessions folder: new and changed
   /// sessions are written over the app's copy, and a session whose file is gone is removed. [busy]
   /// are the conversations being answered now, which are left for later. The first time, every
@@ -196,6 +223,7 @@ class ConversationDatabase {
         final s = change.session;
         final snapshot = CliSessionCodec.toSnapshot(s, modifiedMs: change.modified.millisecondsSinceEpoch);
         if (snapshot != null) {
+          await _putPages((snapshot['messages'] as List).cast<Map<String, Object?>>());
           store.save(
             change.id,
             snapshot,

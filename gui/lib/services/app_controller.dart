@@ -245,13 +245,7 @@ class AppController extends ChangeNotifier {
         // what it showed while the reply came (the pages, the tools)
         unawaited(syncCliSessions(keepShown: {id}));
       },
-      pageBlock: (title, path, url) => CliPages.block(
-        title: title,
-        path: path,
-        url: url,
-        workspace: workspaceDirectory,
-        workspaceInCli: Host.isAndroid ? '/workspace' : workspaceDirectory?.path,
-      ),
+      pageBlock: _cliPageBlock,
     )..setThinking(settings.value.thinking);
     session.chat.addListener(_syncForeground);
     session.chat.addListener(() => _notifyAbout(session));
@@ -260,6 +254,15 @@ class AppController extends ChangeNotifier {
 
   /// What a turn of [session] is started with: the conversation's model (or the app's active one), the
   /// agent the user chose, and the workspace as the folder the command line works in.
+  /// The block a chat keeps for a page the command line's `show` tool made.
+  Future<String?> _cliPageBlock(String title, String path, String? url) => CliPages.block(
+        title: title,
+        path: path,
+        url: url,
+        workspace: workspaceDirectory,
+        workspaceInCli: Host.isAndroid ? '/workspace' : workspaceDirectory?.path,
+      );
+
   CliTurnOptions _cliTurnOptions(_Session session) {
     final ref = session.modelRef ?? CodingSettings.ref(providers.activeId, providers.activeModelId);
     final parsed = CodingSettings.parseRef(ref);
@@ -564,6 +567,8 @@ class AppController extends ChangeNotifier {
       notifier: notifier ?? const ReplyNotifier(),
       cliTurns: commandLineChats ? CliTurns(server) : null,
     );
+    // a reply read back from the command line's file draws its pages as the chat drew them
+    if (commandLineChats) history.pageBlock = app._cliPageBlock;
     final local = app.engine.local;
     if (local is KvStatePersistence) {
       app._kv = KvSnapshotService(
