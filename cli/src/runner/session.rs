@@ -997,6 +997,7 @@ mod tests {
         assert!(ended.describe().ends_with("--- screen ---\n(empty)"));
     }
 
+    #[cfg(unix)]
     fn plain(command: &str, _cwd: &str, vars: &[(String, String)]) -> Result<Launch, String> {
         Ok(Launch { line: vec!["/bin/bash".into(), "-c".into(), command.into()], clear_env: false, env: vars.to_vec(), workspace: None })
     }
