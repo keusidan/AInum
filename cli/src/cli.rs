@@ -227,6 +227,7 @@ fn options(cli: &Cli, interactive: bool) -> Options {
         continue_last: cli.continue_last,
         no_session: cli.no_session,
         interactive,
+        session_id: None,
     }
 }
 
@@ -468,7 +469,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
             println!("{} {} {}", green("✓"), root.display(), if *off { "is no longer trusted" } else { "is now trusted" });
         }
         Command::Doctor { ping } => doctor(&paths, &cwd, *ping).await?,
-        Command::AppServer => tokio::task::spawn_blocking(move || crate::app_server::run(paths)).await??,
+        Command::AppServer => crate::app_server::serve(paths).await?,
     }
     Ok(())
 }

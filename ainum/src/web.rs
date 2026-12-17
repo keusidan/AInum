@@ -9,9 +9,11 @@
 //! * `GET /__ainum/cli/settings`, `PUT /__ainum/cli/settings`: the command line's settings file, which the
 //!   app shares with the command line as the desktop app does
 //! * `GET /__ainum/cli/keys`: the ids of the providers the command line has a key for (never a key)
-//! * `/__ainum/rpc`: a WebSocket carrying the messages of `ainum app-server` (the command line's settings and
-//!   keys), except that no key is given out. A browser cannot add a header to a WebSocket, so this one takes
-//!   the token as `?t=` and its `Origin` must be this server.
+//! * `/__ainum/rpc`: a WebSocket carrying the messages of `ainum app-server` (the command line's settings,
+//!   keys and conversations, and the turns it runs), except that no key is given out. The turns are the
+//!   server's: every socket shares them, and a socket that closes interrupts the turns it started. A
+//!   browser cannot add a header to a WebSocket, so this one takes the token as `?t=` and its `Origin`
+//!   must be this server.
 //! * `/__ainum/fetch`: sends the request to the address in `X-Ainum-Url` and gives back the answer as it
 //!   streams. A browser page may not read most other sites (CORS); this lets it. When the request has no
 //!   `Authorization` and the address is under a provider's `base_url`, the command line's key for that
@@ -101,6 +103,8 @@ struct Shared {
     port: u16,
     paths: arce::settings::Paths,
     client: reqwest::Client,
+    /// the conversations the app-server runs, shared by every WebSocket
+    turns: Arc<arce::turns::Registry>,
 }
 
 async fn serve(args: Args) -> Result<()> {
@@ -121,7 +125,8 @@ async fn serve(args: Args) -> Result<()> {
     let port = listener.local_addr()?.port();
     let client =
         reqwest::Client::builder().user_agent(format!("ainum/{}", crate::VERSION)).connect_timeout(Duration::from_secs(30)).build()?;
-    let shared = Arc::new(Shared { root, token, port, paths, client });
+    let turns = arce::turns::Registry::new(paths.clone());
+    let shared = Arc::new(Shared { root, token, port, paths, client, turns });
     let address = format!("http://127.0.0.1:{port}/?t={}", shared.token);
     println!("AInum in the browser: {address}");
     println!("  files: {}", shared.root.display());
@@ -297,42 +302,45 @@ async fn guard(State(s): State<Arc<Shared>>, req: Request, next: axum::middlewar
 // ---------------------------------------------------------------- the endpoints
 
 /// The messages of `ainum app-server` over a WebSocket, with the settings, keys and sessions of this
-/// command line. Each socket has its own [arce::app_server::Handler], so what it last saw (and so what
-/// its notifications announce) starts with the socket; `secrets/get` is refused here.
+/// command line. Each socket is one client with its own [arce::app_server::Handler], so what it last saw
+/// (and so what its notifications announce) starts with the socket; the conversations that run are
+/// the server's, shared by every socket. `secrets/get` is refused here.
 async fn rpc(State(s): State<Arc<Shared>>, ws: WebSocketUpgrade) -> Response {
-    let handler = Arc::new(arce::app_server::Handler::with(s.paths.clone(), false));
-    ws.max_message_size(MAX_RPC_MESSAGE).max_frame_size(MAX_RPC_MESSAGE).on_upgrade(move |socket| rpc_session(socket, handler))
+    let handler = arce::app_server::Handler::with(s.paths.clone(), false);
+    let turns = s.turns.clone();
+    ws.max_message_size(MAX_RPC_MESSAGE).max_frame_size(MAX_RPC_MESSAGE).on_upgrade(move |socket| rpc_session(socket, turns, handler))
 }
 
-async fn rpc_session(mut socket: WebSocket, handler: Arc<arce::app_server::Handler>) {
+async fn rpc_session(mut socket: WebSocket, turns: Arc<arce::turns::Registry>, handler: arce::app_server::Handler) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let connection = arce::app_server::Connection::new(turns, handler, tx);
     let mut tick = tokio::time::interval(arce::app_server::WATCH_EVERY);
-    loop {
+    'socket: loop {
         tokio::select! {
             message = socket.recv() => {
                 let text = match message {
                     Some(Ok(Message::Text(t))) => t.to_string(),
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break 'socket,
                     Some(Ok(_)) => continue,
                 };
-                let h = handler.clone();
-                let reply = tokio::task::spawn_blocking(move || h.handle_text(&text)).await.ok().flatten();
-                if let Some(reply) = reply
-                    && socket.send(Message::Text(reply.into())).await.is_err()
-                {
-                    return;
+                connection.receive(text).await;
+            }
+            Some(out) = rx.recv() => {
+                if socket.send(Message::Text(out.into())).await.is_err() {
+                    break 'socket;
                 }
             }
             _ = tick.tick() => {
-                let h = handler.clone();
-                let notes = tokio::task::spawn_blocking(move || h.changes()).await.unwrap_or_default();
-                for note in notes {
+                for note in connection.changes().await {
                     if socket.send(Message::Text(note.to_string().into())).await.is_err() {
-                        return;
+                        break 'socket;
                     }
                 }
             }
         }
     }
+    // the socket's turns are interrupted; the conversations stay with the server
+    connection.close();
 }
 
 async fn info() -> Response {

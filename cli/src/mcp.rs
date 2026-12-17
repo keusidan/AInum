@@ -73,7 +73,7 @@ impl Client {
     /// Starts [server] and reads its tools. [fill] puts secrets into the environment values.
     /// A server with a `url` is reached over Streamable HTTP; otherwise it is started as a
     /// stdio child process.
-    pub async fn start(server: &McpServer, fill: &dyn Fn(&str) -> String, timeout: Duration) -> Result<Client> {
+    pub async fn start(server: &McpServer, fill: &(dyn Fn(&str) -> String + Sync), timeout: Duration) -> Result<Client> {
         let inner = if server.url.is_empty() {
             Inner::Proc(Box::new(StdioTransport::start(server, fill).await?))
         } else {
@@ -141,7 +141,7 @@ impl Client {
 
 impl StdioTransport {
     /// Spawns the child, starts the reader loop, and returns the transport.
-    async fn start(server: &McpServer, fill: &dyn Fn(&str) -> String) -> Result<StdioTransport> {
+    async fn start(server: &McpServer, fill: &(dyn Fn(&str) -> String + Sync)) -> Result<StdioTransport> {
         let mut cmd = tokio::process::Command::new(&server.command);
         cmd.args(&server.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
         for (k, v) in &server.env {
@@ -264,6 +264,42 @@ pub fn result_text(r: &Value) -> (String, bool) {
     }
     (out.join("\n"), r["isError"].as_bool().unwrap_or(false))
 }
+/// The servers of a process with many conversations (the app-server): started the first time a
+/// conversation needs them and shared by every conversation after that, one set per configuration
+/// (the server list and the lazy threshold), so a project that adds a server gets its own set.
+#[derive(Default)]
+pub struct Pool {
+    started: Mutex<HashMap<String, Arc<Manager>>>,
+}
+
+impl Pool {
+    /// The servers for [servers], started now when they are not yet. The errors are those of the
+    /// start (none when the servers were already running).
+    pub async fn get(
+        &self,
+        servers: &[McpServer],
+        lazy_threshold: usize,
+        fill: &(dyn Fn(&str) -> String + Sync),
+        timeout: Duration,
+    ) -> (Arc<Manager>, Vec<String>) {
+        let key = format!("{lazy_threshold}:{}", serde_json::to_string(servers).unwrap_or_default());
+        // held while starting, so two conversations that start at once do not start them twice
+        let mut started = self.started.lock().await;
+        if let Some(m) = started.get(&key) {
+            return (m.clone(), vec![]);
+        }
+        let (m, errors) = Manager::start(servers, lazy_threshold, fill, timeout).await;
+        let m = Arc::new(m);
+        started.insert(key, m.clone());
+        (m, errors)
+    }
+
+    /// How many sets of servers were started.
+    pub async fn sets(&self) -> usize {
+        self.started.lock().await.len()
+    }
+}
+
 /// Every running server.
 #[derive(Default)]
 pub struct Manager {
@@ -275,7 +311,7 @@ impl Manager {
     pub async fn start(
         servers: &[McpServer],
         lazy_threshold: usize,
-        fill: &dyn Fn(&str) -> String,
+        fill: &(dyn Fn(&str) -> String + Sync),
         timeout: Duration,
     ) -> (Manager, Vec<String>) {
         let mut m = Manager::default();
@@ -373,6 +409,40 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pool_starts_the_servers_once_for_every_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("starts");
+        // writes a line each time it is started, then answers as a server with no tools
+        let script = format!(
+            r#"echo started >> '{}'
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*) printf '{{"jsonrpc":"2.0","id":%s,"result":{{"capabilities":{{}}}}}}\n' "$id" ;;
+    *'"tools/list"'*) printf '{{"jsonrpc":"2.0","id":%s,"result":{{"tools":[]}}}}\n' "$id" ;;
+  esac
+done
+"#,
+            log.display()
+        );
+        let server =
+            McpServer { id: "p".into(), command: "sh".into(), args: vec!["-c".into(), script], enabled: true, ..Default::default() };
+        let servers = vec![server];
+        let pool = Pool::default();
+        let fill = |v: &str| v.to_string();
+        let t = Duration::from_secs(5);
+        let ((a, e1), (b, e2)) = tokio::join!(pool.get(&servers, 10, &fill, t), pool.get(&servers, 10, &fill, t));
+        assert!(e1.is_empty() && e2.is_empty(), "{e1:?} {e2:?}");
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+        assert_eq!(pool.sets().await, 1);
+        // another configuration gets its own set
+        let (c, _) = pool.get(&servers, 0, &fill, t).await;
+        assert!(!Arc::ptr_eq(&a, &c));
+        assert_eq!(pool.sets().await, 2);
+    }
+
     #[tokio::test]
     async fn talks_to_a_stdio_server() {
         // a tiny server in sh: answers initialize, tools/list and one tools/call

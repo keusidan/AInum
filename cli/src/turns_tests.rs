@@ -1,0 +1,649 @@
+//! The turn methods through a [Connection], against a fake OpenAI-compatible server on 127.0.0.1.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+
+use crate::app_server::{BUSY, Connection, Handler, PROTOCOL_VERSION};
+use crate::llm::Message;
+use crate::session::Session;
+use crate::settings::Paths;
+use crate::turns::{Registry, model_reference};
+
+/// One scripted answer of the fake model.
+#[derive(Clone)]
+enum Reply {
+    /// these SSE chunks, then the end
+    Sse(Vec<Value>),
+    /// these chunks, then the connection stays open without a word more
+    Hang(Vec<Value>),
+}
+
+fn text_reply(t: &str) -> Reply {
+    Reply::Sse(vec![
+        json!({"choices":[{"delta":{"content": t}}]}),
+        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":3}}),
+    ])
+}
+
+fn tool_reply(name: &str, args: Value) -> Reply {
+    Reply::Sse(vec![
+        json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":name,"arguments":""}}]}}]}),
+        json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":args.to_string()}}]}}]}),
+        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+    ])
+}
+
+struct Model {
+    url: String,
+    bodies: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Model {
+    fn bodies(&self) -> Vec<Value> {
+        self.bodies.lock().unwrap().clone()
+    }
+}
+
+/// Serves [replies] in order (the last one again when they run out).
+async fn model(replies: Vec<Reply>) -> Model {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let bodies = Arc::new(Mutex::new(vec![]));
+    let seen = bodies.clone();
+    tokio::spawn(async move {
+        let mut n = 0usize;
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else { break };
+            let reply = replies[n.min(replies.len() - 1)].clone();
+            n += 1;
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![];
+                let mut tmp = [0u8; 8192];
+                let body_start;
+                loop {
+                    let k = sock.read(&mut tmp).await.unwrap_or(0);
+                    if k == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&tmp[..k]);
+                    if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        body_start = p + 4;
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf[..body_start]).to_lowercase();
+                let len: usize =
+                    head.lines().find_map(|l| l.strip_prefix("content-length:")).map(|v| v.trim().parse().unwrap()).unwrap_or(0);
+                while buf.len() < body_start + len {
+                    let k = sock.read(&mut tmp).await.unwrap_or(0);
+                    if k == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&tmp[..k]);
+                }
+                let body: Value = serde_json::from_slice(&buf[body_start..body_start + len]).unwrap_or(Value::Null);
+                seen.lock().unwrap().push(body);
+                let mut out = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n".to_string();
+                let (chunks, hang) = match &reply {
+                    Reply::Sse(c) => (c, false),
+                    Reply::Hang(c) => (c, true),
+                };
+                for c in chunks {
+                    out.push_str(&format!("data: {c}\n\n"));
+                }
+                if hang {
+                    let _ = sock.write_all(out.as_bytes()).await;
+                    let _ = sock.flush().await;
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    return;
+                }
+                out.push_str("data: [DONE]\n\n");
+                let _ = sock.write_all(out.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+    Model { url, bodies }
+}
+
+/// A home folder (settings pointing at [url]) and a working folder.
+struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    fn new(url: &str) -> Home {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("config")).unwrap();
+        std::fs::create_dir_all(dir.path().join("work")).unwrap();
+        let settings = format!(
+            "model = \"fake|m1\"\n[[providers]]\nid = \"fake\"\nbase_url = \"{url}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n"
+        );
+        std::fs::write(dir.path().join("config/settings.toml"), settings).unwrap();
+        Home { dir }
+    }
+    fn paths(&self) -> Paths {
+        Paths { config_dir: self.dir.path().join("config"), data_dir: self.dir.path().join("data") }
+    }
+    fn work(&self) -> std::path::PathBuf {
+        self.dir.path().join("work").canonicalize().unwrap()
+    }
+    fn session(&self, id: &str) -> Session {
+        Session::open(&self.paths().sessions_dir(), id).unwrap()
+    }
+}
+
+/// A client of the server.
+struct Client {
+    conn: Arc<Connection>,
+    rx: mpsc::UnboundedReceiver<String>,
+    next: u64,
+    /// messages read while waiting for another
+    kept: Vec<Value>,
+}
+
+impl Client {
+    fn new(registry: Arc<Registry>, paths: Paths) -> Client {
+        let (tx, rx) = mpsc::unbounded_channel();
+        Client { conn: Connection::new(registry, Handler::new(paths), tx), rx, next: 0, kept: vec![] }
+    }
+
+    async fn send(&mut self, message: Value) {
+        self.conn.receive(message.to_string()).await;
+    }
+
+    /// Sends a request; its id.
+    async fn request(&mut self, method: &str, params: Value) -> u64 {
+        self.next += 1;
+        let id = self.next;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await;
+        id
+    }
+
+    async fn read(&mut self) -> Value {
+        let Ok(line) = tokio::time::timeout(Duration::from_secs(10), self.rx.recv()).await else {
+            panic!("nothing came; read so far: {:#?}", self.kept);
+        };
+        let line = line.expect("closed");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// Reads until a message [pred] takes, keeping the others; that message.
+    async fn until(&mut self, pred: impl Fn(&Value) -> bool) -> Value {
+        if let Some(i) = self.kept.iter().position(&pred) {
+            return self.kept.remove(i);
+        }
+        loop {
+            let m = self.read().await;
+            if pred(&m) {
+                return m;
+            }
+            self.kept.push(m);
+        }
+    }
+
+    /// The reply to request [id].
+    async fn reply(&mut self, id: u64) -> Value {
+        self.until(|m| m["id"] == json!(id) && m.get("method").is_none()).await
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.request(method, params).await;
+        self.reply(id).await
+    }
+
+    async fn note(&mut self, method: &str) -> Value {
+        self.until(|m| m["method"] == method && m.get("id").is_none()).await
+    }
+
+    /// A request from the server.
+    async fn asked(&mut self, method: &str) -> Value {
+        self.until(|m| m["method"] == method && m["id"].is_string()).await
+    }
+
+    async fn answer(&mut self, request: &Value, result: Value) {
+        self.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": result})).await;
+    }
+
+    /// Everything a turn sent up to its `turn/completed` (which is last); what other turns sent stays
+    /// to be read.
+    async fn turn(&mut self, turn_id: &Value) -> Vec<Value> {
+        let other = |m: &Value| m["params"]["turnId"].is_string() && m["params"]["turnId"] != *turn_id;
+        let (mut out, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut self.kept).into_iter().partition(|m| !other(m));
+        self.kept = rest;
+        let is_end = |m: &Value| m["method"] == "turn/completed" && m["params"]["turnId"] == *turn_id;
+        if out.iter().any(is_end) {
+            return out;
+        }
+        loop {
+            let m = self.read().await;
+            if other(&m) {
+                self.kept.push(m);
+                continue;
+            }
+            let end = is_end(&m);
+            out.push(m);
+            if end {
+                return out;
+            }
+        }
+    }
+
+    async fn start(&mut self, params: Value) -> Value {
+        let r = self.call("turn/start", params).await;
+        assert!(r["result"]["turnId"].is_string(), "{r}");
+        r["result"]["turnId"].clone()
+    }
+}
+
+fn methods(notes: &[Value]) -> Vec<String> {
+    notes.iter().filter_map(|m| m["method"].as_str().map(str::to_string)).collect()
+}
+
+fn completed(notes: &[Value]) -> &Value {
+    notes.iter().rev().find(|m| m["method"] == "turn/completed").expect("no turn/completed")
+}
+
+fn last_message_text(body: &Value) -> String {
+    let msgs = body["messages"].as_array().unwrap();
+    let last = msgs.last().unwrap();
+    match &last["content"] {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_streams_its_notifications_and_saves_the_session() {
+    let m = model(vec![text_reply("Hello there")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let init = c.call("initialize", json!({})).await;
+    assert_eq!(init["result"]["protocolVersion"], PROTOCOL_VERSION);
+    assert_eq!(PROTOCOL_VERSION, 3);
+    let turn = c.start(json!({"sessionId": "chat-1", "input": "hi", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    let ms = methods(&notes);
+    assert_eq!(ms.first().map(String::as_str), Some("turn/started"), "{ms:?}");
+    let started = &notes[0]["params"];
+    assert_eq!(started["sessionId"], "chat-1");
+    assert_eq!(started["turnId"], turn);
+    assert_eq!(started["model"], "fake|m1");
+    assert!(started["agent"].is_string());
+    assert!(ms.contains(&"session/title".to_string()));
+    let text: String = notes.iter().filter(|n| n["method"] == "turn/text").map(|n| n["params"]["delta"].as_str().unwrap()).collect();
+    assert_eq!(text, "Hello there");
+    let done = completed(&notes);
+    assert_eq!(done["params"]["status"], "completed");
+    assert_eq!(done["params"]["meter"]["requests"], 1);
+    assert_eq!(done["params"]["meter"]["inputTokens"], 10);
+    assert_eq!(ms.last().map(String::as_str), Some("turn/completed"));
+    // every notification names the session and the turn
+    for n in notes.iter().filter(|n| n["method"].as_str().is_some_and(|m| m.starts_with("turn/"))) {
+        assert_eq!(n["params"]["sessionId"], "chat-1", "{n}");
+        assert_eq!(n["params"]["turnId"], turn, "{n}");
+    }
+    // the file was made with its meta record, as the command line makes one
+    let file = std::fs::read_to_string(home.paths().sessions_dir().join("chat-1.jsonl")).unwrap();
+    assert!(file.lines().next().unwrap().contains("\"t\":\"meta\""), "{file}");
+    assert_eq!(Session::meta_cwd(&home.paths().sessions_dir(), "chat-1").unwrap(), home.work().display().to_string());
+    let s = home.session("chat-1");
+    assert_eq!(s.history.len(), 2);
+    assert_eq!(s.history[1].text(), "Hello there");
+    // the turn's own writes are not announced to this connection, but to another one
+    assert!(c.conn.changes().await.iter().all(|n| n["method"] != "sessions/changed"));
+    let active = c.call("turns/active", json!({})).await;
+    assert_eq!(active["result"]["turns"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_connection_hears_of_a_turns_writes() {
+    let m = model(vec![text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let other = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "s1", "input": "hi", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    assert!(c.conn.changes().await.iter().all(|n| n["method"] != "sessions/changed"));
+    let notes = other.conn.changes().await;
+    let changed = notes.iter().find(|n| n["method"] == "sessions/changed").expect("not announced");
+    assert_eq!(changed["params"]["changed"][0]["id"], "s1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_is_asked_of_the_client_and_its_answer_used() {
+    let m = model(vec![
+        tool_reply("write_file", json!({"path": "a.txt", "content": "one\n"})),
+        text_reply("wrote a"),
+        tool_reply("write_file", json!({"path": "b.txt", "content": "two\n"})),
+        text_reply("wrote b"),
+        tool_reply("write_file", json!({"path": "c.txt", "content": "three\n"})),
+        text_reply("did not write c"),
+    ])
+    .await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+
+    // accept
+    let turn = c.start(json!({"sessionId": "w", "input": "write a", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    assert!(ask["id"].as_str().unwrap().starts_with('s'));
+    let p = &ask["params"];
+    assert_eq!(p["sessionId"], "w");
+    assert_eq!(p["turnId"], turn);
+    assert_eq!(p["tool"], "write_file");
+    assert_eq!(p["kind"], "write");
+    assert_eq!(p["canRemember"], true);
+    assert_eq!(p["outside"], false);
+    assert_eq!(p["secret"], false);
+    assert!(p["title"].as_str().unwrap().contains("a.txt"), "{p}");
+    c.answer(&ask, json!({"decision": "acceptForSession"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(notes.iter().any(|n| n["method"] == "turn/toolEnd" && n["params"]["ok"] == true));
+    assert!(notes.iter().any(|n| n["method"] == "turn/toolDiff"));
+    assert_eq!(std::fs::read_to_string(home.work().join("a.txt")).unwrap(), "one\n");
+
+    // remembered for the session: no question this time
+    let turn = c.start(json!({"sessionId": "w", "input": "write b"})).await;
+    let notes = c.turn(&turn).await;
+    assert!(!notes.iter().any(|n| n["method"] == "turn/approve"), "{notes:?}");
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert_eq!(std::fs::read_to_string(home.work().join("b.txt")).unwrap(), "two\n");
+
+    // a new session asks again; declined with a reason the model is told
+    let turn = c.start(json!({"sessionId": "w2", "input": "write c", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    c.answer(&ask, json!({"decision": "decline", "reason": "not now"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(!home.work().join("c.txt").exists());
+    let bodies = m.bodies();
+    assert!(last_message_text(bodies.last().unwrap()).contains("The user declined. Reason: not now"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_error_answer_or_a_malformed_one_is_a_no() {
+    let m = model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "x"})), text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "e", "input": "go", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    // an answer to an id nobody waits for is ignored
+    c.send(json!({"jsonrpc": "2.0", "id": "s999", "result": {"decision": "accept"}})).await;
+    c.send(json!({"jsonrpc": "2.0", "id": ask["id"], "error": {"code": -1, "message": "no"}})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(!home.work().join("a.txt").exists());
+    assert_eq!(crate::rpc_ui::read_decision(Some(&json!({"decision": "maybe"})), true), crate::ui::Approval::No(None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_user_is_a_question_to_the_client() {
+    let m = model(vec![tool_reply("ask_user", json!({"question": "Which colour?", "options": ["red", "blue"]})), text_reply("blue it is")])
+        .await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "q", "input": "pick", "cwd": home.work()})).await;
+    let ask = c.asked("turn/ask").await;
+    assert_eq!(ask["params"]["question"], "Which colour?");
+    assert_eq!(ask["params"]["options"], json!(["red", "blue"]));
+    assert_eq!(ask["params"]["turnId"], turn);
+    c.answer(&ask, json!({"answer": "blue"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(last_message_text(m.bodies().last().unwrap()).contains("The user answered: blue"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_while_streaming_keeps_the_partial_text() {
+    let m = model(vec![Reply::Hang(vec![json!({"choices":[{"delta":{"content": "partial words"}}]})])]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "i", "input": "go", "cwd": home.work()})).await;
+    c.note("turn/text").await;
+    let r = c.call("turn/interrupt", json!({"sessionId": "i"})).await;
+    assert_eq!(r["result"]["interrupted"], true);
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "interrupted");
+    let s = home.session("i");
+    assert!(s.history.last().unwrap().text().ends_with("(stopped here)"), "{:?}", s.history);
+    // nothing runs now
+    let r = c.call("turn/interrupt", json!({"sessionId": "i"})).await;
+    assert_eq!(r["result"]["interrupted"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_while_waiting_for_an_approval_resolves_the_request() {
+    let m = model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "x"})), text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "ia", "input": "go", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    // a second turn in the same session is refused while this one runs
+    let busy = c.call("turn/start", json!({"sessionId": "ia", "input": "again"})).await;
+    assert_eq!(busy["error"]["code"], BUSY);
+    let busy = c.call("session/compact", json!({"sessionId": "ia"})).await;
+    assert_eq!(busy["error"]["code"], BUSY);
+    let active = c.call("turns/active", json!({})).await;
+    assert_eq!(active["result"]["turns"], json!([{"sessionId": "ia", "turnId": turn}]));
+    let r = c.call("turn/interrupt", json!({"sessionId": "ia"})).await;
+    assert_eq!(r["result"]["interrupted"], true);
+    let resolved = c.note("serverRequest/resolved").await;
+    assert_eq!(resolved["params"]["id"], ask["id"]);
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "interrupted");
+    assert!(!home.work().join("a.txt").exists());
+    assert_eq!(c.conn.waiting(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_connection_interrupts_its_turns() {
+    let m = model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "x"})), text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    c.start(json!({"sessionId": "cl", "input": "go", "cwd": home.work()})).await;
+    c.asked("turn/approve").await;
+    assert_eq!(reg.active().len(), 1);
+    c.conn.close();
+    assert!(reg.wait_idle(Duration::from_secs(10)).await);
+    assert!(!home.work().join("a.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn steered_text_is_read_between_tool_rounds() {
+    let m = model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "x"})), text_reply("ok, also that")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    // nothing runs: not queued
+    let r = c.call("turn/steer", json!({"sessionId": "st", "text": "hello"})).await;
+    assert_eq!(r["result"]["queued"], false);
+    let turn = c.start(json!({"sessionId": "st", "input": "write a", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    let r = c.call("turn/steer", json!({"sessionId": "st", "text": "and say hi"})).await;
+    assert_eq!(r["result"]["queued"], true);
+    c.answer(&ask, json!({"decision": "accept"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    let bodies = m.bodies();
+    assert_eq!(bodies.len(), 2);
+    // the second request: the tool result, then the steered text as the user's message
+    let msgs = bodies[1]["messages"].as_array().unwrap();
+    assert_eq!(msgs[msgs.len() - 2]["role"], "tool");
+    assert_eq!(msgs[msgs.len() - 1]["role"], "user");
+    assert_eq!(msgs[msgs.len() - 1]["content"], "and say hi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn steered_text_before_the_end_gets_its_own_answer() {
+    let m =
+        model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "x"})), text_reply("first"), text_reply("second")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "st2", "input": "go", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    c.answer(&ask, json!({"decision": "decline"})).await;
+    // queued while the tool round ends: read after it, or before the reply ends; either way in this turn
+    let _ = c.call("turn/steer", json!({"sessionId": "st2", "text": "one more thing"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    let bodies = m.bodies();
+    assert!(bodies.iter().any(|b| last_message_text(b) == "one more thing"), "{bodies:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sessions_run_at_once() {
+    let write = tool_reply("write_file", json!({"path": "x.txt", "content": "x"}));
+    let m = model(vec![write.clone(), write, text_reply("done")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let t1 = c.start(json!({"sessionId": "p1", "input": "go", "cwd": home.work()})).await;
+    let t2 = c.start(json!({"sessionId": "p2", "input": "go", "cwd": home.work()})).await;
+    // both wait for an answer at the same time
+    let a1 = c.asked("turn/approve").await;
+    let a2 = c.asked("turn/approve").await;
+    assert_ne!(a1["id"], a2["id"]);
+    let sessions: Vec<&Value> = vec![&a1["params"]["sessionId"], &a2["params"]["sessionId"]];
+    assert!(sessions.contains(&&json!("p1")) && sessions.contains(&&json!("p2")));
+    assert_eq!(reg.active().len(), 2);
+    c.answer(&a2, json!({"decision": "decline"})).await;
+    c.answer(&a1, json!({"decision": "decline"})).await;
+    let n1 = c.turn(&t1).await;
+    assert_eq!(completed(&n1)["params"]["status"], "completed");
+    let n2 = c.turn(&t2).await;
+    assert_eq!(completed(&n2)["params"]["status"], "completed");
+    // one set of MCP servers for the process
+    assert_eq!(reg.mcp.sets().await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn regenerate_replaces_the_last_reply_and_continue_goes_on() {
+    let m = model(vec![text_reply("first answer"), text_reply("second answer"), text_reply(" and the rest")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "rg", "input": "question", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    let turn = c.start(json!({"sessionId": "rg", "mode": "regenerate"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    let s = home.session("rg");
+    assert_eq!(s.history.len(), 2, "{:?}", s.history);
+    assert_eq!(s.history[0].text(), "question");
+    assert_eq!(s.history[1].text(), "second answer");
+    // the request for it ended with the user's message
+    let bodies = m.bodies();
+    assert_eq!(last_message_text(&bodies[1]), "question");
+
+    let turn = c.start(json!({"sessionId": "rg", "mode": "continue"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    let s = home.session("rg");
+    assert_eq!(s.history.last().unwrap().text(), " and the rest");
+    assert!(last_message_text(&m.bodies()[2]).contains("Continue your previous reply"));
+    // regenerating after a continue goes back to the user's own message
+    let turn = c.start(json!({"sessionId": "rg", "mode": "regenerate"})).await;
+    c.turn(&turn).await;
+    let s = home.session("rg");
+    assert_eq!(s.history.len(), 2);
+    assert!(matches!(&s.history[0], Message::User { content, .. } if content == "question"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turn_start_checks_its_params() {
+    let m = model(vec![text_reply("x")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let bad = |r: &Value| r["error"]["code"] == json!(-32602);
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "Bad Id", "input": "x"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "  "})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "model": "nope/m"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "model": "no-slash"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "agent": "nobody"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "mode": "again"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "images": ["http://a/b.png"]})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "cwd": "/no/such/folder"})).await));
+    assert!(bad(&c.call("session/compact", json!({"sessionId": "missing"})).await));
+    assert!(reg.sessions().is_empty());
+    assert_eq!(model_reference("fake/org/model"), Some("fake|org/model".into()));
+    assert_eq!(model_reference("fake|m1"), Some("fake|m1".into()));
+    assert_eq!(model_reference("/m"), None);
+    // a model override and an image go into the request
+    let png = "data:image/png;base64,iVBORw0KGgo=";
+    let turn = c
+        .start(json!({"sessionId": "ok", "input": "look", "images": [png], "model": "fake/m2", "agent": "general", "cwd": home.work()}))
+        .await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(notes[0]["params"]["model"], "fake|m2");
+    assert_eq!(notes[0]["params"]["agent"], "general");
+    let body = &m.bodies()[0];
+    assert_eq!(body["model"], "m2");
+    assert!(body.to_string().contains(png));
+    // the override was for that turn only
+    let turn = c.start(json!({"sessionId": "ok", "input": "again"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(notes[0]["params"]["model"], "fake|m1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_session_is_dropped() {
+    let m = model(vec![text_reply("x")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::with_idle(home.paths(), Duration::from_millis(100));
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "idle", "input": "x", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    assert_eq!(reg.sessions(), vec!["idle".to_string()]);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(reg.sessions().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_compacted_on_request() {
+    let m = model(vec![text_reply("a"), text_reply("b"), text_reply("SUMMARY OF EARLIER")]).await;
+    let home = Home::new(&m.url);
+    let mut settings = std::fs::read_to_string(home.paths().settings_file()).unwrap();
+    settings = settings.replacen("[[providers]]", "[compaction]\nkeep_turns = 1\n\n[[providers]]", 1);
+    std::fs::write(home.paths().settings_file(), settings).unwrap();
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    for input in ["one", "two"] {
+        let turn = c.start(json!({"sessionId": "cp", "input": input, "cwd": home.work()})).await;
+        c.turn(&turn).await;
+    }
+    let r = c.call("session/compact", json!({"sessionId": "cp"})).await;
+    assert_eq!(r["result"], json!({}), "{r}");
+    let s = home.session("cp");
+    assert!(s.history.iter().any(|m| m.text().contains("SUMMARY OF EARLIER")), "{:?}", s.history);
+    assert_eq!(s.history.last().unwrap().text(), "b");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_demo_model_answers_without_a_network() {
+    let home = Home::new("http://127.0.0.1:9/v1");
+    std::fs::write(home.paths().settings_file(), "model = \"demo|arce-demo\"\n").unwrap();
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "demo", "input": "hi", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(notes.iter().any(|n| n["method"] == "turn/text" && n["params"]["delta"].as_str().unwrap().contains("demo model")));
+}

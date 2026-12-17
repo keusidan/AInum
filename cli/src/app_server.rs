@@ -2,7 +2,8 @@
 //!
 //! The app starts one `ainum app-server` and keeps it running; the two talk JSON-RPC 2.0 over the
 //! server's standard input and output, one message per line. The server ends when its input closes
-//! (the app ended). `ainum web` carries the same messages over a WebSocket ([`Handler`] is shared).
+//! (the app ended). `ainum web` carries the same messages over a WebSocket (a [`Connection`] each,
+//! sharing one turn [`Registry`]).
 //!
 //! Methods:
 //!
@@ -46,24 +47,59 @@
 //! added, changed or removed since this server last saw them (what it listed, read or wrote itself is
 //! not announced).
 //!
+//! Turns (protocol 3; see [crate::turns]). The server reads the next message while a turn runs, so
+//! replies may come out of order; the methods above are still answered in the order they came.
+//!
+//! * `turn/start` `{sessionId, input, images?, model?, agent?, mode?, cwd?}` → `{turnId}` at once; the
+//!   turn follows as notifications. `images` are `data:` URLs, `model` is `provider/model` (or
+//!   `provider|model`), `agent` an agent id or `auto`, `mode` `send` (the default), `regenerate` (the
+//!   last reply dropped and written again) or `continue` (the last reply continued); `input` is not
+//!   used by the last two. A session without a file gets one, as the command line starts a session.
+//!   [BUSY] when a turn already runs in the session; invalid params for a model whose provider does
+//!   not exist.
+//! * `turn/interrupt` `{sessionId}` → `{interrupted}`; the turn ends with status `interrupted`
+//! * `turn/steer` `{sessionId, text}` → `{queued}`: the model reads the text at the next break
+//!   between two tool rounds (or before the reply would end)
+//! * `turns/active` → `{turns: [{sessionId, turnId, kind?}]}` (`kind` is `compact` for a compaction)
+//! * `session/compact` `{sessionId}` → `{}` once the earlier conversation is summarized ([BUSY] while
+//!   a turn runs; -32603 when it fails)
+//!
+//! A turn's notifications carry `sessionId` and `turnId`: `turn/started` `{model, agent}`, `turn/text`
+//! `{delta}`, `turn/reasoning` `{delta}`, `turn/reasoningEnd` `{secs}`, `turn/toolStart` `{name, summary}`,
+//! `turn/toolOutput` `{name, line}`, `turn/toolDiff` `{name, diff}`, `turn/toolEnd` `{name, ok, summary}`,
+//! `turn/notice` `{level, message}`, `turn/status` `{message}`, `turn/plan` `{items}`, `turn/shown`
+//! `{markdown}`, `turn/page` `{title, path, url?}`, and last `turn/completed` `{status, error?, meter}`.
+//! `session/title` `{sessionId, title}` tells that a turn saved the session's title. A turn's own
+//! writes to its session file are not announced in `sessions/changed` to the connection that started it.
+//!
+//! The server asks the client with requests of its own, whose ids are texts starting with `s`:
+//! `turn/approve` `{sessionId, turnId, tool, title, detail, reason, canRemember, kind, outside, secret}`
+//! → `{decision: accept | acceptForSession | decline, reason?}`, and `turn/ask` `{sessionId, turnId,
+//! question, options}` → `{answer}`. An error or a malformed answer counts as a no. When the turn is
+//! interrupted first, the request is dropped and `serverRequest/resolved` `{id}` says so. A turn belongs
+//! to the connection that started it; when that connection closes, its turns are interrupted.
+//!
 //! A value of a secret only ever travels in a reply to `secrets/get` and in `secrets/set`; it is
 //! never written to the server's error output.
 
 use std::collections::HashMap;
-use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
 
+use crate::rpc_ui::Peer;
 use crate::secrets::SecretStore;
 use crate::session_files::{self, Stamp};
 use crate::settings::Paths;
+use crate::turns::{self, Registry};
 
 /// The version of these messages. The app and its command line ship together, so it changes only
 /// when a message changes meaning.
-pub const PROTOCOL_VERSION: u64 = 2;
+pub const PROTOCOL_VERSION: u64 = 3;
 
 /// The settings or session file changed since the revision the request named.
 pub const CONFLICT: i64 = -32001;
@@ -75,11 +111,13 @@ pub const INVALID_SECRET: i64 = -32003;
 pub const IO_ERROR: i64 = -32004;
 /// A session text that is not JSONL of objects (or a session file that is not UTF-8).
 pub const INVALID_SESSION: i64 = -32005;
+/// A turn already runs in that session.
+pub const BUSY: i64 = -32006;
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
-const INVALID_PARAMS: i64 = -32602;
+pub(crate) const INVALID_PARAMS: i64 = -32602;
 
 /// The largest settings file accepted, as `ainum web` accepts.
 const MAX_SETTINGS: usize = 1024 * 1024;
@@ -87,14 +125,14 @@ const MAX_SETTINGS: usize = 1024 * 1024;
 /// How often the files are looked at for changes made by others.
 pub const WATCH_EVERY: Duration = Duration::from_millis(800);
 
-struct RpcError {
+pub(crate) struct RpcError {
     code: i64,
     message: String,
     data: Option<Value>,
 }
 
 impl RpcError {
-    fn new(code: i64, message: impl Into<String>) -> RpcError {
+    pub(crate) fn new(code: i64, message: impl Into<String>) -> RpcError {
         RpcError { code, message: message.into(), data: None }
     }
 }
@@ -110,11 +148,12 @@ pub fn revision_of(bytes: &[u8]) -> String {
     format!("{:016x}-{}", hash, bytes.len())
 }
 
-fn file_revision(path: &Path) -> Option<String> {
+pub(crate) fn file_revision(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| revision_of(&b))
 }
 
-/// Answers requests; one per server, shared by the stdio loop and the file watcher.
+/// Answers the requests of protocols 1 and 2 and watches the files; one per connection (what it last
+/// saw is what that connection's notifications are measured against).
 pub struct Handler {
     paths: Paths,
     /// Whether `secrets/get` may answer. `ainum web` says no: the page never sees a key, the server
@@ -130,6 +169,8 @@ struct Seen {
     secrets: Option<String>,
     /// session id → revision, for the session files that were there
     sessions: HashMap<String, String>,
+    /// sessions with a turn this connection started: how many run (their writes are not announced)
+    held: HashMap<String, usize>,
 }
 
 impl Handler {
@@ -143,6 +184,7 @@ impl Handler {
             settings: file_revision(&paths.settings_file()),
             secrets: file_revision(&paths.secrets_file()),
             sessions: session_revisions(&paths.sessions_dir()).unwrap_or_default(),
+            held: HashMap::new(),
         };
         Handler { paths, reveal_secrets, seen: Mutex::new(seen) }
     }
@@ -284,6 +326,28 @@ impl Handler {
         self.seen.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// A turn this connection started runs in session [id]: its changes are not announced until
+    /// [release_session].
+    pub fn hold_session(&self, id: &str) {
+        *self.seen().held.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// The turn in session [id] ended: the file as it is now counts as seen.
+    pub fn release_session(&self, id: &str) {
+        let stamp = session_files::stamp(&session_files::file_of(&self.paths.sessions_dir(), id)).ok().flatten();
+        let mut seen = self.seen();
+        if let Some(n) = seen.held.get_mut(id) {
+            *n -= 1;
+            if *n == 0 {
+                seen.held.remove(id);
+            }
+        }
+        match stamp {
+            Some(s) => seen.sessions.insert(id.to_string(), s.revision()),
+            None => seen.sessions.remove(id),
+        };
+    }
+
     /// Remembers session [id] as this server now knows it (none: no file), so it is not announced.
     fn note_session(&self, id: &str, stamp: Option<&Stamp>) {
         let mut seen = self.seen();
@@ -382,16 +446,23 @@ impl Handler {
             out.push(json!({"jsonrpc": "2.0", "method": "secrets/changed", "params": {}}));
         }
         if let Some(now) = sessions {
+            let held = |id: &String| seen.held.contains_key(id);
             let mut changed: Vec<(&String, &Stamp)> =
-                now.iter().filter(|(id, s)| seen.sessions.get(*id).is_none_or(|r| *r != s.revision())).collect();
+                now.iter().filter(|(id, s)| !held(id) && seen.sessions.get(*id).is_none_or(|r| *r != s.revision())).collect();
             changed.sort_by(|a, b| a.0.cmp(b.0));
-            let mut gone: Vec<&String> = seen.sessions.keys().filter(|id| !now.contains_key(*id)).collect();
+            let mut gone: Vec<&String> = seen.sessions.keys().filter(|id| !held(id) && !now.contains_key(*id)).collect();
             gone.sort();
             if !changed.is_empty() || !gone.is_empty() {
                 let changed: Vec<Value> =
                     changed.iter().map(|(id, s)| json!({"id": id, "revision": s.revision(), "modified": s.modified})).collect();
                 out.push(json!({"jsonrpc": "2.0", "method": "sessions/changed", "params": {"changed": changed, "gone": gone}}));
-                seen.sessions = now.iter().map(|(id, s)| (id.clone(), s.revision())).collect();
+                // a held session keeps what was seen of it; [release_session] updates it
+                let kept: HashMap<String, String> =
+                    seen.sessions.iter().filter(|(id, _)| seen.held.contains_key(*id)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let mut next: HashMap<String, String> =
+                    now.iter().filter(|(id, _)| !seen.held.contains_key(*id)).map(|(id, s)| (id.clone(), s.revision())).collect();
+                next.extend(kept);
+                seen.sessions = next;
             }
         }
         out
@@ -466,47 +537,175 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// Runs the server on standard input and output until the input closes.
-pub fn run(paths: Paths) -> anyhow::Result<()> {
-    let handler = Arc::new(Handler::new(paths));
-    let out = Arc::new(Mutex::new(std::io::stdout()));
-    {
-        let handler = handler.clone();
-        let out = out.clone();
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(WATCH_EVERY);
-                for note in handler.changes() {
-                    if send(&out, &note.to_string()).is_err() {
-                        return;
-                    }
-                }
-            }
-        });
-    }
-    let stdin = std::io::stdin();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(reply) = handler.handle_text(&line) {
-            send(&out, &reply)?;
-        }
-    }
-    Ok(())
+/// The methods that run on their own task (they take long, or wait on a turn), so the next message is
+/// read meanwhile.
+fn runs_apart(method: &str) -> bool {
+    matches!(method, "turn/start" | "turn/interrupt" | "turn/steer" | "turns/active" | "session/compact")
 }
 
-fn send(out: &Mutex<std::io::Stdout>, line: &str) -> std::io::Result<()> {
-    let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
-    out.write_all(line.as_bytes())?;
-    out.write_all(b"\n")?;
-    out.flush()
+/// One client of the server: standard input and output, or one WebSocket of `ainum web`. The turn
+/// [Registry] is the process's, shared by every connection.
+pub struct Connection {
+    registry: Arc<Registry>,
+    handler: Arc<Handler>,
+    peer: Arc<Peer>,
+}
+
+impl Connection {
+    /// A client whose messages from the server go to [out], one JSON text each.
+    pub fn new(registry: Arc<Registry>, handler: Handler, out: mpsc::UnboundedSender<String>) -> Arc<Connection> {
+        Arc::new(Connection { registry, handler: Arc::new(handler), peer: Peer::new(out) })
+    }
+
+    pub fn handler(&self) -> &Arc<Handler> {
+        &self.handler
+    }
+
+    /// Takes one message from the client. The methods of protocols 1 and 2 are answered before this
+    /// returns, in the order they came; the turn methods run on their own and answer when done; a
+    /// reply to one of the server's requests goes to the turn that waits for it.
+    pub async fn receive(self: &Arc<Self>, text: String) {
+        let message: Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => {
+                self.peer.send(&error_reply(Value::Null, RpcError::new(PARSE_ERROR, "not JSON")));
+                return;
+            }
+        };
+        match message {
+            Value::Array(items) if !items.is_empty() => {
+                let this = self.clone();
+                tokio::spawn(async move {
+                    let mut replies = vec![];
+                    for item in items {
+                        if let Some(r) = this.reply(item).await {
+                            replies.push(r);
+                        }
+                    }
+                    if !replies.is_empty() {
+                        this.peer.send(&Value::Array(replies));
+                    }
+                });
+            }
+            message => {
+                let apart = message.get("method").and_then(Value::as_str).is_some_and(runs_apart);
+                if apart {
+                    let this = self.clone();
+                    tokio::spawn(async move {
+                        if let Some(r) = this.reply(message).await {
+                            this.peer.send(&r);
+                        }
+                    });
+                } else if let Some(r) = self.reply(message).await {
+                    self.peer.send(&r);
+                }
+            }
+        }
+    }
+
+    /// The answer to one message (None: a notification, or a reply to the server's own request).
+    async fn reply(self: &Arc<Self>, message: Value) -> Option<Value> {
+        let Some(obj) = message.as_object() else {
+            return Some(error_reply(Value::Null, RpcError::new(INVALID_REQUEST, "not a request")));
+        };
+        let Some(method) = obj.get("method").and_then(Value::as_str) else {
+            if obj.contains_key("id") && (obj.contains_key("result") || obj.contains_key("error")) {
+                // an answer to `turn/approve` or `turn/ask` (one to an unknown id is ignored)
+                self.peer.answer(&message);
+                return None;
+            }
+            return Some(error_reply(obj.get("id").cloned().unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "no method")));
+        };
+        if !runs_apart(method) {
+            let handler = self.handler.clone();
+            return tokio::task::spawn_blocking(move || handler.handle(&message)).await.unwrap_or(None);
+        }
+        let id = obj.get("id").cloned();
+        let params = obj.get("params").cloned().unwrap_or(Value::Null);
+        let result = match method {
+            "turn/start" => turns::turn_start(&self.registry, &self.peer, &self.handler, &params),
+            "turn/interrupt" => turns::turn_interrupt(&self.registry, &params),
+            "turn/steer" => turns::turn_steer(&self.registry, &params),
+            "turns/active" => Ok(turns::turns_active(&self.registry)),
+            "session/compact" => turns::session_compact(&self.registry, &self.peer, &self.handler, &params).await,
+            _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
+        };
+        let id = id?;
+        Some(match result {
+            Ok(value) => json!({"jsonrpc": "2.0", "id": id, "result": value}),
+            Err(e) => error_reply(id, e),
+        })
+    }
+
+    /// The notifications for files that changed since this connection last looked.
+    pub async fn changes(&self) -> Vec<Value> {
+        let handler = self.handler.clone();
+        tokio::task::spawn_blocking(move || handler.changes()).await.unwrap_or_default()
+    }
+
+    /// How many of the server's requests wait for this client's answer.
+    pub fn waiting(&self) -> usize {
+        self.peer.waiting()
+    }
+
+    /// The client is gone: its turns are interrupted and what waits for its answers ends.
+    pub fn close(&self) {
+        self.registry.close_peer(self.peer.id);
+        self.peer.close();
+    }
+}
+
+/// Runs the server on standard input and output until the input closes; the turns still running
+/// then are interrupted (and get a few seconds to save what they have).
+pub async fn serve(paths: Paths) -> anyhow::Result<()> {
+    let registry = Registry::new(paths.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let connection = Connection::new(registry.clone(), Handler::new(paths), tx);
+    let writer = tokio::spawn(async move {
+        let mut out = tokio::io::stdout();
+        while let Some(line) = rx.recv().await {
+            if out.write_all(line.as_bytes()).await.is_err() || out.write_all(b"\n").await.is_err() || out.flush().await.is_err() {
+                return;
+            }
+        }
+    });
+    let watcher = {
+        let connection = connection.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(WATCH_EVERY);
+            tick.tick().await;
+            loop {
+                tick.tick().await;
+                for note in connection.changes().await {
+                    connection.peer.send(&note);
+                }
+            }
+        })
+    };
+    let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let read = async {
+        while let Some(line) = lines.next_line().await? {
+            if !line.trim().is_empty() {
+                connection.receive(line).await;
+            }
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    watcher.abort();
+    // the turns of the app that left are stopped; what they wrote so far is kept
+    registry.close_peer(connection.peer.id);
+    registry.wait_idle(Duration::from_secs(5)).await;
+    connection.peer.close();
+    drop(connection);
+    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
+    read
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn handler(dir: &Path) -> Handler {
         Handler::new(Paths { config_dir: dir.join("config"), data_dir: dir.join("data") })

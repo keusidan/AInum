@@ -4,8 +4,10 @@
 //! no name, icon or frame: thinking (folded to a line or streamed faintly), tool lines, the text, and
 //! a faint summary line at the end.
 
+use std::future::Future;
 use std::io::{IsTerminal, Write};
-use std::sync::Mutex;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -31,6 +33,7 @@ pub enum Approval {
     No(Option<String>),
 }
 
+#[derive(Clone, Debug)]
 pub struct ApprovalRequest {
     pub tool: String,
     /// one line: `$ cargo test`, `Overwrite src/main.rs`
@@ -131,10 +134,20 @@ pub fn thinking_headline(text: &str) -> String {
     text.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string()
 }
 
-pub trait Ui: Send + Sync {
+/// An answer that is still to come (an approval, a question), waited on without holding a thread.
+pub type Waiting<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+
+pub trait Ui: Send + Sync + 'static {
     fn interactive(&self) -> bool;
     /// a reply begins
     fn reply_start(&self) {}
+    /// the model and the agent the reply uses, once they are chosen (after [reply_start]; a reply
+    /// that fails before that never says)
+    fn reply_info(&self, _model: &str, _agent: &str) {}
+    /// the session's title was saved
+    fn title(&self, _title: &str) {}
+    /// a page the `show` tool made for the user to open ([url] when it is served)
+    fn page(&self, _title: &str, _path: &str, _url: Option<&str>) {}
     fn text(&self, s: &str);
     fn reasoning(&self, s: &str);
     fn reasoning_end(&self, secs: f64);
@@ -147,8 +160,19 @@ pub trait Ui: Send + Sync {
     fn notice(&self, level: Level, msg: &str);
     /// a passing line ("waiting for the model 12s"); None clears it
     fn status(&self, msg: Option<&str>);
+    /// Asks the user and waits for the answer (a terminal reads a line).
     fn approve(&self, req: &ApprovalRequest) -> Approval;
+    /// Asks the user and waits for the answer (a terminal reads a line).
     fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    /// [approve] as the controller calls it: the wait holds no runtime thread. The default runs
+    /// [approve] on the blocking pool; a screen that answers through messages waits for them instead.
+    fn approve_async(self: Arc<Self>, req: ApprovalRequest) -> Waiting<Approval> {
+        Box::pin(async move { tokio::task::spawn_blocking(move || self.approve(&req)).await.unwrap_or(Approval::No(None)) })
+    }
+    /// [ask] as the controller calls it (see [approve_async]).
+    fn ask_async(self: Arc<Self>, question: String, options: Vec<String>) -> Waiting<Option<String>> {
+        Box::pin(async move { tokio::task::spawn_blocking(move || self.ask(&question, &options)).await.unwrap_or(None) })
+    }
     fn plan(&self, items: &[PlanItem]);
     /// Markdown the user should see (a delegated plan, a file a developer wrote)
     fn shown(&self, markdown: &str);

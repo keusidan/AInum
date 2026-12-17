@@ -8,8 +8,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -39,6 +39,47 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// How a reply starts.
+pub enum Start<'a> {
+    /// a new message from the user, with images (`data:` URLs) besides the ones its `@path`s attach
+    Send { input: &'a str, images: Vec<String> },
+    /// the last reply dropped (everything after the last message the user wrote) and written again
+    Regenerate,
+    /// the model goes on from where its last reply stopped
+    Continue,
+}
+
+/// Texts the user sends while a reply runs. The model reads them at the next break between two
+/// tool rounds, or before the reply would end.
+#[derive(Clone, Default)]
+pub struct Steer(Arc<Mutex<Vec<String>>>);
+
+impl Steer {
+    pub fn push(&self, text: String) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).push(text);
+    }
+
+    /// The texts waiting, and the queue emptied.
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
+/// What the model is told when its reply was cut off at the output limit.
+const LENGTH_CONTINUE: &str = "The previous response was truncated due to length limits. Please continue exactly from where you stopped, without repeating the text you already wrote.";
+
+/// What the model is told when the user asks it to go on with its last reply.
+const CONTINUE_REPLY: &str =
+    "[from the app] Continue your previous reply exactly from where it stopped, without repeating the text you already wrote.";
+
+/// Where the last message the user wrote is (not one the app added: feedback, a request to go on).
+fn last_user_message(history: &[Message]) -> Option<usize> {
+    history.iter().rposition(|m| match m {
+        Message::User { content, .. } => !content.starts_with(FEEDBACK_PREFIX) && content != LENGTH_CONTINUE,
+        _ => false,
+    })
+}
+
 pub struct Controller {
     pub settings: Settings,
     pub paths: Paths,
@@ -49,8 +90,11 @@ pub struct Controller {
     pub client: reqwest::Client,
     pub session: Session,
     pub perms: PermissionState,
-    pub mcp: mcp::Manager,
+    /// the MCP servers (shared with the other sessions of an app-server)
+    pub mcp: Arc<mcp::Manager>,
     pub ui: Arc<dyn Ui>,
+    /// what the user sent while the reply runs
+    pub steer: Steer,
     pub last_agent: Option<&'static Agent>,
     pub delegated: delegation::Store,
     /// providers whose cache key was refused this session
@@ -190,28 +234,31 @@ impl Controller {
         out
     }
 
-    fn approve(&self, req: ApprovalRequest) -> Approval {
-        let ui = self.ui.clone();
-        tokio::task::block_in_place(move || ui.approve(&req))
+    /// Asks the user; the wait holds no runtime thread.
+    async fn approve(&self, req: ApprovalRequest) -> Approval {
+        self.ui.clone().approve_async(req).await
     }
 
     /// Asks when the rules say so; Err is what the model is told.
-    fn authorize(&mut self, tool: &str, prep: &Prepared) -> Result<(), String> {
+    async fn authorize(&mut self, tool: &str, prep: &Prepared) -> Result<(), String> {
         match self.perms.decide(tool, prep.kind, &prep.subjects, prep.outside, prep.secret) {
             Decision::Allow => Ok(()),
             Decision::Deny(why) => Err(why),
             Decision::Ask(reason) => {
                 let can_remember = prep.kind != ToolKind::Command && prep.kind != ToolKind::Settings;
-                match self.approve(ApprovalRequest {
-                    tool: tool.to_string(),
-                    title: prep.title.clone(),
-                    detail: prep.detail.clone(),
-                    reason,
-                    can_remember,
-                    kind: prep.kind,
-                    outside: prep.outside,
-                    secret: prep.secret,
-                }) {
+                match self
+                    .approve(ApprovalRequest {
+                        tool: tool.to_string(),
+                        title: prep.title.clone(),
+                        detail: prep.detail.clone(),
+                        reason,
+                        can_remember,
+                        kind: prep.kind,
+                        outside: prep.outside,
+                        secret: prep.secret,
+                    })
+                    .await
+                {
                     Approval::Yes => Ok(()),
                     Approval::Always => {
                         self.perms.approved.insert(tool.to_string());
@@ -400,10 +447,7 @@ impl Controller {
         cancel: &CancellationToken,
         partial: &mut String,
     ) -> Result<(Completion, String), ProviderError> {
-        let mut current = self.settings.model.clone();
-        if agent.id == agents::CODING.id && self.coding_ready() && !self.settings.coding.planner_follows_model {
-            current = self.settings.coding.planner.clone();
-        }
+        let mut current = self.reply_model(agent);
         let mut tried = vec![current.clone()];
         loop {
             let (_, m) = self.resolve(&current).map_err(|e| ProviderError {
@@ -505,13 +549,29 @@ impl Controller {
 
     /// Sends [input] and runs the reply to its end.
     pub async fn send(&mut self, input: &str, cancel: CancellationToken) -> Outcome {
+        self.start(Start::Send { input, images: vec![] }, cancel).await
+    }
+
+    /// Runs one reply to its end: a new message ([Start::Send]), the last reply again, or the
+    /// last reply continued.
+    pub async fn start(&mut self, start: Start<'_>, cancel: CancellationToken) -> Outcome {
         let mut meter = RunMeter::default();
         self.ui.reply_start();
-        let outcome = self.send_inner(input, &cancel, &mut meter).await;
+        let outcome = match self.begin(start).await {
+            Ok(agent) => self.run_loop(agent, &cancel, &mut meter).await,
+            Err(outcome) => outcome,
+        };
         match &outcome {
             Outcome::Failed(msg) => self.ui.notice(Level::Error, msg),
             Outcome::Cancelled => self.ui.notice(Level::Warn, "Stopped"),
             Outcome::Done => {}
+        }
+        let unread = self.steer.take();
+        if !unread.is_empty() {
+            self.ui.notice(
+                Level::Warn,
+                &format!("The reply ended before the model read what was sent meanwhile ({} message(s))", unread.len()),
+            );
         }
         let stop = hooks::run(
             &self.settings.hooks,
@@ -530,7 +590,76 @@ impl Controller {
         outcome
     }
 
-    async fn send_inner(&mut self, input: &str, cancel: &CancellationToken, meter: &mut RunMeter) -> Outcome {
+    /// The model a reply with [agent] starts with (a fallback may replace it later).
+    pub fn reply_model(&self, agent: &Agent) -> String {
+        if agent.id == agents::CODING.id && self.coding_ready() && !self.settings.coding.planner_follows_model {
+            self.settings.coding.planner.clone()
+        } else {
+            self.settings.model.clone()
+        }
+    }
+
+    /// Reads the session again when the app went on with it meanwhile.
+    pub fn catch_up(&mut self) {
+        if let Some((level, note)) = self.reload_session() {
+            self.ui.notice(level, &note);
+        }
+    }
+
+    /// [catch_up] with what the user is to be told given back instead of shown.
+    fn reload_session(&mut self) -> Option<(Level, String)> {
+        match self.session.reload_if_changed() {
+            Ok(true) => Some((Level::Info, "This session was continued elsewhere (the app); going on from there".into())),
+            Ok(false) => None,
+            Err(e) => Some((Level::Warn, format!("cannot read the session again: {e}"))),
+        }
+    }
+
+    /// What comes before the first request: the user's message saved (or the last reply dropped),
+    /// and the agent chosen. Err ends the reply before anything is sent.
+    async fn begin(&mut self, start: Start<'_>) -> Result<&'static Agent, Outcome> {
+        let note;
+        let agent = match start {
+            Start::Send { input, images } => return self.begin_send(input, images).await,
+            Start::Regenerate => {
+                note = self.reload_session();
+                let Some(at) = last_user_message(&self.session.history) else {
+                    return Err(Outcome::Failed("there is no message to answer again".into()));
+                };
+                let text = self.session.history[at].text().to_string();
+                if at + 1 < self.session.history.len() {
+                    let kept = self.session.history[..=at].to_vec();
+                    if let Err(e) = self.session.replace(kept) {
+                        return Err(Outcome::Failed(format!("cannot save the session: {e}")));
+                    }
+                }
+                agents::select(&text, false, &self.settings.agent, self.last_agent)
+            }
+            Start::Continue => {
+                note = self.reload_session();
+                if !matches!(self.session.history.last(), Some(Message::Assistant { .. })) {
+                    return Err(Outcome::Failed("there is no reply to continue".into()));
+                }
+                let text = last_user_message(&self.session.history).map(|i| self.session.history[i].text().to_string()).unwrap_or_default();
+                if let Err(e) = self.session.push(Message::user(CONTINUE_REPLY)) {
+                    return Err(Outcome::Failed(format!("cannot save the session: {e}")));
+                }
+                agents::select(&text, false, &self.settings.agent, self.last_agent)
+            }
+        };
+        self.last_agent = Some(agent);
+        self.ui.reply_info(&self.reply_model(agent), agent.id);
+        if let Some((level, note)) = note {
+            self.ui.notice(level, &note);
+        }
+        if let Err(e) = self.session.next_turn() {
+            return Err(Outcome::Failed(format!("cannot save the session: {e}")));
+        }
+        self.perms.external_seen = false;
+        Ok(agent)
+    }
+
+    async fn begin_send(&mut self, input: &str, sent_images: Vec<String>) -> Result<&'static Agent, Outcome> {
         let mut text = input.to_string();
         let hook = hooks::run(
             &self.settings.hooks,
@@ -545,32 +674,48 @@ impl Controller {
             self.ui.notice(Level::Warn, e);
         }
         if let Some(why) = hook.blocked {
-            return Outcome::Failed(format!("a hook stopped the send: {why}"));
+            return Err(Outcome::Failed(format!("a hook stopped the send: {why}")));
         }
         if !hook.output.is_empty() {
             text.push_str(&format!("\n\n[from a hook]\n{}", hook.output));
         }
-        let (files, has_attachments, images) = self.attachments(input);
+        let (files, has_attachments, mut images) = self.attachments(input);
         text.push_str(&files);
+        let has_attachments = has_attachments || !sent_images.is_empty();
+        images.extend(sent_images);
         let agent = agents::select(input, has_attachments, &self.settings.agent, self.last_agent);
         self.last_agent = Some(agent);
+        self.ui.reply_info(&self.reply_model(agent), agent.id);
         // the app may have gone on with this conversation meanwhile
-        match self.session.reload_if_changed() {
-            Ok(true) => self.ui.notice(Level::Info, "This session was continued elsewhere (the app); going on from there"),
-            Ok(false) => {}
-            Err(e) => self.ui.notice(Level::Warn, &format!("cannot read the session again: {e}")),
-        }
+        self.catch_up();
         if let Err(e) = self.session.next_turn() {
-            return Outcome::Failed(format!("cannot save the session: {e}"));
+            return Err(Outcome::Failed(format!("cannot save the session: {e}")));
         }
         if self.session.title.is_empty() {
-            let _ = self.session.set_title(&session::title_from(input, self.settings.title_max_chars));
+            let title = session::title_from(input, self.settings.title_max_chars);
+            if self.session.set_title(&title).is_ok() {
+                self.ui.title(&title);
+            }
         }
         let msg = if images.is_empty() { Message::user(text) } else { Message::user_with_images(text, images) };
         if let Err(e) = self.session.push(msg) {
-            return Outcome::Failed(format!("cannot save the session: {e}"));
+            return Err(Outcome::Failed(format!("cannot save the session: {e}")));
         }
         self.perms.external_seen = false;
+        Ok(agent)
+    }
+
+    /// Texts the user sent while the reply ran, saved as one message for the model to read next.
+    fn read_steered(&mut self) -> Result<bool, String> {
+        let texts = self.steer.take();
+        if texts.is_empty() {
+            return Ok(false);
+        }
+        self.session.push(Message::user(texts.join("\n\n"))).map_err(|e| format!("cannot save the session: {e}"))?;
+        Ok(true)
+    }
+
+    async fn run_loop(&mut self, agent: &'static Agent, cancel: &CancellationToken, meter: &mut RunMeter) -> Outcome {
         let mut rounds = 0u32;
         let mut retries = 0u32;
         let mut last_sig = String::new();
@@ -646,12 +791,15 @@ impl Controller {
                         );
                     }
                     self.ui.notice(Level::Warn, &format!("The output was cut off, continuing automatically ({length_continues}/3)"));
-                    let _ = self.session.push(Message::user(
-                        "The previous response was truncated due to length limits. Please continue exactly from where you stopped, without repeating the text you already wrote."
-                    ));
+                    let _ = self.session.push(Message::user(LENGTH_CONTINUE));
                     continue;
                 }
-                return Outcome::Done;
+                // what the user sent meanwhile is answered before the reply ends
+                match self.read_steered() {
+                    Ok(true) => continue,
+                    Ok(false) => return Outcome::Done,
+                    Err(e) => return Outcome::Failed(e),
+                }
             }
             // the same call with the same arguments, again and again
             let sig = calls
@@ -695,6 +843,10 @@ impl Controller {
             if cancel.is_cancelled() {
                 return Outcome::Cancelled;
             }
+            // a break between two tool rounds: what the user sent meanwhile is read now
+            if let Err(e) = self.read_steered() {
+                return Outcome::Failed(e);
+            }
             rounds += 1;
             if rounds >= self.settings.limits.max_tool_rounds {
                 return Outcome::Failed(format!("reached the limit of {rounds} tool calls. Send again to continue"));
@@ -732,8 +884,7 @@ impl Controller {
                     .and_then(Value::as_array)
                     .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
                     .unwrap_or_default();
-                let ui = self.ui.clone();
-                let answer = tokio::task::block_in_place(move || ui.ask(&q, &options));
+                let answer = self.ui.clone().ask_async(q, options).await;
                 match answer {
                     Some(a) => (format!("The user answered: {a}"), true, false),
                     None => (
@@ -766,7 +917,7 @@ impl Controller {
                 (v, true, false)
             }
             "update_settings" => {
-                let (c, ok) = self.update_settings(&args);
+                let (c, ok) = self.update_settings(&args).await;
                 (c, ok, false)
             }
             "delegate" => {
@@ -812,7 +963,7 @@ impl Controller {
         };
         prep.detail = tools::clip_middle(&prep.detail, 4000);
         self.ui.tool_start(full, &prep.summary);
-        if let Err(why) = self.authorize(full, &prep) {
+        if let Err(why) = self.authorize(full, &prep).await {
             self.ui.tool_end(full, false, &why);
             return (format!("Error: {why}"), false, false);
         }
@@ -829,7 +980,8 @@ impl Controller {
             self.ui.tool_end(full, false, &why);
             return (format!("Error: a hook refused this call: {why}"), false, false);
         }
-        let (client, _) = self.mcp.find_tool(full).unwrap();
+        let mcp = self.mcp.clone();
+        let (client, _) = mcp.find_tool(full).unwrap();
         let r = client.call(&tool_name, a).await;
         let book = self.book();
         let (text, ok) = match r {
@@ -874,7 +1026,7 @@ impl Controller {
             }
         };
         self.ui.tool_start(name, &prep.summary);
-        if let Err(why) = self.authorize(name, &prep) {
+        if let Err(why) = self.authorize(name, &prep).await {
             self.ui.tool_end(name, false, &why);
             return (format!("Error: {why}"), false, false);
         }
@@ -956,7 +1108,7 @@ impl Controller {
         .to_string()
     }
 
-    fn update_settings(&mut self, args: &Map<String, Value>) -> (String, bool) {
+    async fn update_settings(&mut self, args: &Map<String, Value>) -> (String, bool) {
         let changes = args.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
         self.ui.tool_start("update_settings", &format!("changes: {}", changes.len()));
         if changes.is_empty() || changes.len() > 6 {
@@ -1000,7 +1152,7 @@ impl Controller {
             detail: lines.join("\n"),
             writes: vec![],
         };
-        if let Err(why) = self.authorize("update_settings", &prep) {
+        if let Err(why) = self.authorize("update_settings", &prep).await {
             self.ui.tool_end("update_settings", false, &why);
             return (format!("Error: {why}"), false);
         }
@@ -1106,14 +1258,14 @@ impl Controller {
         meter.developer_requests += progress.requests.load(Ordering::Relaxed);
         let mut written: BTreeMap<String, Vec<String>> = BTreeMap::new();
         if self.settings.coding.apply_files {
-            written = self.apply_developer_files(&results);
+            written = self.apply_developer_files(&results).await;
         }
         let ok = results.iter().any(|r| r.ok);
         (delegation::report(&results, self.settings.coding.result_chars, &written), ok)
     }
 
     /// Writes the files the developers returned, through the usual permission (one card for all).
-    fn apply_developer_files(&mut self, results: &[delegation::JobResult]) -> BTreeMap<String, Vec<String>> {
+    async fn apply_developer_files(&mut self, results: &[delegation::JobResult]) -> BTreeMap<String, Vec<String>> {
         let mut planned: Vec<(String, PathBuf, String, Prepared)> = vec![];
         let book = self.book();
         let roots = self.perms.roots.clone();
@@ -1163,7 +1315,7 @@ impl Controller {
                 outside: ask.iter().any(|i| planned[*i].3.outside),
                 secret: false,
             };
-            if matches!(self.approve(req), Approval::Yes | Approval::Always) {
+            if matches!(self.approve(req).await, Approval::Yes | Approval::Always) {
                 allowed.extend(ask);
             }
         }

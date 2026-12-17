@@ -89,7 +89,17 @@ fn random_key() -> String {
 
 impl Session {
     pub fn create(sessions_dir: &Path, cwd: &Path, model: &str, ephemeral: bool) -> Result<Session> {
-        let id = new_id();
+        Session::start(sessions_dir, new_id(), cwd, model, ephemeral)
+    }
+
+    /// A new session under [id] (which must follow [valid_id]), its meta record written as [create]
+    /// writes it. The app names its sessions itself.
+    pub fn create_with_id(sessions_dir: &Path, id: &str, cwd: &Path, model: &str) -> Result<Session> {
+        anyhow::ensure!(valid_id(id), "{id} cannot name a session");
+        Session::start(sessions_dir, id.to_string(), cwd, model, false)
+    }
+
+    fn start(sessions_dir: &Path, id: String, cwd: &Path, model: &str, ephemeral: bool) -> Result<Session> {
         let s = Session {
             dir: sessions_dir.join(&id),
             file: sessions_dir.join(format!("{id}.jsonl")),
@@ -140,6 +150,15 @@ impl Session {
         // a reply cut off in the middle may have left calls without results: drop the dangling tail
         s.history = without_dangling_calls(std::mem::take(&mut s.history));
         Ok(s)
+    }
+
+    /// The working folder in the meta record of session [id], when it has one.
+    pub fn meta_cwd(sessions_dir: &Path, id: &str) -> Option<String> {
+        let text = fs::read_to_string(sessions_dir.join(format!("{id}.jsonl"))).ok()?;
+        text.lines().find_map(|l| match serde_json::from_str::<Record>(l) {
+            Ok(Record::Meta { cwd, .. }) if !cwd.is_empty() => Some(cwd),
+            _ => None,
+        })
     }
 
     /// The newest session of [cwd] (for `--continue`).

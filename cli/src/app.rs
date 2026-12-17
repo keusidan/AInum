@@ -29,6 +29,8 @@ pub struct Options {
     pub continue_last: bool,
     pub no_session: bool,
     pub interactive: bool,
+    /// open this session, or start it under this id when it has no file yet (the app-server)
+    pub session_id: Option<String>,
 }
 
 pub fn working_dir(opt: &Options) -> Result<PathBuf> {
@@ -40,7 +42,18 @@ pub fn working_dir(opt: &Options) -> Result<PathBuf> {
 }
 
 pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> Arc<dyn Ui>) -> Result<Controller> {
-    let paths = Paths::detect();
+    build_with(Paths::detect(), opt, make_ui, None).await
+}
+
+/// [build] with the folders given, and the MCP servers taken from [pool] (started there the first
+/// time they are needed and shared with every controller built from it) instead of started for this
+/// controller alone.
+pub async fn build_with(
+    paths: Paths,
+    opt: &Options,
+    make_ui: impl FnOnce(&settings::Settings) -> Arc<dyn Ui>,
+    pool: Option<&mcp::Pool>,
+) -> Result<Controller> {
     let cwd = working_dir(opt)?;
     let loaded = settings::load(&paths, &cwd)?;
     let mut s = loaded.settings;
@@ -80,8 +93,14 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         ui.notice(Level::Warn, &b);
     }
     let fill = |v: &str| placeholders::substitute(v, |id| store.value(id));
-    let (mcp, errors) =
-        mcp::Manager::start(&s.mcp.servers, s.mcp.lazy_threshold, &fill, Duration::from_secs(s.limits.mcp_timeout_secs)).await;
+    let timeout = Duration::from_secs(s.limits.mcp_timeout_secs);
+    let (mcp, errors) = match pool {
+        Some(pool) => pool.get(&s.mcp.servers, s.mcp.lazy_threshold, &fill, timeout).await,
+        None => {
+            let (m, errors) = mcp::Manager::start(&s.mcp.servers, s.mcp.lazy_threshold, &fill, timeout).await;
+            (Arc::new(m), errors)
+        }
+    };
     for e in errors {
         ui.notice(Level::Warn, &e);
     }
@@ -91,7 +110,13 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         }
     }
     let sessions = paths.sessions_dir();
-    let session = if let Some(id) = &opt.resume {
+    let session = if let Some(id) = &opt.session_id {
+        if sessions.join(format!("{id}.jsonl")).is_file() {
+            Session::open(&sessions, id)?
+        } else {
+            Session::create_with_id(&sessions, id, &cwd, &s.model)?
+        }
+    } else if let Some(id) = &opt.resume {
         Session::open(&sessions, id)?
     } else if opt.continue_last {
         match Session::latest(&sessions, &cwd) {
@@ -117,6 +142,7 @@ pub async fn build(opt: &Options, make_ui: impl FnOnce(&settings::Settings) -> A
         perms,
         mcp,
         ui,
+        steer: Default::default(),
         last_agent: None,
         delegated: Default::default(),
         cache_refused: Default::default(),
