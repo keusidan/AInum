@@ -59,7 +59,7 @@ void main() {
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(find.byKey(const ValueKey('history-sidebar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('drawer-artifacts')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-artifacts')), findsNothing, reason: 'the menu bar has it');
     expect(find.byKey(const ValueKey('drawer-models')), findsNothing);
   });
 

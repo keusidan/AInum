@@ -163,7 +163,7 @@ void main() {
     expect(app.page, AppPage.chat);
   });
 
-  testWidgets('desktop layout below 1200 dp: one column, no sidebar; the drawer has the other pages and the dark mode switch', (tester) async {
+  testWidgets('desktop layout below 1200 dp: one column, no sidebar; the drawer has the dark mode switch, the menu bar the pages', (tester) async {
     setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -177,13 +177,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     expect(find.text('ダークモード'), findsOneWidget);
-    expect(find.descendant(of: find.byType(Drawer), matching: find.text('生成物')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Drawer), matching: find.text('生成物')), findsNothing, reason: 'the menu bar has it');
     expect(find.textContaining('AInum v0.4.0'), findsOneWidget, reason: 'the version that runs');
 
-    await tester.tap(find.byKey(const ValueKey('drawer-models')));
+    await tester.tap(find.byKey(const ValueKey('drawer-close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-models')));
     await tester.pumpAndSettle();
     expect(app.page, AppPage.models);
-    expect(find.byType(Drawer), findsNothing, reason: 'going to a page closes the drawer');
+    expect(find.byType(Drawer), findsNothing);
     expect(find.text('このOSでは、モデルを読み込めません'), findsOneWidget);
     expect(find.textContaining('基本モデルをダウンロード'), findsOneWidget, reason: 'a PC downloads models too');
     // every catalog model has a download button that works here (loading stays on Android)
@@ -491,6 +493,29 @@ void main() {
     expect(find.text('コンテキスト長'), findsOneWidget);
     expect(find.text('応答の待ち時間'), findsNothing, reason: 'the online models\' pane is gone');
     expect(app.settingsSection.value, isNull, reason: 'the request was taken');
+  });
+
+  testWidgets('settings page: every name under the thinking icons stays on one line in its tile', (tester) async {
+    setSize(tester, const Size(1280, 1400));
+    final app = await makeApp(tester);
+    // a larger text, as on a phone set to it
+    await app.settings.update((s) => s.copyWith(fontScale: 1.5));
+    await tester.pumpWidget(ArceApp(app: app));
+    await tester.pump();
+    app.openSettings(SettingsSection.display);
+    // the icons move all the time, so the screen never settles
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    double? line;
+    for (final name in ['ロゴ', '基本', 'リング', 'パルス', 'ドット', 'ローテーション']) {
+      final label = find.text(name).last;
+      await tester.ensureVisible(label);
+      await tester.pump(const Duration(milliseconds: 300));
+      final height = tester.getSize(label).height;
+      line ??= height;
+      expect(height, lessThanOrEqualTo(line), reason: '$name is one line, no taller than ロゴ');
+    }
   });
 
   testWidgets('settings page: the KV cache file settings appear once the switch is on', (tester) async {
@@ -1251,7 +1276,7 @@ void main() {
     expect(app.chat.state.messages.first.text, 'りんごの話をして');
   });
 
-  testWidgets('desktop below 1200 dp: 履歴 opens the drawer from the left, 閉じる and the dimmed page close it; there is no sidebar', (tester) async {
+  testWidgets('desktop below 1200 dp: 履歴 opens the drawer from the left, the close button and the dimmed page close it; there is no sidebar', (tester) async {
     setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1262,7 +1287,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     expect(tester.getSize(find.byType(Drawer)).width, 340);
-    await tester.tap(find.text('閉じる'));
+    await tester.tap(find.byKey(const ValueKey('drawer-close')));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
 
@@ -1287,10 +1312,10 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('shell-column'))).width, 820);
     expect(tester.getRect(find.byKey(const ValueKey('shell-column'))).left, greaterThanOrEqualTo(300));
     expect(find.byKey(const ValueKey('header-menu')), findsNothing);
-    expect(find.descendant(of: sidebar, matching: find.text('閉じる')), findsNothing, reason: 'the sidebar stays');
+    expect(find.byKey(const ValueKey('drawer-close')), findsNothing, reason: 'the sidebar stays');
     expect(find.descendant(of: sidebar, matching: find.text('新しい会話')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('drawer-models')));
+    await tester.tap(find.byKey(const ValueKey('nav-models')));
     await tester.pumpAndSettle();
     expect(app.page, AppPage.models);
     expect(sidebar, findsOneWidget, reason: 'going to a page keeps the sidebar');

@@ -122,7 +122,7 @@ class _Header extends StatelessWidget {
         );
         // a phone with a large text: the status goes to a line of its own
         final stacked = phone && context.textScale > 1.15;
-        final padding = EdgeInsets.fromLTRB(phone ? 6 : 10, 10, phone ? 12 : 16, 10);
+        final padding = EdgeInsets.fromLTRB(menuButtonInset(context), 10, phone ? 12 : 16, 10);
         final Widget content;
         if (stacked) {
           content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

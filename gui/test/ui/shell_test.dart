@@ -112,8 +112,9 @@ void main() {
   });
 
   group('the history drawer', () {
-    testWidgets('title 履歴 and 閉じる, 新しい会話, search, rows with title and time, the open one lit; the footer has the pages and the version', (tester) async {
+    testWidgets('the close button on the menu button, 履歴, 新しい会話, search, rows with title and time, the open one lit; the footer has すべて表示 and the version', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話', '明日の天気']);
+      final menuAt = tester.getCenter(find.byKey(const ValueKey('header-menu')));
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
 
@@ -125,9 +126,14 @@ void main() {
       expect(find.text('りんごの話'), findsOneWidget);
       expect(find.text('明日の天気'), findsOneWidget);
       expect(find.descendant(of: drawer, matching: find.text('消去')), findsNWidgets(2), reason: 'every width: 消去 is on the rows of the history');
-      for (final key in ['drawer-all', 'drawer-artifacts', 'drawer-models']) {
-        expect(find.byKey(ValueKey(key)), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer-all')), findsOneWidget);
+      for (final key in ['drawer-artifacts', 'drawer-models']) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: 'the menu bar has these pages');
       }
+      expect(find.descendant(of: drawer, matching: find.text('閉じる')), findsNothing, reason: 'an icon, not a word');
+      final close = find.byKey(const ValueKey('drawer-close'));
+      expect(tester.getCenter(close).dx, closeTo(menuAt.dx, .5), reason: 'the close button is where the menu button was');
+      expect(tester.getCenter(close).dy, closeTo(menuAt.dy, .5));
       expect(find.text('AInum v0.4.0'), findsOneWidget);
       expect(find.text('ダークモード'), findsOneWidget);
 
@@ -144,7 +150,7 @@ void main() {
       expect(row, isNotEmpty, reason: 'the conversation on the screen is highlighted');
     });
 
-    testWidgets('新しい会話 closes the drawer and empties the chat; 生成物 and モデル管理 open their pages; すべて表示 opens the list', (tester) async {
+    testWidgets('新しい会話 closes the drawer and empties the chat; すべて表示 opens the list; the close button closes it', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
@@ -157,7 +163,7 @@ void main() {
       expect(find.byType(Drawer), findsNothing);
       expect(app.chat.state.messages, isEmpty);
 
-      for (final (key, page) in [('drawer-artifacts', AppPage.artifacts), ('drawer-models', AppPage.models), ('drawer-all', AppPage.history)]) {
+      for (final (key, page) in [('drawer-all', AppPage.history)]) {
         await tester.tap(find.byKey(const ValueKey('header-menu')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey(key)));
@@ -169,7 +175,25 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nav-chat')));
       await tester.pumpAndSettle();
       expect(app.page, AppPage.chat);
+
+      await tester.tap(find.byKey(const ValueKey('header-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('drawer-close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
     });
+
+    for (final size in const [Size(390, 844), Size(700, 900), Size(1100, 800)]) {
+      testWidgets('${size.width.toInt()} dp: the close button sits on the menu button', (tester) async {
+        await _open(tester, size);
+        final menuAt = tester.getCenter(find.byKey(const ValueKey('header-menu')));
+        await tester.tap(find.byKey(const ValueKey('header-menu')));
+        await tester.pumpAndSettle();
+        final closeAt = tester.getCenter(find.byKey(const ValueKey('drawer-close')));
+        expect(closeAt.dx, closeTo(menuAt.dx, .5));
+        expect(closeAt.dy, closeTo(menuAt.dy, .5));
+      });
+    }
 
     testWidgets('the dark-mode switch of the drawer changes the theme', (tester) async {
       final app = await _open(tester, const Size(1000, 800));

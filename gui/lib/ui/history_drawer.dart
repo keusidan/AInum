@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_controller.dart';
-import '../services/host.dart';
 import 'history_panel.dart';
 import 'shell_parts.dart';
 import 'svg_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The history, which comes in from the left over a dimmed page below [sidebarBreakpoint]: the title 履歴 and
-/// 閉じる, 新しい会話, the search field and the conversations, and at the bottom the way to the pages that are also
-/// in the menu bar (すべて表示, 生成物, モデル管理), the dark-mode switch (on a desktop; a phone has it in its
-/// settings sheet) and the version. From [sidebarBreakpoint] the same content is [HistorySidebar].
+/// The history, which comes in from the left over a dimmed page below [sidebarBreakpoint]: the close button (the
+/// menu icon turned upright, where the menu button of the header is) and the title 履歴, 新しい会話, the search
+/// field and the conversations, and at the bottom すべて表示, the dark-mode switch (on a desktop; a phone has it in its
+/// settings sheet) and the version. The pages of the menu bar are not repeated here. From [sidebarBreakpoint] the
+/// same content is [HistorySidebar].
 class HistoryDrawer extends StatelessWidget {
   const HistoryDrawer({super.key, required this.app});
 
@@ -35,7 +35,7 @@ class HistoryDrawer extends StatelessWidget {
   }
 }
 
-/// The history kept open at the left of a wide screen: the drawer's content without 閉じる.
+/// The history kept open at the left of a wide screen: the drawer's content without the close button.
 class HistorySidebar extends StatelessWidget {
   const HistorySidebar({super.key, required this.app});
 
@@ -76,11 +76,23 @@ class _HistoryContent extends StatelessWidget {
 
     return Column(children: [
       Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        // with the close button, the top lines up with the header below, so the button is where the menu button was
+        padding: onClose == null ? const EdgeInsets.fromLTRB(16, 14, 16, 12) : EdgeInsets.fromLTRB(menuButtonLeft(context), 10, 16, 10),
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
         child: Row(children: [
+          if (onClose != null) ...[
+            Semantics(
+              button: true,
+              label: '閉じる',
+              excludeSemantics: true,
+              child: RotatedBox(
+                quarterTurns: 1,
+                child: IconTap(key: const ValueKey('drawer-close'), svg: ArceSvg.menu, size: 22, color: c.ink, tooltip: '閉じる', onTap: close),
+              ),
+            ),
+            SizedBox(width: phone ? 4 : 6),
+          ],
           Expanded(child: Text('履歴', style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
-          if (onClose != null) ChromeButton(label: '閉じる', onTap: close),
         ]),
       ),
       Padding(
@@ -121,8 +133,6 @@ class _Footer extends StatelessWidget {
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _Link(key: const ValueKey('drawer-all'), label: 'すべて表示', small: true, onTap: () => onGo(AppPage.history)),
-          _Link(key: const ValueKey('drawer-artifacts'), label: '生成物', onTap: () => onGo(AppPage.artifacts)),
-          if (!Host.web) _Link(key: const ValueKey('drawer-models'), label: 'モデル管理', onTap: () => onGo(AppPage.models)),
           if (!phone) DarkModeRow(app: app),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),

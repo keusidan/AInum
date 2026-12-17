@@ -118,3 +118,14 @@ Future<bool> confirmClearConversation(BuildContext context, {required String tit
   );
   return ok == true;
 }
+
+/// How far the header's menu button is from the left of the page column.
+double menuButtonInset(BuildContext context) => context.isPhone ? 6 : 10;
+
+/// How far the header's menu button is from the left of the screen, for the history drawer's close button to sit
+/// on it: the column is centred from [columnBreakpoint] (its border is drawn over it, not around it).
+double menuButtonLeft(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width;
+  final column = width >= columnBreakpoint ? (width - columnMaxWidth) / 2 : 0.0;
+  return column + menuButtonInset(context);
+}

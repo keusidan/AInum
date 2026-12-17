@@ -726,9 +726,18 @@ class _StyleOptions extends StatelessWidget {
                         children: [
                           SizedBox(height: 30, child: Center(child: ThinkingIcon(style: style, size: 25))),
                           const SizedBox(height: 5),
-                          Text(
-                            _names[style]!,
-                            style: ts(context, 12, color: style == current ? c.accent : c.muted, weight: style == current ? FontWeight.w700 : FontWeight.w500),
+                          // one line: a long name gets smaller rather than wrapping out of the tile
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _names[style]!,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: ts(context, 12, color: style == current ? c.accent : c.muted, weight: style == current ? FontWeight.w700 : FontWeight.w500),
+                              ),
+                            ),
                           ),
                         ],
                       ),

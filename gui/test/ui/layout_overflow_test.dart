@@ -110,7 +110,7 @@ void main() {
             await tester.pumpAndSettle();
             await look('the history drawer');
             expect(find.byType(Drawer), findsOneWidget);
-            await tester.tap(find.text('閉じる'));
+            await tester.tap(find.byKey(const ValueKey('drawer-close')));
             await tester.pumpAndSettle();
           }
 

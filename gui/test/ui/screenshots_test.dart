@@ -121,7 +121,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('header-menu')));
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_history_phone_dark');
-    await tester.tap(find.text('閉じる'));
+    await tester.tap(find.byKey(const ValueKey('drawer-close')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
