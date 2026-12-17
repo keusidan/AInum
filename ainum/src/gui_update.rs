@@ -98,6 +98,11 @@ pub fn install_of(found: &Found, os: Os) -> Result<Install> {
     Ok(Install { root, os })
 }
 
+/// The version of a found app without failing: its install's version, when it is one.
+pub fn found_version(found: &Found, os: Os) -> Option<Version> {
+    install_of(found, os).ok().and_then(|i| installed_version(&i))
+}
+
 /// `{"app_name":"arce_ai","version":"2.2.0","build_number":"2002000",...}` -> 2.2.0
 pub fn parse_version_json(text: &str) -> Option<Version> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;

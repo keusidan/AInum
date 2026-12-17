@@ -78,7 +78,7 @@ git diff | ainum -p "この差分をレビューして"
 
 | コマンド | 働き |
 |---|---|
-| `ainum gui` | インストール済みの GUI アプリを探して起動（PATH の `ainum-gui`、各 OS の標準の場所、環境変数 `AINUM_GUI`）。無ければダウンロード先を表示。`--help` 以外の引数はエラーで止まる |
+| `ainum gui` | インストール済みの GUI アプリを探して起動（PATH の `ainum-gui`、各 OS の標準の場所、環境変数 `AINUM_GUI`）。無ければダウンロード先を表示。いくつも見つかったときは一番新しいバージョンを起動し、ほかの場所も表示する。`--help` 以外の引数はエラーで止まる |
 | `ainum update [--check]` | `ainum` とインストール済みの GUI アプリを、最新の `ainum-v*` と同じバージョンにそろえて更新。SHA-256 を照合してから置き換える。`--check` は確かめるだけ |
 | `ainum cli update` / `ainum gui update` | CLI だけ、または GUI アプリだけを更新（オプションは `ainum update` と同じ） |
 | `ainum path [--add]` | このプログラムのフォルダと、PATH に入っているかを表示し、足すコマンドを示す。`--add` で実際に足す（ユーザーの設定だけ。何度実行しても同じ） |

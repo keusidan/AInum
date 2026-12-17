@@ -280,10 +280,11 @@ impl Controller {
                 status: None,
                 body: String::new(),
                 message: format!(
-                    "no API key for {} (set it with `ainum secrets set {}` or in the environment variable {})",
+                    "no API key for {} (set it with `ainum secrets set {}` or in the environment variable {}){}",
                     p.label(),
                     p.id,
-                    if p.api_key_env.is_empty() { crate::secrets::env_name(&p.id) } else { p.api_key_env.clone() }
+                    if p.api_key_env.is_empty() { crate::secrets::env_name(&p.id) } else { p.api_key_env.clone() },
+                    self.store.missing_reason(&p.id).map(|why| format!(": {why}")).unwrap_or_default()
                 ),
                 before_output: true,
                 aborted: false,

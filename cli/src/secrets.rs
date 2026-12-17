@@ -88,6 +88,8 @@ pub struct SecretStore {
     pub items: BTreeMap<String, StoredSecret>,
     keys: Option<KeyStore>,
     seen: BTreeMap<String, Seen>,
+    /// ids whose value the key store could not give on load, with why (never secret bytes)
+    unread: BTreeMap<String, String>,
 }
 
 impl SecretStore {
@@ -100,6 +102,7 @@ impl SecretStore {
         let mut items: BTreeMap<String, StoredSecret> =
             std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let mut seen = BTreeMap::new();
+        let mut unread = BTreeMap::new();
         for (id, s) in items.iter_mut() {
             // A key store that fails for one id (locked, ambiguous) leaves that id to the file.
             match keys.as_ref().map(|k| k.get(id)) {
@@ -107,12 +110,15 @@ impl SecretStore {
                     s.value = v.clone();
                     seen.insert(id.clone(), Seen { location: Location::KeyStore, value: v });
                 }
-                _ => {
+                other => {
+                    if let Some(Err(e)) = other {
+                        unread.insert(id.clone(), format!("{:#}", key_error(e, id)));
+                    }
                     seen.insert(id.clone(), Seen { location: Location::File, value: s.value.clone() });
                 }
             }
         }
-        SecretStore { path: Some(path), items, keys, seen }
+        SecretStore { path: Some(path), items, keys, seen, unread }
     }
 
     /// The backend new values go to.
@@ -209,6 +215,24 @@ impl SecretStore {
             return Some(v.to_string_lossy().into_owned());
         }
         self.items.get(id).map(|s| s.value.clone()).filter(|v| !v.is_empty())
+    }
+
+    /// Why [id] has no value although the secrets file lists it, for an error message: its value was
+    /// kept in the OS key store (the file holds an empty value then), and the key store refused to give
+    /// it, or is not used by this process. None when the id is unknown or has a value.
+    pub fn missing_reason(&self, id: &str) -> Option<String> {
+        let s = self.items.get(id)?;
+        if !s.value.is_empty() {
+            return None;
+        }
+        if let Some(why) = self.unread.get(id) {
+            return Some(format!("its value is in the OS key store, which could not give it here: {why}"));
+        }
+        if self.keys.is_some() {
+            // the key store answers and has no value for it: it was removed there
+            return Some("the secrets file lists it, but the OS key store has no value for it".to_string());
+        }
+        Some(format!("its value is kept in the OS key store, which this process does not use: {}", no_key_store_reason()))
     }
 
     /// The stored value of [id] without the environment: the key store first, then the file. An id
@@ -330,6 +354,29 @@ pub fn checked_backend() -> Backend {
         ok
     });
     if ok == Some(true) { Backend::Keyring } else { Backend::File }
+}
+
+/// Why this process saves to and reads from the file only (see [`detect`]).
+fn no_key_store_reason() -> String {
+    if let Some(v) = crate::settings::env_value(BACKEND_ENV, LEGACY_BACKEND_ENV) {
+        return format!("{BACKEND_ENV} (or {LEGACY_BACKEND_ENV}) is set to '{}'", v.to_string_lossy().trim());
+    }
+    if crate::settings::env_value(crate::settings::HOME_ENV, crate::settings::LEGACY_HOME_ENV).is_some() {
+        return format!(
+            "{} (or {}) is set, and a separate home never uses the key store",
+            crate::settings::HOME_ENV,
+            crate::settings::LEGACY_HOME_ENV
+        );
+    }
+    if cfg!(target_os = "linux") {
+        let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default();
+        let bus = if bus.is_empty() { "not set".to_string() } else { bus };
+        return format!(
+            "the key store did not answer (a Secret Service on the session D-Bus is needed; DBUS_SESSION_BUS_ADDRESS is {bus}). \
+             In tmux or over ssh, the session's D-Bus address may be missing or out of date"
+        );
+    }
+    "the key store did not answer".to_string()
 }
 
 fn os_key_store() -> Option<KeyStore> {
@@ -558,5 +605,21 @@ mod tests {
     fn key_store_errors_never_carry_secret_bytes() {
         let e = key_error(KeyError::BadEncoding(b"sk-test-123".to_vec()), "p1");
         assert!(!format!("{e:#}").contains("sk-test-123"));
+    }
+
+    #[test]
+    fn a_value_left_in_the_key_store_says_why_it_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        std::fs::write(&path, r#"{"heabsy":{"value":"","hosts":[]},"plain":{"value":"v","hosts":[]}}"#).unwrap();
+        // no key store in this process (unit tests never use the OS one)
+        let store = SecretStore::load_with(path.clone(), None);
+        let why = store.missing_reason("heabsy").unwrap();
+        assert!(why.contains("OS key store"), "{why}");
+        assert_eq!(store.missing_reason("plain"), None);
+        assert_eq!(store.missing_reason("unknown"), None);
+        // a key store that answers but has nothing for it
+        let store = SecretStore::load_with(path, Some(mock()));
+        assert!(store.missing_reason("heabsy").unwrap().contains("has no value"));
     }
 }

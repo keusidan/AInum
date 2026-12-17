@@ -248,12 +248,67 @@ pub fn candidates(os: Os, env: &Env) -> Vec<Found> {
 }
 
 /// The first candidate that exists (`exists` is `Path::exists` outside the tests).
+#[cfg(test)]
 pub fn find(os: Os, env: &Env, exists: impl Fn(&Path) -> bool) -> Option<Found> {
     candidates(os, env).into_iter().find(|c| exists(&c.path))
 }
 
+/// Every install found, best first: one entry per app folder (a link to it, or the app's second
+/// executable name in the same folder, counts once).
+pub fn find_all(os: Os, env: &Env, exists: impl Fn(&Path) -> bool) -> Vec<Found> {
+    let mut seen = std::collections::HashSet::new();
+    let folder = |c: &Found| {
+        let real = std::fs::canonicalize(&c.path).unwrap_or_else(|_| c.path.clone());
+        match c.kind {
+            Kind::MacApp => real,
+            Kind::Exe => real.parent().map(Path::to_path_buf).unwrap_or(real),
+        }
+    };
+    candidates(os, env).into_iter().filter(|c| exists(&c.path)).filter(|c| seen.insert(folder(c))).collect()
+}
+
+/// Which of the installs found to use: the one `AINUM_GUI` names or the app this program ships
+/// inside (both are listed first, see [candidates]), else the newest version; among equal versions,
+/// the one listed first. [version] reads a found app's version (None: unknown, ranked last).
+pub fn choose<V: Ord + Copy>(found: &[Found], pinned: bool, version: impl Fn(&Found) -> Option<V>) -> Option<usize> {
+    if found.is_empty() {
+        return None;
+    }
+    if pinned {
+        return Some(0);
+    }
+    let versions: Vec<Option<V>> = found.iter().map(&version).collect();
+    let mut best = 0;
+    for i in 1..found.len() {
+        if versions[i] > versions[best] {
+            best = i;
+        }
+    }
+    Some(best)
+}
+
+/// The app `ainum gui` starts (and `ainum update` updates), with the other installs found and their
+/// versions.
+pub struct Installed {
+    pub chosen: Found,
+    pub version: Option<crate::update::Version>,
+    pub others: Vec<(Found, Option<crate::update::Version>)>,
+}
+
+pub fn installed() -> Option<Installed> {
+    let os = Os::current();
+    let env = Env::from_process();
+    let found = find_all(os, &env, |p| p.exists());
+    let pinned = env.override_path.as_ref().is_some_and(|p| p.exists())
+        || env.exe.as_ref().is_some_and(|exe| bundle_candidates(os, exe).iter().any(|c| c.path.exists()));
+    let versions: Vec<Option<crate::update::Version>> = found.iter().map(|f| crate::gui_update::found_version(f, os)).collect();
+    let i = choose(&found, pinned, |f| versions[found.iter().position(|g| g == f).unwrap_or(0)])?;
+    let others = found.iter().cloned().zip(versions.iter().copied()).enumerate().filter(|(j, _)| *j != i).map(|(_, x)| x).collect();
+    Some(Installed { chosen: found[i].clone(), version: versions[i], others })
+}
+
 pub fn find_installed() -> Option<Found> {
-    find(Os::current(), &Env::from_process(), |p| p.exists())
+    installed().map(|i| i.chosen)
 }
 
 /// Where to get the app when it is not installed.
@@ -307,10 +362,11 @@ pub fn run(args: &[OsString]) -> i32 {
         }
     }
     let os = Os::current();
-    let Some(found) = find_installed() else {
+    let Some(Installed { chosen: found, version, others }) = installed() else {
         eprintln!("{}", download_hint(os));
         return 1;
     };
+    let shown = |v: &Option<crate::update::Version>| v.map(|v| v.to_string()).unwrap_or_else(|| "version unknown".into());
     let mut cmd = match found.kind {
         Kind::Exe => Command::new(&found.path),
         Kind::MacApp => {
@@ -323,7 +379,13 @@ pub fn run(args: &[OsString]) -> i32 {
     detach(&mut cmd);
     match cmd.spawn() {
         Ok(_) => {
-            println!("Started the GUI: {}", found.path.display());
+            println!("Started the GUI: {} ({})", found.path.display(), shown(&version));
+            if !others.is_empty() {
+                println!("Other GUI installs found (not started; set AINUM_GUI to choose one):");
+                for (f, v) in &others {
+                    println!("  {} ({})", f.path.display(), shown(v));
+                }
+            }
             0
         }
         Err(e) => {
@@ -367,6 +429,21 @@ mod tests {
             let err = parse(&v(bad)).unwrap_err();
             assert!(err.starts_with("unknown argument: "), "{bad:?}: {err}");
         }
+    }
+
+    #[test]
+    fn the_newest_install_is_chosen_unless_one_is_pinned() {
+        let f = |p: &str| Found { path: PathBuf::from(p), kind: Kind::Exe };
+        let found = [f("/a"), f("/b"), f("/c")];
+        let v = |list: [Option<u32>; 3]| move |x: &Found| list[found_index(x)];
+        fn found_index(x: &Found) -> usize {
+            ["/a", "/b", "/c"].iter().position(|p| x.path == PathBuf::from(p)).unwrap()
+        }
+        assert_eq!(choose(&found, false, v([Some(1), Some(3), Some(2)])), Some(1));
+        assert_eq!(choose(&found, false, v([Some(2), None, Some(2)])), Some(0), "ties keep the order");
+        assert_eq!(choose(&found, false, v([None, Some(1), None])), Some(1), "unknown ranks last");
+        assert_eq!(choose(&found, true, v([Some(1), Some(3), Some(2)])), Some(0), "AINUM_GUI or the bundle wins");
+        assert_eq!(choose::<u32>(&[], false, |_| None), None);
     }
 
     fn env() -> Env {
