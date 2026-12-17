@@ -296,6 +296,8 @@ mod tests {
         assert!(ProotEnv::from_paths(Path::new("/x"), Path::new("/home/me")).is_none());
     }
 
+    // paths here are Android's, joined with '/' as on the device
+    #[cfg(unix)]
     #[test]
     fn a_command_line_is_the_apps() {
         let e = env();
