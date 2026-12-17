@@ -108,6 +108,9 @@ impl Home {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("home/config")).unwrap();
         std::fs::create_dir_all(dir.path().join("work")).unwrap();
+        // A model-written title and the agent router each make a request of their
+        // own; these tests count the requests, so both stay off.
+        let settings = format!("{settings}\n[gui]\nautoTitle = false\naiAgentSelection = false\n");
         std::fs::write(dir.path().join("home/config/settings.toml"), settings).unwrap();
         Home { dir }
     }

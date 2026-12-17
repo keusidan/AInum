@@ -491,6 +491,43 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
         }
         // a settings change: always shown to the user first
         "add_provider" => Ok(provider_tool::prepare(&provider_tool::ProviderDraft::parse(a)?)),
+        crate::runner::session::NAME => {
+            let action = need(a, "action")?.trim();
+            if !crate::runner::session::ACTIONS.contains(&action) {
+                return Err(format!("action must be one of {}", crate::runner::session::ACTIONS.join(" / ")));
+            }
+            let session = s(a, "session").unwrap_or("").trim();
+            match action {
+                // starting a program and typing into one are judged like a command
+                "start" | "send" => {
+                    let ids = crate::runner::session::secret_ids(a);
+                    check_secret_ids(&ids, env.book)?;
+                    let text = if action == "start" { need(a, "command")? } else { s(a, "input").unwrap_or("") };
+                    let summary = if action == "start" {
+                        format!("start: $ {}", one_line(text, 110))
+                    } else if text.is_empty() {
+                        format!("{session}: keys")
+                    } else {
+                        format!("{session}: {}", one_line(text, 110))
+                    };
+                    let mut prep = Prepared::new(ToolKind::Command, summary);
+                    prep.title = if action == "start" {
+                        format!("Start a session: $ {text}")
+                    } else {
+                        format!("Type into session {session}: {text}")
+                    };
+                    prep.detail = "In: the app's Linux environment".into();
+                    if !ids.is_empty() {
+                        prep.detail.push_str(&format!("\nSecrets: {}", ids.join(", ")));
+                    }
+                    prep.secret = !ids.is_empty();
+                    prep.subjects = vec![text.to_string()];
+                    Ok(prep)
+                }
+                // reading, stopping and listing change nothing
+                _ => Ok(Prepared::new(ToolKind::Read, if session.is_empty() { action.to_string() } else { format!("{action} {session}") })),
+            }
+        }
         "phone" => {
             let action = need(a, "action")?;
             if !["devices", "screencap", "tap", "input", "key", "shell"].contains(&action) {
@@ -591,7 +628,7 @@ pub async fn run(name: &str, a: &Map<String, Value>, env: &Env<'_>) -> Output {
         "grep" => grep(a, env),
         "write_file" => write_file(a, env),
         "edit_file" => edit_file(a, env),
-        "run_command" => run_command(a, env).await,
+        "run_command" => run_command(a, env, &crate::runner::Place::Host).await,
         "http_request" => http_request(a, env).await,
         "web_search" => web_search(a, env).await,
         "phone" => phone(a, env).await,
@@ -608,6 +645,15 @@ pub struct Extras {
     pub show: show::ShowConfig,
     /// the user's `settings.toml`, which `add_provider` adds to
     pub settings_file: PathBuf,
+    /// where `run_command` and `shell_session` run a command (this computer, the Android app's Linux
+    /// environment, or the app's container)
+    pub place: crate::runner::Place,
+    /// what the app's settings allow for a `shell_session`
+    pub sessions: crate::runner::session::SessionSettings,
+    /// the app's `shellEnabled`: off, the Linux environment's sessions are not offered
+    pub shell_enabled: bool,
+    /// the app's `shellConfirm`: the user approves every start of a session and every input
+    pub shell_confirm: bool,
 }
 
 impl Extras {
@@ -622,12 +668,18 @@ impl Extras {
         settings_file: PathBuf,
         secret: &dyn Fn(&str) -> Option<String>,
     ) -> Extras {
+        let gui = user_doc.get(crate::settings_text::APP_TABLE).filter(|g| g.is_object());
+        let flag = |key: &str, fallback: bool| gui.and_then(|g| g.get(key)).and_then(Value::as_bool).unwrap_or(fallback);
         Extras {
             search: search::SearchConfig::load(settings, user_doc, secret),
             weather: weather::WeatherConfig::default(),
             ci: ci::CiConfig::load(user_doc, cwd, secret),
             show: show::ShowConfig::load(user_doc, pages_dir),
             settings_file,
+            place: crate::runner::Place::decide(gui, cwd, crate::runner::proot::ProotEnv::detect(), crate::runner::gui_workspace()),
+            sessions: crate::runner::session::SessionSettings::from_gui(gui.unwrap_or(&Value::Null)),
+            shell_enabled: flag("shellEnabled", true),
+            shell_confirm: flag("shellConfirm", false),
         }
     }
 }
@@ -681,8 +733,34 @@ pub async fn run_with(name: &str, a: &Map<String, Value>, env: &Env<'_>, ex: &Ex
                 Err(e) => plain(provider_tool::answer(&draft, Err(format!("the provider could not be saved: {e:#}")))),
             }
         }
+        "run_command" => plain(run_command(a, env, &ex.place).await),
+        crate::runner::session::NAME => plain(shell_session(a, env, ex).await),
         _ => plain(run(name, a, env).await),
     }
+}
+
+/// Whether `shell_session` can be offered: the sessions run only in the Android app's Linux environment,
+/// and only while the app's setting keeps that environment on.
+pub fn sessions_available(ex: &Extras) -> bool {
+    ex.shell_enabled && matches!(ex.place, crate::runner::Place::Proot { .. })
+}
+
+/// The definition of `shell_session`, with the limits of the app's settings and the secrets the model may
+/// write as placeholders (ids and hosts, never values).
+pub fn shell_session_spec(ex: &Extras, book: &Book) -> ToolSpec {
+    let usable: Vec<(String, Vec<String>)> = book.entries.iter().map(|(id, e)| (id.clone(), e.hosts.clone())).collect();
+    crate::runner::session::spec(&ex.sessions, ex.shell_confirm, &usable)
+}
+
+/// `shell_session` in the Android app's Linux environment; anywhere else it says why it cannot run.
+async fn shell_session(a: &Map<String, Value>, env: &Env<'_>, ex: &Extras) -> Output {
+    let crate::runner::Place::Proot { env: proot, settings } = &ex.place else {
+        return Output::err("shell sessions run only in the Android app's Linux environment");
+    };
+    let value_of = |id: &str| env.book.entries.get(id).map(|e| e.value.clone());
+    let ctx = crate::runner::session::Context { settings: &ex.sessions, value_of: &value_of, cancel: env.cancel };
+    let answer = crate::runner::session::call(a, proot, settings, &ctx).await;
+    Output { content: env.book.redact(&answer.content), ok: answer.ok, summary: env.book.redact(&answer.summary), external: false }
 }
 
 /// Whether [agent] is offered [tool], as the app offers its tools: the weather to the general chat, the
@@ -695,6 +773,8 @@ pub fn offered(agent: &crate::agents::Agent, tool: &str, ex: &Extras) -> bool {
         "add_provider" | "ci_status" => true,
         "show" => ex.show.enabled,
         "web_search" => ex.search.enabled && agent.allows(tool),
+        // a session is a command that keeps running: offered where commands are
+        crate::runner::session::NAME => sessions_available(ex) && agent.allows("run_command"),
         _ => agent.allows(tool),
     }
 }
@@ -910,97 +990,37 @@ fn edit_file(a: &Map<String, Value>, env: &Env) -> Output {
     Output::ok(format!("Edited {shown} ({n} places, +{add} -{del})\n{snippet}"), format!("+{add} -{del}"))
 }
 
-async fn run_command(a: &Map<String, Value>, env: &Env<'_>) -> Output {
+/// Runs a command in [place] (see [`crate::runner`]), with the secrets it names as variables.
+async fn run_command(a: &Map<String, Value>, env: &Env<'_>, place: &crate::runner::Place) -> Output {
     let raw = s(a, "command").unwrap_or("");
     let ids = secret_ids_for_command(a);
     let cmd = placeholders::substitute(raw, |id| env.book.entries.get(id).map(|e| e.value.clone()));
     let timeout = command_timeout(a, env.settings);
-    let mut c = if cfg!(windows) {
-        let mut c = tokio::process::Command::new("cmd");
-        c.arg("/C").arg(&cmd);
-        c
-    } else {
-        let mut c = tokio::process::Command::new("sh");
-        c.arg("-c").arg(&cmd);
-        c
-    };
-    c.current_dir(env.cwd)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    c.env("AINUM_CLI", "1").env("ARCE_CLI", "1");
+    let mut vars = vec![];
     for id in &ids {
         if let Some(e) = env.book.entries.get(id) {
-            c.env(secrets::env_name(id), &e.value).env(secrets::legacy_env_name(id), &e.value);
+            vars.push((secrets::env_name(id), e.value.clone()));
+            vars.push((secrets::legacy_env_name(id), e.value.clone()));
         }
     }
-    let mut child = match c.spawn() {
-        Ok(ch) => ch,
-        Err(e) => return Output::err(format!("cannot start the command: {e}")),
-    };
-    let started = std::time::Instant::now();
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    let Some(stdout_pipe) = child.stdout.take() else { return Output::err("cannot read the command's output") };
-    let Some(stderr_pipe) = child.stderr.take() else { return Output::err("cannot read the command's output") };
-    let show = env.output;
-    let result = tokio::select! {
-        _ = env.cancel.cancelled() => {
-            let _ = child.kill().await;
-            return Output::err("stopped");
-        }
-        r = tokio::time::timeout(Duration::from_secs(timeout), async {
-            use tokio::io::{AsyncBufReadExt, BufReader};
-            let (o, e) = tokio::join!(
-                async {
-                    let mut lines = BufReader::new(stdout_pipe).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        if let Some(f) = show {
-                            f(&line);
-                        }
-                        stdout.push_str(&line);
-                        stdout.push('\n');
-                    }
-                },
-                async {
-                    let mut lines = BufReader::new(stderr_pipe).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        if let Some(f) = show {
-                            f(&line);
-                        }
-                        stderr.push_str(&line);
-                        stderr.push('\n');
-                    }
-                },
-            );
-            let _ = (o, e);
-            child.wait().await
-        }) => r,
-    };
-    let status = match result {
-        Err(_) => {
-            return Output::err(format!(
-                "stopped because it did not finish in {timeout}s (for long-running work, raise timeout_seconds or run it in another terminal)"
-            ));
-        }
-        Ok(Err(e)) => return Output::err(format!("the command failed: {e}")),
-        Ok(Ok(st)) => st,
-    };
-    let code = status.code();
     let max = env.settings.limits.command_max_output_chars;
-    let mut text = format!("exit code: {}\n", code.map_or("(signal)".into(), |c| c.to_string()));
-    if !stdout.trim().is_empty() {
-        text.push_str(&format!("--- stdout ---\n{}\n", clip_middle(stdout.trim_end(), max)));
+    let req = crate::runner::Request {
+        command: &cmd,
+        cwd: env.cwd,
+        vars: &vars,
+        timeout: Duration::from_secs(timeout),
+        cancel: env.cancel,
+        on_line: env.output,
+        keep_chars: max.saturating_mul(4),
+    };
+    match crate::runner::run(place, req).await {
+        Ok(outcome) => {
+            let r = crate::runner::render(&outcome, timeout, max);
+            Output { content: env.book.redact(&r.text), ok: r.ok, summary: env.book.redact(&r.summary), external: false }
+        }
+        Err(crate::runner::RunError::Cancelled) => Output::err("stopped"),
+        Err(crate::runner::RunError::Failed(e)) => Output::err(env.book.redact(&e)),
     }
-    if !stderr.trim().is_empty() {
-        text.push_str(&format!("--- stderr ---\n{}\n", clip_middle(stderr.trim_end(), max / 2)));
-    }
-    let ok = status.success();
-    let lines = stdout.lines().count() + stderr.lines().count();
-    let summary =
-        format!("exit code {} · {lines} lines · {:.1}s", code.map_or("-".into(), |c| c.to_string()), started.elapsed().as_secs_f64());
-    Output { content: env.book.redact(&text), ok, summary, external: false }
 }
 
 async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
@@ -1504,6 +1524,48 @@ mod tests {
         assert!(!offered(&GENERAL, "show", &ex) && !offered(&RESEARCH, "web_search", &ex));
         // every other tool goes by the agent's own list
         assert_eq!(offered(&ARTIFACT, "run_command", &ex), ARTIFACT.allows("run_command"));
+        // sessions run only in the Android app's Linux environment
+        assert_eq!(ex.place, crate::runner::Place::Host);
+        assert!(!offered(&CODING, crate::runner::session::NAME, &ex));
+        let env = crate::runner::proot::ProotEnv::from_paths(Path::new("/lib"), Path::new("/f/files/workspace/home")).unwrap();
+        ex.place = crate::runner::Place::Proot { env, settings: Default::default() };
+        assert!(offered(&CODING, crate::runner::session::NAME, &ex));
+        assert_eq!(offered(&ARTIFACT, crate::runner::session::NAME, &ex), ARTIFACT.allows("run_command"));
+        ex.shell_enabled = false;
+        assert!(!offered(&CODING, crate::runner::session::NAME, &ex));
+    }
+
+    #[tokio::test]
+    async fn run_command_runs_where_the_extras_say_and_sessions_say_where_they_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_path_buf();
+        let roots = vec![cwd.clone()];
+        let settings = Settings::default();
+        let mut book = Book::default();
+        book.entries.insert("tok".into(), BookEntry { value: "s3cret-value".into(), hosts: vec![], kind: "user" });
+        book.all_values.insert("tok".into(), "s3cret-value".into());
+        let client = reqwest::Client::new();
+        let cancel = CancellationToken::new();
+        let env = env_for(&cwd, &roots, &settings, &book, &client, &cancel);
+        let ex = extras(dir.path());
+        #[cfg(not(windows))]
+        let command = "echo out; echo \"$AINUM_SECRET_TOK\"; echo err >&2; exit 3";
+        #[cfg(windows)]
+        let command = "echo out & echo %AINUM_SECRET_TOK% & exit 3";
+        let ran = run_with("run_command", &args(json!({"command": command, "secrets": ["tok"]})), &env, &ex).await;
+        assert!(!ran.out.ok);
+        assert!(ran.out.content.starts_with("exit code: 3"), "{}", ran.out.content);
+        assert!(ran.out.content.contains("out"), "{}", ran.out.content);
+        // the secret reached the command and is taken out of what the model reads
+        assert!(!ran.out.content.contains("s3cret-value"), "{}", ran.out.content);
+        let session = run_with(crate::runner::session::NAME, &args(json!({"action": "list"})), &env, &ex).await;
+        assert!(!session.out.ok && session.out.content.contains("Linux environment"), "{}", session.out.content);
+        // starting a session is judged like a command; reading one is not
+        let start = prepare(crate::runner::session::NAME, &args(json!({"action": "start", "command": "python3"})), &env).unwrap();
+        assert_eq!(start.kind, ToolKind::Command);
+        let read = prepare(crate::runner::session::NAME, &args(json!({"action": "read", "session": "s1"})), &env).unwrap();
+        assert_eq!(read.kind, ToolKind::Read);
+        assert!(prepare(crate::runner::session::NAME, &args(json!({"action": "fly"})), &env).is_err());
     }
 
     #[test]

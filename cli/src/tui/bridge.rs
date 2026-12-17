@@ -514,6 +514,7 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
                 Ok(l) => {
                     c.settings.providers = l.settings.providers;
                     c.store = crate::secrets::SecretStore::load(c.paths.secrets_file());
+                    c.reload_extras();
                 }
                 Err(e) => {
                     end = JobEnd::Failed;
@@ -557,6 +558,7 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
     let next = settings::set_json(&c.settings, key, value.clone())?;
     settings::persist(&file, key, value.clone())?;
     c.settings = next;
+    c.reload_extras();
     if key == "mode" {
         c.perms.mode = c.settings.mode;
     }

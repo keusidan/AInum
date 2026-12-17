@@ -250,6 +250,8 @@ impl Registry {
         }
         let opt = Options { cwd: Some(cwd.to_path_buf()), session_id: Some(id.to_string()), interactive: true, ..Default::default() };
         let mut c = app::build_with(self.paths.clone(), &opt, move |_| ui, Some(&self.mcp)).await.map_err(|e| format!("{e:#}"))?;
+        // a model-written title comes after `turn/completed` (see run_turn), not before it
+        c.defer_title = true;
         if let Some(old) = loaded.take() {
             // what the user allowed for this session, and what it learned about the providers
             c.perms.approved = old.c.perms.approved;
@@ -429,6 +431,22 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
     handler.release_session(&req.session);
     reg.end(&req.session, &admitted);
     ui.completed(&outcome, &meter);
+    write_title(&admitted, &handler, &req.session, ui).await;
+}
+
+/// The title a model writes for the session's first reply, after the turn's end was announced so the
+/// client never waits for it. A turn that started meanwhile has taken the wait away (its reply comes first).
+async fn write_title(admitted: &Admitted, handler: &Arc<Handler>, session: &str, ui: Arc<RpcUi>) {
+    let mut loaded = admitted.slot.loaded.lock().await;
+    let Some(l) = loaded.as_mut() else { return };
+    if l.c.pending_title.is_none() {
+        return;
+    }
+    handler.hold_session(session);
+    l.c.ui = ui;
+    l.c.write_title().await;
+    l.c.ui = Arc::new(QuietUi);
+    handler.release_session(session);
 }
 
 /// `turn/interrupt`

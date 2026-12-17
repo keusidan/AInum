@@ -294,6 +294,9 @@ async fn headless(cli: &Cli, prompt: &str) -> Result<i32> {
         }
     })
     .await?;
+    // A one-shot run prints its result and exits, so it makes no extra request
+    // for a model-written title; the session keeps the title taken from the words.
+    c.defer_title = true;
     let started = std::time::Instant::now();
     let outcome = {
         let text = prompt.trim();

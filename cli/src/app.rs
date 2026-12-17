@@ -130,6 +130,10 @@ pub async fn build_with(
         Session::create(&sessions, &cwd, &s.model, opt.no_session)?
     };
     let client = llm::http_client(Duration::from_secs(s.limits.connect_timeout_secs), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
+    let gui = settings::gui_choices(&paths);
+    // how long a background (or flex) response may take, as the app's setting says
+    arce_base::responses::set_background_timeout(Duration::from_secs(gui.flex_timeout_secs));
+    let extras = crate::controller::load_extras(&s, &paths, &cwd, &session, &store);
     let mut c = Controller {
         settings: s,
         paths,
@@ -148,6 +152,10 @@ pub async fn build_with(
         cache_refused: Default::default(),
         last_meter: None,
         instructions: vec![],
+        extras,
+        gui,
+        defer_title: false,
+        pending_title: None,
     };
     c.reload_instructions();
     Ok(c)

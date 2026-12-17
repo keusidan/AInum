@@ -421,6 +421,7 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                 println!("{}", settings::get_value(&c.settings, key).map(|v| v.to_string()).unwrap_or_else(|| "(not set)".into()));
             } else {
                 c.settings = settings::set_value(&c.settings, key, value)?;
+                c.reload_extras();
                 if key == "mode" {
                     c.perms.mode = c.settings.mode;
                 }

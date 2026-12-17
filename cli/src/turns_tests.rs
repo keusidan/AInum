@@ -118,12 +118,19 @@ struct Home {
 }
 
 impl Home {
+    /// The app's model-written titles and model-based agent choice are off here, so every request the
+    /// fake model answers is one of the reply's own.
     fn new(url: &str) -> Home {
+        Home::with_gui(url, "autoTitle = false\naiAgentSelection = false\n")
+    }
+
+    /// With the app's `[gui]` table [gui].
+    fn with_gui(url: &str, gui: &str) -> Home {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("config")).unwrap();
         std::fs::create_dir_all(dir.path().join("work")).unwrap();
         let settings = format!(
-            "model = \"fake|m1\"\n[[providers]]\nid = \"fake\"\nbase_url = \"{url}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n"
+            "model = \"fake|m1\"\n[[providers]]\nid = \"fake\"\nbase_url = \"{url}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n[gui]\n{gui}"
         );
         std::fs::write(dir.path().join("config/settings.toml"), settings).unwrap();
         Home { dir }
@@ -646,4 +653,59 @@ async fn the_demo_model_answers_without_a_network() {
     let notes = c.turn(&turn).await;
     assert_eq!(completed(&notes)["params"]["status"], "completed");
     assert!(notes.iter().any(|n| n["method"] == "turn/text" && n["params"]["delta"].as_str().unwrap().contains("demo model")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shown_page_and_a_model_written_title_reach_the_client() {
+    let m = model(vec![
+        tool_reply("show", json!({"html": "<p>hello</p>", "title": "Greeting"})),
+        text_reply("It is on the screen."),
+        text_reply("Greeting page"),
+    ])
+    .await;
+    let home = Home::with_gui(&m.url, "aiAgentSelection = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "p1", "input": "show me a greeting page", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed", "{notes:#?}");
+    let page = notes.iter().find(|n| n["method"] == "turn/page").expect("no turn/page");
+    assert_eq!(page["params"]["title"], "Greeting");
+    assert_eq!(page["params"]["turnId"], turn);
+    let path = std::path::PathBuf::from(page["params"]["path"].as_str().unwrap());
+    assert!(path.starts_with(home.paths().sessions_dir().join("p1").join("pages")), "{path:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("<p>hello</p>"));
+    // the placeholder title comes during the turn, the model's after its end
+    let placeholder = notes.iter().find(|n| n["method"] == "session/title").expect("no placeholder title");
+    assert_eq!(placeholder["params"]["title"], "show me a greeting page");
+    let titled = c.until(|n| n["method"] == "session/title" && n["params"]["title"] == "Greeting page").await;
+    assert_eq!(titled["params"]["sessionId"], "p1");
+    assert!(titled["params"].get("turnId").is_none());
+    assert_eq!(m.bodies().len(), 3);
+    assert_eq!(home.session("p1").title, "Greeting page");
+    // the title is written once: the next reply asks for none
+    let turn = c.start(json!({"sessionId": "p1", "input": "thanks", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    assert_eq!(m.bodies().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_picks_the_agent_when_the_words_leave_it_open() {
+    let m = model(vec![text_reply(r#"{"agent": "research"}"#), text_reply("Tea came from China.")]).await;
+    let home = Home::with_gui(&m.url, "autoTitle = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let input = "I would like to know more about the history of tea";
+    assert!(crate::agents::is_ambiguous(input, false));
+    let turn = c.start(json!({"sessionId": "a1", "input": input, "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    let started = notes.iter().find(|n| n["method"] == "turn/started").unwrap();
+    assert_eq!(started["params"]["agent"], "research");
+    let bodies = m.bodies();
+    assert_eq!(bodies.len(), 2);
+    // the router's request has no tools and asks for the answer's shape
+    assert!(bodies[0].get("tools").is_none());
+    assert_eq!(bodies[0]["response_format"]["type"], "json_schema");
+    assert_eq!(home.session("a1").history[1].text(), "Tea came from China.");
 }

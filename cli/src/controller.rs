@@ -101,6 +101,31 @@ pub struct Controller {
     pub cache_refused: HashSet<String>,
     pub last_meter: Option<RunMeter>,
     pub instructions: Vec<(PathBuf, String)>,
+    /// what the app's tools read besides the settings (see [`Controller::reload_extras`])
+    pub extras: tools::Extras,
+    /// the app's switches for model-written titles and the model-based agent choice
+    pub gui: settings::GuiChoices,
+    /// a model-written title waits until after the turn's end has been announced ([`Controller::write_title`]
+    /// is then called by whoever announces it); false: the reply writes it itself before it returns
+    pub defer_title: bool,
+    /// the first reply of the session, waiting for a model-written title
+    pub pending_title: Option<PendingTitle>,
+}
+
+/// What a model-written title is made from: the first message, the first reply, and the model that wrote it.
+#[derive(Clone, Debug)]
+pub struct PendingTitle {
+    pub question: String,
+    pub answer: String,
+    pub model: String,
+}
+
+/// What the app's tools read: the settings, the user's own settings file, the working folder, the
+/// session's own folder for pages (`<sessions>/<id>/pages`) and the secrets.
+pub fn load_extras(settings: &Settings, paths: &Paths, cwd: &Path, session: &Session, store: &SecretStore) -> tools::Extras {
+    let file = paths.settings_file();
+    let user_doc = settings::read_toml(&file).ok().flatten().unwrap_or(Value::Null);
+    tools::Extras::load(settings, &user_doc, cwd, session.dir.join("pages"), file, &|id| store.value(id))
 }
 
 /// What the demo model says: it answers without any network and tells how to connect a real model.
@@ -198,6 +223,13 @@ impl Controller {
             files.into_iter().filter_map(|p| std::fs::read_to_string(&p).ok().map(|t| (p, tools::clip_middle(&t, max)))).collect();
     }
 
+    /// Reads again what the app's tools and switches take from the settings file and the secrets (after a
+    /// change of the settings or of the working folder).
+    pub fn reload_extras(&mut self) {
+        self.extras = load_extras(&self.settings, &self.paths, &self.cwd, &self.session, &self.store);
+        self.gui = settings::gui_choices(&self.paths);
+    }
+
     pub fn coding_ready(&self) -> bool {
         self.settings.coding.is_ready()
     }
@@ -221,13 +253,22 @@ impl Controller {
 
     pub fn tool_specs(&self, agent: &Agent) -> Vec<ToolSpec> {
         let mode = self.perms.mode;
+        let ex = &self.extras;
         let mut out: Vec<ToolSpec> = tools::specs()
             .into_iter()
-            .filter(|t| agent.allows(&t.name))
+            .filter(|t| tools::offered(agent, &t.name, ex))
             .filter(|t| !(mode == settings::PermissionMode::Plan && matches!(t.name.as_str(), "write_file" | "edit_file" | "delegate")))
             .filter(|t| t.name != "delegate" || (self.coding_ready() && agent.id == agents::CODING.id))
-            .filter(|t| t.name != "web_search" || self.settings.search.enabled)
             .collect();
+        // where a command runs is told to the model when it is not this computer
+        if let Some(note) = ex.place.tool_note() {
+            for t in out.iter_mut().filter(|t| t.name == "run_command") {
+                t.description = format!("{} {note}", t.description);
+            }
+        }
+        if tools::offered(agent, crate::runner::session::NAME, ex) {
+            out.push(tools::shell_session_spec(ex, &self.book()));
+        }
         if agent.allows("mcp_x__y") {
             out.extend(self.mcp.specs());
         }
@@ -557,9 +598,20 @@ impl Controller {
     pub async fn start(&mut self, start: Start<'_>, cancel: CancellationToken) -> Outcome {
         let mut meter = RunMeter::default();
         self.ui.reply_start();
+        let sent = matches!(start, Start::Send { .. });
+        if !sent {
+            self.pending_title = None;
+        }
         let outcome = match self.begin(start).await {
-            Ok(agent) => self.run_loop(agent, &cancel, &mut meter).await,
-            Err(outcome) => outcome,
+            Ok(agent) => {
+                let outcome = self.run_loop(agent, &cancel, &mut meter).await;
+                self.finish_pending_title(agent, &outcome);
+                outcome
+            }
+            Err(outcome) => {
+                self.pending_title = None;
+                outcome
+            }
         };
         match &outcome {
             Outcome::Failed(msg) => self.ui.notice(Level::Error, msg),
@@ -587,7 +639,66 @@ impl Controller {
         }
         self.ui.reply_end(&meter, outcome == Outcome::Done);
         self.last_meter = Some(meter);
+        if !self.defer_title {
+            self.write_title().await;
+        }
         outcome
+    }
+
+    /// The agent for a new message: the words' choice, or the model's when the words leave it open and the
+    /// app's `aiAgentSelection` is on. The model asked is the one the reply will use.
+    async fn choose_agent(&self, input: &str, has_attachments: bool) -> &'static Agent {
+        let pinned = &self.settings.agent;
+        let use_model = self.gui.ai_agent_selection;
+        let Ok((p, m)) = self.resolve(&self.settings.model) else {
+            return agents::select(input, has_attachments, pinned, self.last_agent);
+        };
+        if p.id == "demo" {
+            return agents::select(input, has_attachments, pinned, self.last_agent);
+        }
+        let key = self.api_key(&p);
+        agents::select_with_model(&self.client, &p, &m.id, key, input, has_attachments, pinned, self.last_agent, use_model).await
+    }
+
+    /// Keeps what a model-written title is made from, once the first reply of the session has ended well.
+    fn finish_pending_title(&mut self, agent: &Agent, outcome: &Outcome) {
+        let Some(mut pending) = self.pending_title.take() else { return };
+        if *outcome != Outcome::Done {
+            return;
+        }
+        let answer = self.session.history.iter().rev().find_map(|m| match m {
+            Message::Assistant { content, .. } if !content.trim().is_empty() => Some(content.clone()),
+            _ => None,
+        });
+        let Some(answer) = answer else { return };
+        pending.answer = answer;
+        pending.model = self.reply_model(agent);
+        self.pending_title = Some(pending);
+    }
+
+    /// Writes the title a model gives the conversation, when its first reply is waiting for one: the app's
+    /// `titleModel`, or the model that answered. The placeholder (the first line of the message) stays when
+    /// the model gives nothing usable. Bounded by the title request's own time limit.
+    pub async fn write_title(&mut self) {
+        let Some(pending) = self.pending_title.take() else { return };
+        let reference = if self.gui.title_model.is_empty() || self.resolve(&self.gui.title_model).is_err() {
+            pending.model.clone()
+        } else {
+            self.gui.title_model.clone()
+        };
+        let Ok((p, m)) = self.resolve(&reference) else { return };
+        if p.id == "demo" {
+            return;
+        }
+        let key = self.api_key(&p);
+        let made =
+            arce_base::titles::make_title(&self.client, &p, &m.id, key, &pending.question, &pending.answer, self.gui.title_max_chars).await;
+        if let Some(title) = made
+            && title != self.session.title
+            && self.session.set_title(&title).is_ok()
+        {
+            self.ui.title(&title);
+        }
     }
 
     /// The model a reply with [agent] starts with (a fallback may replace it later).
@@ -683,7 +794,7 @@ impl Controller {
         text.push_str(&files);
         let has_attachments = has_attachments || !sent_images.is_empty();
         images.extend(sent_images);
-        let agent = agents::select(input, has_attachments, &self.settings.agent, self.last_agent);
+        let agent = self.choose_agent(input, has_attachments).await;
         self.last_agent = Some(agent);
         self.ui.reply_info(&self.reply_model(agent), agent.id);
         // the app may have gone on with this conversation meanwhile
@@ -691,10 +802,15 @@ impl Controller {
         if let Err(e) = self.session.next_turn() {
             return Err(Outcome::Failed(format!("cannot save the session: {e}")));
         }
+        self.pending_title = None;
         if self.session.title.is_empty() {
             let title = session::title_from(input, self.settings.title_max_chars);
             if self.session.set_title(&title).is_ok() {
                 self.ui.title(&title);
+            }
+            // the first reply of the session: a model may write a better title once it is there
+            if self.gui.auto_title {
+                self.pending_title = Some(PendingTitle { question: input.to_string(), answer: String::new(), model: String::new() });
             }
         }
         let msg = if images.is_empty() { Message::user(text) } else { Message::user_with_images(text, images) };
@@ -1003,6 +1119,11 @@ impl Controller {
     }
 
     async fn run_builtin(&mut self, name: &str, args: &Map<String, Value>, cancel: &CancellationToken) -> (String, bool, bool) {
+        // pages go to the folder of the session now open (another may have been opened since the last load)
+        let pages = self.session.dir.join("pages");
+        if self.extras.show.pages_dir != pages {
+            self.extras.show.pages_dir = pages;
+        }
         let book = self.book();
         let roots = self.perms.roots.clone();
         let prep = {
@@ -1017,7 +1138,7 @@ impl Controller {
             };
             tools::prepare(name, args, &env)
         };
-        let prep = match prep {
+        let mut prep = match prep {
             Ok(p) => p,
             Err(e) => {
                 self.ui.tool_start(name, "");
@@ -1025,6 +1146,9 @@ impl Controller {
                 return (format!("Error: {e}"), false, false);
             }
         };
+        if name == "run_command" && self.extras.place != crate::runner::Place::Host {
+            prep.detail.push_str(&format!("\nRuns in: {}", self.extras.place.describe()));
+        }
         self.ui.tool_start(name, &prep.summary);
         if let Err(why) = self.authorize(name, &prep).await {
             self.ui.tool_end(name, false, &why);
@@ -1054,7 +1178,7 @@ impl Controller {
                 self.ui.notice(Level::Warn, &format!("could not keep a copy for undo: {e}"));
             }
         }
-        let out = {
+        let ran = {
             let env = Env {
                 cwd: &self.cwd,
                 roots: &roots,
@@ -1064,8 +1188,20 @@ impl Controller {
                 cancel,
                 output: Some(&|line| self.ui.tool_output(name, line)),
             };
-            tools::run(name, args, &env).await
+            tools::run_with(name, args, &env, &self.extras).await
         };
+        let tools::Ran { out, page, provider } = ran;
+        if let Some(page) = page {
+            let path = page.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+            self.ui.page(&page.title, &path, page.url.as_deref());
+        }
+        if let Some(p) = provider {
+            // the new provider can be chosen at once
+            match self.settings.providers.iter_mut().find(|q| q.id == p.id) {
+                Some(q) => *q = p,
+                None => self.settings.providers.push(p),
+            }
+        }
         self.ui.tool_end(name, out.ok, &out.summary);
         let post = hooks::run(&self.settings.hooks, "post_tool", name, &json!({"event":"post_tool","tool":name,"input":args,"ok":out.ok,"output":tools::clip_middle(&out.content, 2000),"session_id":self.session.id,"cwd":self.cwd}), &self.cwd, self.hook_timeout()).await;
         for e in &post.errors {
@@ -1163,6 +1299,7 @@ impl Controller {
                 self.ui.notice(Level::Warn, &format!("could not save {k} to the file: {e:#}"));
             }
         }
+        self.reload_extras();
         let now: Vec<String> = applied.iter().map(|(k, v)| format!("{k}={v}")).collect();
         self.ui.tool_end("update_settings", true, &now.join(", "));
         (format!("Applied (from the next request): {}", now.join(", ")), true)
