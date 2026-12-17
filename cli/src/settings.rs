@@ -159,7 +159,12 @@ pub fn trust(paths: &Paths, root: &Path, on: bool) -> Result<()> {
 pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
     let mut value = serde_json::to_value(Settings::default())?;
     let mut warnings = vec![];
+    // the app's own fields of the providers (`gui_providers`), read only from the user's own file
+    let mut gui_providers = Value::Null;
     if let Some(user) = read_toml(&paths.settings_file())? {
+        if let Some(g) = user.get("gui_providers") {
+            gui_providers = g.clone();
+        }
         merge(&mut value, user);
     }
     let root = project_root(cwd);
@@ -183,7 +188,12 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
         }
         merge(&mut value, project);
     }
+    if let Some(providers) = value.get_mut("providers") {
+        crate::provider::merge_gui_providers(providers, &gui_providers);
+    }
     let mut settings: Settings = serde_json::from_value(value).context("a settings value has the wrong type")?;
+    // a model whose way of sending thinking was never chosen gets the guessed one, as in the app
+    crate::provider::infer_thinking(&mut settings.providers);
     for p in &settings.providers {
         warnings.extend(p.problems());
     }
@@ -274,6 +284,61 @@ pub fn ui_extras(paths: &Paths, cwd: &Path) -> UiExtras {
         }
     }
     out
+}
+
+/// The app's choices about model-written titles and the model-based agent choice, from the table `gui` of
+/// the user's own file (the app writes only the values that differ from its defaults, which are the ones
+/// here). The command line has no settings of its own for these.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuiChoices {
+    /// `autoTitle`: a model writes the title once the first answer is there
+    pub auto_title: bool,
+    /// `titleModel`: `provider|model` that writes titles; empty: the model in use
+    pub title_model: String,
+    /// `titleMaxChars`
+    pub title_max_chars: usize,
+    /// `aiAgentSelection`: a model picks the agent when the words leave it open
+    pub ai_agent_selection: bool,
+    /// `flexTimeoutSeconds`: how long a flex or background response may take (60 to 3600)
+    pub flex_timeout_secs: u64,
+}
+
+impl Default for GuiChoices {
+    fn default() -> Self {
+        GuiChoices { auto_title: true, title_model: String::new(), title_max_chars: 30, ai_agent_selection: true, flex_timeout_secs: 900 }
+    }
+}
+
+impl GuiChoices {
+    /// The choices in the document `[doc]` (a settings file read as JSON); missing or odd values keep the defaults.
+    pub fn from_doc(doc: &Value) -> GuiChoices {
+        let mut out = GuiChoices::default();
+        let Some(gui) = doc.get("gui") else { return out };
+        if let Some(v) = gui.get("autoTitle").and_then(Value::as_bool) {
+            out.auto_title = v;
+        }
+        if let Some(v) = gui.get("titleModel").and_then(Value::as_str) {
+            out.title_model = v.trim().to_string();
+        }
+        if let Some(v) = gui.get("titleMaxChars").and_then(Value::as_u64).filter(|v| *v > 0) {
+            out.title_max_chars = v.min(200) as usize;
+        }
+        if let Some(v) = gui.get("aiAgentSelection").and_then(Value::as_bool) {
+            out.ai_agent_selection = v;
+        }
+        if let Some(v) = gui.get("flexTimeoutSeconds").and_then(Value::as_u64) {
+            out.flex_timeout_secs = v.clamp(60, 3600);
+        }
+        out
+    }
+}
+
+/// [`GuiChoices`] of the user's own file (a file that cannot be read gives the defaults).
+pub fn gui_choices(paths: &Paths) -> GuiChoices {
+    match read_toml(&paths.settings_file()) {
+        Ok(Some(doc)) => GuiChoices::from_doc(&doc),
+        _ => GuiChoices::default(),
+    }
 }
 
 // ---- sharing (collaboration) settings ------------------------------------------------------------
@@ -684,6 +749,48 @@ mod tests {
         for (k, _) in CHAT_CHANGEABLE {
             assert!(get_value(&s, k).is_some(), "{k}");
         }
+    }
+
+    #[test]
+    fn the_apps_provider_fields_come_only_from_the_users_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let proj = dir.path().join("proj");
+        let paths = Paths { config_dir: home.join("c"), data_dir: home.join("d") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::create_dir_all(proj.join(".arce")).unwrap();
+        std::fs::write(
+            paths.settings_file(),
+            "[[providers]]\nid = \"oa\"\nbase_url = \"https://api.openai.com/v1\"\n[[providers.models]]\nid = \"gpt-5\"\n\
+             [[providers]]\nid = \"ds\"\nbase_url = \"https://api.deepseek.com\"\n[[providers.models]]\nid = \"deepseek-chat\"\n\
+             [[gui_providers]]\nid = \"oa\"\nname = \"OpenAI\"\napi = \"responses\"\nbackground = true\n\
+             [[gui_providers.models]]\nid = \"gpt-5\"\nserviceTier = \"flex\"\n\
+             [gui]\nautoTitle = false\ntitleModel = \" oa|gpt-5 \"\ntitleMaxChars = 40\nflexTimeoutSeconds = 5\n",
+        )
+        .unwrap();
+        std::fs::write(proj.join(".arce/settings.toml"), "[[gui_providers]]\nid = \"ds\"\napi = \"responses\"\n").unwrap();
+        trust(&paths, &proj, true).unwrap();
+        let s = load(&paths, &proj).unwrap().settings;
+        let oa = s.providers.iter().find(|p| p.id == "oa").unwrap();
+        assert_eq!(oa.api, crate::provider::ProviderApi::Responses);
+        assert!(oa.background);
+        assert!(oa.models[0].is_flex());
+        let ds = s.providers.iter().find(|p| p.id == "ds").unwrap();
+        assert_eq!(ds.api, crate::provider::ProviderApi::ChatCompletions, "the project's file is not read for these");
+        // the thinking form is guessed for a model where none was chosen
+        assert_eq!(ds.models[0].thinking.format, crate::provider::ThinkingFormat::Deepseek);
+        let g = gui_choices(&paths);
+        assert_eq!(
+            g,
+            GuiChoices {
+                auto_title: false,
+                title_model: "oa|gpt-5".into(),
+                title_max_chars: 40,
+                ai_agent_selection: true,
+                flex_timeout_secs: 60
+            }
+        );
+        assert_eq!(GuiChoices::from_doc(&serde_json::json!({})), GuiChoices::default());
     }
 
     #[test]

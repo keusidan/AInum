@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::provider::ProviderConfig;
+use crate::provider::{ModelConfig, ProviderConfig};
 use crate::segmenter::{Piece, Segmenter};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -296,6 +296,10 @@ pub fn request_body(req: &ChatRequest, native: bool) -> Value {
     if let Some(key) = &req.cache_key {
         body[req.provider.prompt_cache_field.as_str()] = json!(key);
     }
+    // the processing tier chosen for this model (flex: cheaper and slower)
+    if let Some(tier) = req.provider.model(req.model).map(|m| ModelConfig::clean_tier(&m.service_tier)).filter(|t| !t.is_empty()) {
+        body["service_tier"] = json!(tier);
+    }
     for (k, v) in &req.extra {
         body[k.as_str()] = v.clone();
     }
@@ -478,8 +482,155 @@ pub fn chat_url(base: &str) -> String {
     format!("{b}/chat/completions")
 }
 
+/// The same request with other messages (a retry that sends the conversation in another shape).
+pub(crate) fn with_messages<'b>(req: &ChatRequest<'b>, messages: &'b [Message]) -> ChatRequest<'b> {
+    ChatRequest {
+        provider: req.provider,
+        model: req.model,
+        api_key: req.api_key.clone(),
+        system: req.system.clone(),
+        messages,
+        tools: req.tools,
+        temperature: req.temperature,
+        top_p: req.top_p,
+        max_tokens: req.max_tokens,
+        extra: req.extra.clone(),
+        cache_key: req.cache_key.clone(),
+        pass_reasoning: req.pass_reasoning,
+    }
+}
+
+/// `[builder]` with the key, the provider's headers (with Cloudflare's gateway header where it is needed)
+/// and `Accept: [accept]` unless the provider's headers name one.
+pub(crate) fn with_headers(mut builder: reqwest::RequestBuilder, req: &ChatRequest, accept: &str) -> reqwest::RequestBuilder {
+    if let Some(key) = &req.api_key {
+        builder = builder.bearer_auth(key);
+    }
+    let headers = crate::cloudflare::request_headers(&req.provider.base_url, &req.provider.headers);
+    if !headers.keys().any(|k| k.eq_ignore_ascii_case("accept")) {
+        builder = builder.header(reqwest::header::ACCEPT, accept);
+    }
+    for (k, v) in &headers {
+        builder = builder.header(k, v);
+    }
+    builder
+}
+
+/// Sends `[builder]`; gives up when `[cancel]` fires or no answer comes within `[timeout]`.
+pub(crate) async fn send(
+    builder: reqwest::RequestBuilder,
+    cancel: &CancellationToken,
+    timeout: Duration,
+) -> Result<reqwest::Response, ProviderError> {
+    tokio::select! {
+        _ = cancel.cancelled() => Err(ProviderError::aborted()),
+        r = tokio::time::timeout(timeout, builder.send()) => match r {
+            Err(_) => Err(ProviderError::new(None, String::new(), "No response (timed out)".into())),
+            Ok(Err(e)) => Err(ProviderError::new(None, String::new(), format!("Could not connect: {}", without_url(&e)))),
+            Ok(Ok(r)) => Ok(r),
+        }
+    }
+}
+
+/// The error for a request the provider refused with `[status]`: the reason, the status and the provider's
+/// own words (and, for Cloudflare's gateway, what its token needs).
+pub(crate) fn http_failure(provider: &ProviderConfig, status: u16, text: &str) -> ProviderError {
+    let body: String = text.chars().take(4000).collect();
+    let (_, reason) = crate::provider::classify(Some(status), &body);
+    let said = crate::provider::provider_message(&body, 300).map(|m| format!(". Provider said: {m}")).unwrap_or_else(|| {
+        if body.trim().is_empty() { String::new() } else { format!(". Body: {}", body.chars().take(120).collect::<String>()) }
+    });
+    let hint = if provider.is_cloudflare_gateway() { crate::cloudflare::refused_hint(status) } else { "" };
+    let hint = if hint.is_empty() { String::new() } else { format!(". {hint}") };
+    ProviderError::new(Some(status), body, format!("{reason} (HTTP {status}){said}{hint}"))
+}
+
+/// Providers that refused another provider's `extra_content` (a tool call's signature): it is left out of
+/// their requests from then on, for as long as the program runs.
+static EXTRA_REFUSED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+fn extra_refused(provider: &ProviderConfig) -> bool {
+    EXTRA_REFUSED.lock().map(|s| s.contains(&format!("{}|{}", provider.id, provider.base_url))).unwrap_or(false)
+}
+
+fn mark_extra_refused(provider: &ProviderConfig) {
+    if let Ok(mut s) = EXTRA_REFUSED.lock() {
+        s.insert(format!("{}|{}", provider.id, provider.base_url));
+    }
+}
+
+fn has_extra(messages: &[Message]) -> bool {
+    messages.iter().any(|m| matches!(m, Message::Assistant { tool_calls, .. } if tool_calls.iter().any(|c| c.extra.is_some())))
+}
+
+fn has_unsigned_calls(messages: &[Message]) -> bool {
+    messages.iter().any(|m| matches!(m, Message::Assistant { tool_calls, .. } if tool_calls.iter().any(|c| c.extra.is_none())))
+}
+
+fn has_tool_parts(messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .any(|m| matches!(m, Message::Tool { .. }) || matches!(m, Message::Assistant { tool_calls, .. } if !tool_calls.is_empty()))
+}
+
+fn strip_extra(messages: &mut [Message]) {
+    for m in messages {
+        if let Message::Assistant { tool_calls, .. } = m {
+            for c in tool_calls {
+                c.extra = None;
+            }
+        }
+    }
+}
+
+/// `[messages]` with tool calls written as `<tool_call>` text and their results as `<tool_response>` user
+/// text. With `[only_unsigned]`, only the replies that have a call without a signature (and their results):
+/// Gemini refuses a function call of its own history that carries none.
+pub fn calls_as_text(messages: &[Message], only_unsigned: bool) -> Vec<Message> {
+    let mut out = Vec::with_capacity(messages.len());
+    let mut converted: std::collections::HashSet<String> = Default::default();
+    for m in messages {
+        match m {
+            Message::Assistant { content, reasoning, tool_calls } if !tool_calls.is_empty() => {
+                let convert = !only_unsigned || tool_calls.iter().any(|c| c.extra.is_none() || c.name.trim().is_empty());
+                if !convert {
+                    out.push(m.clone());
+                    continue;
+                }
+                let mut parts: Vec<String> = vec![];
+                if !content.trim().is_empty() {
+                    parts.push(content.trim().to_string());
+                }
+                for c in tool_calls {
+                    if !c.id.is_empty() {
+                        converted.insert(c.id.clone());
+                    }
+                    let args = if c.arguments.trim().is_empty() { "{}" } else { c.arguments.as_str() };
+                    parts.push(format!("<tool_call>{{\"name\": {}, \"arguments\": {args}}}</tool_call>", json!(c.name)));
+                }
+                out.push(Message::Assistant { content: parts.join("\n"), reasoning: reasoning.clone(), tool_calls: vec![] });
+            }
+            Message::Tool { tool_call_id, content, .. }
+                if !only_unsigned || tool_call_id.trim().is_empty() || converted.contains(tool_call_id) =>
+            {
+                out.push(Message::user(format!("<tool_response>\n{content}\n</tool_response>")));
+            }
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
 /// Sends `[req]` and streams the answer to `[on_event]`. Thinking (`reasoning_content`, `reasoning` or
 /// `<think>`), text and tool calls are told apart; the usage is read when the provider sends it.
+///
+/// A provider set to the Responses API ([`crate::provider::ProviderApi::Responses`]) is asked through
+/// [`crate::responses`] instead, with the same events and the same result, so a caller never chooses.
+///
+/// A request refused with 400 or 422 for the shape of the conversation's tool calls is sent once more in a
+/// shape that provider takes, as the app does: without another provider's `extra_content` (remembered for
+/// the provider), with unsigned calls as text (Gemini's `thought_signature`), or with every call as text
+/// (`function_response`).
 pub async fn stream_chat(
     client: &reqwest::Client,
     req: &ChatRequest<'_>,
@@ -487,34 +638,47 @@ pub async fn stream_chat(
     cancel: &CancellationToken,
     idle_timeout: Duration,
 ) -> Result<Completion, ProviderError> {
-    let native = req.provider.uses_native_tools();
-    let body = request_body(req, native);
-    let mut builder = client.post(chat_url(&req.provider.base_url)).json(&body);
-    if let Some(key) = &req.api_key {
-        builder = builder.bearer_auth(key);
+    if req.provider.api == crate::provider::ProviderApi::Responses {
+        return crate::responses::stream_responses(client, req, on_event, cancel, idle_timeout).await;
     }
-    for (k, v) in &req.provider.headers {
-        builder = builder.header(k, v);
+    let native = req.provider.uses_native_tools_for(req.model);
+    let mut messages: Vec<Message> = req.messages.to_vec();
+    let mut without_extra = extra_refused(req.provider);
+    if without_extra {
+        strip_extra(&mut messages);
     }
-    let send = builder.send();
-    let resp = tokio::select! {
-        _ = cancel.cancelled() => return Err(ProviderError::aborted()),
-        r = tokio::time::timeout(idle_timeout, send) => match r {
-            Err(_) => return Err(ProviderError::new(None, String::new(), "No response (timed out)".into())),
-            Ok(Err(e)) => return Err(ProviderError::new(None, String::new(), format!("Could not connect: {}", without_url(&e)))),
-            Ok(Ok(r)) => r,
+    let (mut unsigned_done, mut all_done) = (false, false);
+    let resp = loop {
+        let body = request_body(&with_messages(req, &messages), native);
+        let builder = with_headers(client.post(chat_url(&req.provider.base_url)).json(&body), req, "text/event-stream");
+        let resp = send(builder, cancel, idle_timeout).await?;
+        let status = resp.status();
+        if status.is_success() {
+            break resp;
         }
-    };
-    let status = resp.status();
-    if !status.is_success() {
         let text = resp.text().await.unwrap_or_default();
-        let body: String = text.chars().take(4000).collect();
-        let (_, reason) = crate::provider::classify(Some(status.as_u16()), &body);
-        let said = crate::provider::provider_message(&body, 300).map(|m| format!(". Provider said: {m}")).unwrap_or_else(|| {
-            if body.trim().is_empty() { String::new() } else { format!(". Body: {}", body.chars().take(120).collect::<String>()) }
-        });
-        return Err(ProviderError::new(Some(status.as_u16()), body, format!("{reason} (HTTP {}){said}", status.as_u16())));
-    }
+        let code = status.as_u16();
+        if native && (code == 400 || code == 422) {
+            let lower = text.to_lowercase();
+            if !without_extra && has_extra(&messages) && lower.contains("extra_content") {
+                mark_extra_refused(req.provider);
+                strip_extra(&mut messages);
+                without_extra = true;
+                continue;
+            }
+            if !unsigned_done && has_unsigned_calls(&messages) && lower.contains("thought_signature") {
+                messages = calls_as_text(&messages, true);
+                unsigned_done = true;
+                continue;
+            }
+            if !all_done && has_tool_parts(&messages) && lower.contains("function_response") {
+                messages = calls_as_text(&messages, false);
+                all_done = true;
+                continue;
+            }
+        }
+        return Err(http_failure(req.provider, code, &text));
+    };
     let is_json =
         resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("application/json"));
 
@@ -664,6 +828,7 @@ fn without_url(e: &reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_server::{Reply, Server};
 
     #[test]
     fn assembler_joins_pieces_and_splits_same_index_ids() {
@@ -865,5 +1030,140 @@ mod tests {
         assert_eq!(u.cached, Some(4));
         let u = usage_of(&json!({"usage":{"prompt_tokens":10,"completion_tokens":2}})).unwrap();
         assert_eq!(u.cached, None);
+    }
+
+    fn client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    fn chat_req<'a>(p: &'a ProviderConfig, model: &'a str, messages: &'a [Message]) -> ChatRequest<'a> {
+        ChatRequest {
+            provider: p,
+            model,
+            api_key: Some("k".into()),
+            system: "S".into(),
+            messages,
+            tools: &[],
+            temperature: None,
+            top_p: None,
+            max_tokens: None,
+            extra: Map::new(),
+            cache_key: None,
+            pass_reasoning: false,
+        }
+    }
+
+    fn with_calls(signed: bool) -> Vec<Message> {
+        vec![
+            Message::user("go"),
+            Message::Assistant {
+                content: "Looking.".into(),
+                reasoning: None,
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: "glob".into(),
+                    arguments: "{\"p\":\"*\"}".into(),
+                    extra: signed.then(|| json!({"google": {"thought_signature": "sig"}})),
+                }],
+            },
+            Message::Tool { tool_call_id: "c1".into(), name: "glob".into(), content: "a.rs".into() },
+        ]
+    }
+
+    #[test]
+    fn calls_become_text_for_a_provider_that_refuses_them() {
+        let m = calls_as_text(&with_calls(false), true);
+        assert!(
+            matches!(&m[1], Message::Assistant { content, tool_calls, .. } if tool_calls.is_empty() && content == "Looking.\n<tool_call>{\"name\": \"glob\", \"arguments\": {\"p\":\"*\"}}</tool_call>")
+        );
+        assert!(matches!(&m[2], Message::User { content, .. } if content == "<tool_response>\na.rs\n</tool_response>"));
+        // signed calls stay as they are unless every call is to become text
+        assert_eq!(calls_as_text(&with_calls(true), true), with_calls(true));
+        assert!(matches!(&calls_as_text(&with_calls(true), false)[2], Message::User { .. }));
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_call_that_gemini_refuses_is_sent_again_as_text() {
+        let server = Server::start(|_, n| {
+            if n == 0 {
+                Reply::json(400, json!({"error": {"message": "Function call is missing a thought_signature in functionCall parts."}}))
+            } else {
+                Reply::sse(&[json!({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]})])
+            }
+        });
+        let p = ProviderConfig { id: "g".into(), base_url: server.base.clone(), ..Default::default() };
+        let msgs = with_calls(false);
+        let mut ignore = |_e: StreamEvent| {};
+        let c = stream_chat(&client(), &chat_req(&p, "gemini-x", &msgs), &mut ignore, &CancellationToken::new(), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(c.text, "ok");
+        let sent = server.requests();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].json()["messages"][2].get("tool_calls").is_some());
+        let second = sent[1].json();
+        assert!(second["messages"][2].get("tool_calls").is_none());
+        assert!(second["messages"][2]["content"].as_str().unwrap().contains("<tool_call>"));
+        assert_eq!(second["messages"][3]["role"], "user");
+        assert_eq!(sent[0].header("accept"), Some("text/event-stream"));
+    }
+
+    #[tokio::test]
+    async fn another_providers_signature_is_left_out_once_refused() {
+        let server = Server::start(|req, _| {
+            if req.body.contains("extra_content") {
+                Reply::json(400, json!({"error": {"message": "Unknown field: extra_content"}}))
+            } else {
+                Reply::sse(&[json!({"choices": [{"delta": {"content": "ok"}}]})])
+            }
+        });
+        let p = ProviderConfig { id: "cb-test-extra".into(), base_url: server.base.clone(), ..Default::default() };
+        let msgs = with_calls(true);
+        let mut ignore = |_e: StreamEvent| {};
+        for _ in 0..2 {
+            stream_chat(&client(), &chat_req(&p, "m", &msgs), &mut ignore, &CancellationToken::new(), Duration::from_secs(5))
+                .await
+                .unwrap();
+        }
+        // refused once, then left out from the start
+        assert_eq!(server.requests().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_model_tier_and_a_refusal_hint_reach_the_wire() {
+        let server = Server::start(|_, _| Reply::json(401, json!({"error": {"message": "no"}})));
+        let mut p = ProviderConfig { id: "o".into(), base_url: server.base.clone(), ..Default::default() };
+        p.models.push(ModelConfig { id: "m".into(), service_tier: "flex".into(), ..Default::default() });
+        let msgs = [Message::user("x")];
+        let mut ignore = |_e: StreamEvent| {};
+        let e = stream_chat(&client(), &chat_req(&p, "m", &msgs), &mut ignore, &CancellationToken::new(), Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(e.status, Some(401));
+        assert_eq!(server.requests()[0].json()["service_tier"], "flex");
+        // Cloudflare's gateway adds what its token needs
+        let gw = ProviderConfig { base_url: crate::cloudflare::base_url("abc"), ..Default::default() };
+        assert!(http_failure(&gw, 401, "{}").message.contains("Workers AI > Read"));
+        assert!(!http_failure(&p, 401, "{}").message.contains("Workers AI"));
+    }
+
+    #[test]
+    fn a_gateway_request_carries_the_gateway_header() {
+        let mut p = ProviderConfig { base_url: crate::cloudflare::base_url("abc123"), ..Default::default() };
+        p.headers.insert("X-Title".into(), "AInum".into());
+        let msgs = [Message::user("x")];
+        let req = chat_req(&p, "openai/gpt-4.1", &msgs);
+        let built = with_headers(client().post(chat_url(&p.base_url)), &req, "text/event-stream").build().unwrap();
+        assert_eq!(built.url().as_str(), "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1/chat/completions");
+        assert_eq!(built.headers()["cf-aig-gateway-id"], "default");
+        assert_eq!(built.headers()["authorization"], "Bearer k");
+        assert_eq!(built.headers()["x-title"], "AInum");
+        p.headers.insert("cf-aig-gateway-id".into(), "team".into());
+        p.headers.insert("Accept".into(), "application/x-ndjson".into());
+        let req = chat_req(&p, "m", &msgs);
+        let built = with_headers(client().post(chat_url(&p.base_url)), &req, "text/event-stream").build().unwrap();
+        assert_eq!(built.headers()["cf-aig-gateway-id"], "team");
+        assert_eq!(built.headers().get_all("accept").iter().count(), 1);
+        assert_eq!(built.headers()["accept"], "application/x-ndjson");
     }
 }

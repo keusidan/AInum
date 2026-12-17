@@ -1,17 +1,23 @@
 pub mod agents;
+pub mod cloudflare;
 pub mod collab;
 pub mod compaction;
 pub mod delegation;
 pub mod diff;
 pub mod llm;
+pub mod model_hints;
 pub mod permissions;
 pub mod plan_graph;
 pub mod prompt;
 pub mod provider;
+pub mod responses;
 pub mod safe_url;
 pub mod secrets;
 pub mod segmenter;
 pub mod settings_spec;
+#[cfg(test)]
+pub(crate) mod test_server;
+pub mod titles;
 pub mod tokens;
 
 /// `[text]` cut to `[max]` characters, keeping the start and the end.

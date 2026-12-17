@@ -24,6 +24,27 @@ pub enum ToolMode {
     Text,
 }
 
+/// Which endpoint a provider's turns go to.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderApi {
+    /// `POST /chat/completions`, streamed (the default)
+    #[default]
+    ChatCompletions,
+    /// `POST /responses` (the OpenAI Responses API), optionally in the background with polling
+    Responses,
+}
+
+impl ProviderApi {
+    fn is_default(&self) -> bool {
+        *self == ProviderApi::ChatCompletions
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ProviderConfig {
@@ -45,6 +66,13 @@ pub struct ProviderConfig {
     pub prompt_cache_field: String,
     /// Ask for the usage at the end of the stream (`stream_options.include_usage`).
     pub stream_usage: bool,
+    /// The endpoint the turns go to; the app keeps its choice in `[[gui_providers]]` (see [`merge_gui_providers`]).
+    #[serde(skip_serializing_if = "ProviderApi::is_default")]
+    pub api: ProviderApi,
+    /// With [`ProviderApi::Responses`]: send `background: true` and poll `GET /responses/{id}` instead of
+    /// keeping one connection open for the whole answer.
+    #[serde(skip_serializing_if = "is_false")]
+    pub background: bool,
 }
 
 impl Default for ProviderConfig {
@@ -62,6 +90,8 @@ impl Default for ProviderConfig {
             prompt_cache: false,
             prompt_cache_field: "prompt_cache_key".into(),
             stream_usage: true,
+            api: ProviderApi::ChatCompletions,
+            background: false,
         }
     }
 }
@@ -81,6 +111,22 @@ impl ProviderConfig {
             ToolMode::Text => false,
             ToolMode::Auto => self.supports_tools,
         }
+    }
+
+    /// Whether tools go to `[model]` as function calls: the model's own tool mode when it has one (the app
+    /// keeps one per model), else the provider's. A model's `native` still needs a provider that takes tools,
+    /// as in the app.
+    pub fn uses_native_tools_for(&self, model: &str) -> bool {
+        match self.model(model).and_then(|m| m.tool_mode) {
+            None => self.uses_native_tools(),
+            Some(ToolMode::Text) => false,
+            Some(ToolMode::Native | ToolMode::Auto) => self.supports_tools,
+        }
+    }
+
+    /// Whether this provider is Cloudflare's AI Gateway (see [`crate::cloudflare`]).
+    pub fn is_cloudflare_gateway(&self) -> bool {
+        crate::cloudflare::is_gateway(&self.base_url)
     }
 
     /// The header names that could carry a credential; they are not accepted in `headers`.
@@ -140,6 +186,61 @@ pub struct ModelConfig {
     pub max_tokens: Option<u32>,
     pub prompt: String,
     pub thinking: ThinkingConfig,
+    /// The request's `service_tier` (`auto`, `default`, `flex`, `priority` …); empty sends none. `flex` is the
+    /// cheaper, slower processing: on the Responses API it goes as `background: true` with
+    /// `metadata.completion_window: flex`, as the app sends it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub service_tier: String,
+    /// Whether the model takes images; None: guessed from its name ([`ModelConfig::supports_images`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vision: Option<bool>,
+    /// The model's own tool mode, over the provider's (the app keeps one per model).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_mode: Option<ToolMode>,
+}
+
+static RE_VISION_NAMES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|gemini|gemma-?3|llava|vision|pixtral|llama-?4|minicpm-v|internvl|molmo|qwen.*omni|(^|[-_/:.])vl([-_/:.]|$)",
+    )
+    .unwrap()
+});
+
+impl ModelConfig {
+    pub fn is_flex(&self) -> bool {
+        self.service_tier == "flex"
+    }
+
+    /// The tier word as it can go into a request (lower-case letters and `_`, at most 32), or empty.
+    pub fn clean_tier(word: &str) -> String {
+        let w = word.trim().to_lowercase();
+        if !w.is_empty() && w.len() <= 32 && w.chars().all(|c| c.is_ascii_lowercase() || c == '_') { w } else { String::new() }
+    }
+
+    /// Whether the model takes images: what was set, else a guess from well-known model families (the app's guess).
+    pub fn supports_images(&self) -> bool {
+        self.vision.unwrap_or_else(|| RE_VISION_NAMES.is_match(&self.id.to_lowercase()))
+    }
+
+    /// Whether the thinking of the earlier replies goes back with the conversation (`reasoning_content`):
+    /// as set, or by default only for DeepSeek and GLM models while the tools go as function calls.
+    pub fn replays_reasoning(&self, native: bool) -> bool {
+        match self.thinking.replay {
+            ReasoningReplay::Always => true,
+            ReasoningReplay::Never => false,
+            ReasoningReplay::Auto => native && crate::model_hints::family_of(&self.id) != crate::model_hints::ModelFamily::Other,
+        }
+    }
+
+    /// The model as it is sent to `[base_url]`: when the way thinking is sent was never chosen, the guessed
+    /// one (see [`ThinkingConfig::inferred`]).
+    pub fn with_inferred_thinking(&self, base_url: &str) -> ModelConfig {
+        let mut m = self.clone();
+        if let Some(format) = self.thinking.inferred(base_url, &self.id) {
+            m.thinking.format = format;
+        }
+        m
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -165,16 +266,39 @@ pub enum ThinkingSwitch {
     Off,
 }
 
+/// Whether the thinking of earlier replies goes back to the provider with the conversation.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningReplay {
+    /// DeepSeek and GLM models, while the tools go as function calls
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+impl ReasoningReplay {
+    fn is_default(&self) -> bool {
+        *self == ReasoningReplay::Auto
+    }
+}
+
 /// How thinking is asked of one model.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ThinkingConfig {
     pub format: ThinkingFormat,
     pub switch: ThinkingSwitch,
-    /// `low`, `medium`, `high`, `max`, or empty (from the effort slider).
+    /// `low`, `medium`, `high`, `max`, a number 1–100 (DeepSeek's budget), or empty (from the effort slider).
     pub effort: String,
     /// GLM's `clear_thinking`.
     pub clear_thinking: Option<bool>,
+    /// The user chose `format` by hand (even `none`); while not, the format is guessed ([`ThinkingConfig::inferred`]).
+    #[serde(skip_serializing_if = "is_false")]
+    pub manual: bool,
+    /// Whether earlier thinking is sent back (the app keeps it in `[[gui_providers]]`).
+    #[serde(skip_serializing_if = "ReasoningReplay::is_default")]
+    pub replay: ReasoningReplay,
 }
 
 impl ThinkingConfig {
@@ -201,10 +325,37 @@ impl ThinkingConfig {
         }
     }
 
+    /// The effort as it goes into a request: a typed number stays a number (1–100, DeepSeek's budget), a typed
+    /// word stays a word, and an empty one comes from the slider (see [`ThinkingConfig::effort_for`]).
+    pub fn effort_value(&self, level: f64) -> Value {
+        let typed = self.effort.trim().to_lowercase();
+        if let Ok(n) = typed.parse::<i64>() {
+            return json!(n.clamp(1, 100));
+        }
+        json!(self.effort_for(level))
+    }
+
+    /// `low` / `medium` / `high` for the forms that know only those: `max` is `high`, a number is cut into thirds.
+    fn three_levels(effort: &Value) -> Value {
+        if let Some(n) = effort.as_i64() {
+            return json!(if n <= 33 {
+                "low"
+            } else if n <= 66 {
+                "medium"
+            } else {
+                "high"
+            });
+        }
+        match effort.as_str() {
+            Some("max") => json!("high"),
+            _ => effort.clone(),
+        }
+    }
+
     /// The fields to add to the request body.
     pub fn body_fields(&self, session_on: bool, level: f64) -> Map<String, Value> {
         let on = self.is_on(session_on, level);
-        let effort = self.effort_for(level);
+        let effort = self.effort_value(level);
         let mut m = Map::new();
         let kind = if on { "enabled" } else { "disabled" };
         match self.format {
@@ -212,7 +363,7 @@ impl ThinkingConfig {
             ThinkingFormat::Deepseek => {
                 m.insert("thinking".into(), json!({ "type": kind }));
                 if on {
-                    m.insert("reasoning_effort".into(), json!(effort));
+                    m.insert("reasoning_effort".into(), effort);
                 }
             }
             ThinkingFormat::Zai => {
@@ -223,15 +374,17 @@ impl ThinkingConfig {
                 }
                 m.insert("thinking".into(), Value::Object(t));
                 if on {
-                    m.insert("reasoning_effort".into(), json!(effort));
+                    m.insert("reasoning_effort".into(), effort);
                 }
             }
             ThinkingFormat::ChatTemplate => {
+                // each model's template reads the switch it knows; one it does not know is ignored
                 let mut k = Map::new();
                 k.insert("thinking".into(), json!(on));
                 k.insert("enable_thinking".into(), json!(on));
+                k.insert("thinking_mode".into(), json!(if on { "thinking" } else { "chat" }));
                 if on {
-                    k.insert("reasoning_effort".into(), json!(effort));
+                    k.insert("reasoning_effort".into(), effort);
                 }
                 if let Some(c) = self.clear_thinking {
                     k.insert("clear_thinking".into(), json!(c));
@@ -240,20 +393,143 @@ impl ThinkingConfig {
             }
             ThinkingFormat::Openai => {
                 if on {
-                    let e = if effort == "max" { "high".to_string() } else { effort };
-                    m.insert("reasoning_effort".into(), json!(e));
+                    let e = if effort == json!("max") { json!("high") } else { effort };
+                    m.insert("reasoning_effort".into(), e);
                 }
             }
             ThinkingFormat::Openrouter => {
                 if on {
-                    let e = if effort == "max" { "high".to_string() } else { effort };
-                    m.insert("reasoning".into(), json!({ "effort": e }));
+                    m.insert("reasoning".into(), json!({ "effort": Self::three_levels(&effort) }));
                 } else {
                     m.insert("reasoning".into(), json!({ "enabled": false }));
                 }
             }
         }
         m
+    }
+
+    /// The format that suits a provider's address, for the hosts whose request shape is known; None when the
+    /// address says nothing.
+    pub fn format_for_host(base_url: &str) -> Option<ThinkingFormat> {
+        let host = url::Url::parse(base_url.trim()).ok()?.host_str()?.to_lowercase();
+        if host.contains("openrouter") {
+            Some(ThinkingFormat::Openrouter)
+        } else if host.ends_with("deepseek.com") {
+            Some(ThinkingFormat::Deepseek)
+        } else if host.ends_with("z.ai") || host.ends_with("bigmodel.cn") {
+            Some(ThinkingFormat::Zai)
+        } else if host.ends_with("openai.com") {
+            Some(ThinkingFormat::Openai)
+        } else if host.contains("deepinfra") || host.contains("together") || host.contains("fireworks") {
+            Some(ThinkingFormat::ChatTemplate)
+        } else {
+            None
+        }
+    }
+
+    /// The format for a model by its name: DeepSeek and GLM models, by the maker's API for a bare name and by
+    /// the chat template for a Hugging Face name (`zai-org/GLM-5.3`).
+    pub fn format_for_model(model_id: &str) -> Option<ThinkingFormat> {
+        let hub = model_id.contains('/');
+        match crate::model_hints::family_of(model_id) {
+            crate::model_hints::ModelFamily::Deepseek => Some(if hub { ThinkingFormat::ChatTemplate } else { ThinkingFormat::Deepseek }),
+            crate::model_hints::ModelFamily::Glm => Some(if hub { ThinkingFormat::ChatTemplate } else { ThinkingFormat::Zai }),
+            crate::model_hints::ModelFamily::Other => None,
+        }
+    }
+
+    /// The guessed format for a model whose way of sending thinking was never chosen (not `manual` and
+    /// `none`): the provider's address first, then the model's name, as the app guesses. The app also reads
+    /// the public models.dev catalog in between; that step is not taken here. None: keep it as it is.
+    pub fn inferred(&self, base_url: &str, model_id: &str) -> Option<ThinkingFormat> {
+        if self.manual || self.format != ThinkingFormat::None {
+            return None;
+        }
+        Self::format_for_host(base_url).or_else(|| Self::format_for_model(model_id))
+    }
+}
+
+/// Lays the app's own fields of each provider (the list `gui_providers` of the user's settings file, which
+/// the app writes and only it reads) onto `[providers]` (the `providers` list of the same file, as JSON before
+/// it is read into [`ProviderConfig`]), matched by provider id and model id.
+///
+/// Only what the app keeps nowhere else is taken, and only where the provider's own table does not set it:
+/// the endpoint (`api`), `background`, and each model's `service_tier`, `vision`, the thinking `replay`, and
+/// its tool style when the app's models do not all share one (a shared one is already the provider's
+/// `tool_mode`). Anything else in `gui_providers` is the app's and is left alone; values that do not fit are
+/// skipped.
+pub fn merge_gui_providers(providers: &mut Value, gui_providers: &Value) {
+    let (Some(list), Some(gui)) = (providers.as_array_mut(), gui_providers.as_array()) else { return };
+    for p in list.iter_mut() {
+        let Some(id) = p.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
+        let Some(g) = gui.iter().find(|g| g.get("id").and_then(Value::as_str) == Some(id.as_str())) else { continue };
+        let Some(table) = p.as_object_mut() else { continue };
+        if !table.contains_key("api") {
+            match g.get("api").and_then(Value::as_str) {
+                Some("responses") => {
+                    table.insert("api".into(), json!("responses"));
+                }
+                Some("chatCompletions") => {
+                    table.insert("api".into(), json!("chat_completions"));
+                }
+                _ => {}
+            }
+        }
+        if !table.contains_key("background")
+            && let Some(b) = g.get("background").and_then(Value::as_bool)
+        {
+            table.insert("background".into(), json!(b));
+        }
+        let gui_models: Vec<&Value> = g.get("models").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+        let style = |m: &Value| m.get("toolStyle").and_then(Value::as_str).unwrap_or("auto").to_string();
+        let per_model_style = gui_models.windows(2).any(|w| style(w[0]) != style(w[1]));
+        let Some(models) = table.get_mut("models").and_then(Value::as_array_mut) else { continue };
+        for m in models.iter_mut() {
+            let Some(mid) = m.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
+            let Some(gm) = gui_models.iter().find(|gm| gm.get("id").and_then(Value::as_str) == Some(mid.as_str())) else { continue };
+            let Some(mt) = m.as_object_mut() else { continue };
+            if !mt.contains_key("service_tier") {
+                let tier = ModelConfig::clean_tier(gm.get("serviceTier").and_then(Value::as_str).unwrap_or(""));
+                if !tier.is_empty() {
+                    mt.insert("service_tier".into(), json!(tier));
+                }
+            }
+            if !mt.contains_key("vision")
+                && let Some(v) = gm.get("vision").and_then(Value::as_bool)
+            {
+                mt.insert("vision".into(), json!(v));
+            }
+            if per_model_style && !mt.contains_key("tool_mode") {
+                let word = match style(gm).as_str() {
+                    "native" => "native",
+                    "text" => "text",
+                    _ => "auto",
+                };
+                mt.insert("tool_mode".into(), json!(word));
+            }
+            if let Some(replay) = gm.get("thinking").and_then(|t| t.get("replay")).and_then(Value::as_str)
+                && matches!(replay, "always" | "never")
+            {
+                let thinking = mt.entry("thinking").or_insert_with(|| json!({}));
+                if let Some(t) = thinking.as_object_mut()
+                    && !t.contains_key("replay")
+                {
+                    t.insert("replay".into(), json!(replay));
+                }
+            }
+        }
+    }
+}
+
+/// Every model of `[providers]` with the guessed way of sending thinking where none was chosen (see
+/// [`ThinkingConfig::inferred`]), as the app sends them.
+pub fn infer_thinking(providers: &mut [ProviderConfig]) {
+    for p in providers.iter_mut() {
+        for m in p.models.iter_mut() {
+            if let Some(format) = m.thinking.inferred(&p.base_url, &m.id) {
+                m.thinking.format = format;
+            }
+        }
     }
 }
 
@@ -546,5 +822,101 @@ mod tests {
         assert!(!sends_secrets_in_the_clear("http://nas.home.arpa./v1"));
         assert!(!sends_secrets_in_the_clear("http://[64:ff9b::127.0.0.1]/v1"));
         assert!(!sends_secrets_in_the_clear("https://api.example.com/v1"));
+    }
+
+    #[test]
+    fn efforts_keep_numbers_and_fit_each_form() {
+        let num = |format, effort: &str| ThinkingConfig { format, effort: effort.into(), ..Default::default() };
+        let d = num(ThinkingFormat::Deepseek, "250").body_fields(true, 0.9);
+        assert_eq!(d["reasoning_effort"], 100);
+        let t = num(ThinkingFormat::ChatTemplate, "").body_fields(true, 0.3);
+        assert_eq!(t["chat_template_kwargs"]["thinking_mode"], "thinking");
+        assert_eq!(t["chat_template_kwargs"]["reasoning_effort"], "low");
+        let t = num(ThinkingFormat::ChatTemplate, "").body_fields(false, 0.9);
+        assert_eq!(t["chat_template_kwargs"]["thinking_mode"], "chat");
+        assert_eq!(t["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(num(ThinkingFormat::Openrouter, "max").body_fields(true, 0.9)["reasoning"]["effort"], "high");
+        assert_eq!(num(ThinkingFormat::Openrouter, "50").body_fields(true, 0.9)["reasoning"]["effort"], "medium");
+        assert_eq!(num(ThinkingFormat::Openrouter, "10").body_fields(true, 0.9)["reasoning"]["effort"], "low");
+        assert_eq!(num(ThinkingFormat::Openai, "medium").body_fields(true, 0.9)["reasoning_effort"], "medium");
+    }
+
+    #[test]
+    fn the_thinking_form_is_guessed_until_chosen() {
+        let auto = ThinkingConfig::default();
+        assert_eq!(auto.inferred("https://openrouter.ai/api/v1", "deepseek-chat"), Some(ThinkingFormat::Openrouter));
+        assert_eq!(auto.inferred("https://api.deepseek.com", "x"), Some(ThinkingFormat::Deepseek));
+        assert_eq!(auto.inferred("https://open.bigmodel.cn/api/paas/v4", "x"), Some(ThinkingFormat::Zai));
+        assert_eq!(auto.inferred("http://127.0.0.1:8080/v1", "glm-5"), Some(ThinkingFormat::Zai));
+        assert_eq!(auto.inferred("http://127.0.0.1:8080/v1", "zai-org/GLM-5.3"), Some(ThinkingFormat::ChatTemplate));
+        assert_eq!(auto.inferred("http://127.0.0.1:8080/v1", "llama-3"), None);
+        let chosen = ThinkingConfig { manual: true, ..Default::default() };
+        assert_eq!(chosen.inferred("https://api.deepseek.com", "deepseek-chat"), None);
+        let set = ThinkingConfig { format: ThinkingFormat::Openai, ..Default::default() };
+        assert_eq!(set.inferred("https://api.deepseek.com", "deepseek-chat"), None);
+        let mut ps = vec![ProviderConfig {
+            base_url: "https://api.deepseek.com".into(),
+            models: vec![ModelConfig { id: "deepseek-chat".into(), ..Default::default() }],
+            ..Default::default()
+        }];
+        infer_thinking(&mut ps);
+        assert_eq!(ps[0].models[0].thinking.format, ThinkingFormat::Deepseek);
+    }
+
+    #[test]
+    fn model_settings_from_the_app() {
+        let m = |id: &str| ModelConfig { id: id.into(), ..Default::default() };
+        assert!(m("gpt-4o-mini").supports_images());
+        assert!(m("Qwen2.5-VL-7B").supports_images());
+        assert!(!m("deepseek-chat").supports_images());
+        assert!(!ModelConfig { vision: Some(false), ..m("gpt-4o") }.supports_images());
+        assert!(m("deepseek-v4").replays_reasoning(true));
+        assert!(!m("deepseek-v4").replays_reasoning(false));
+        assert!(!m("llama").replays_reasoning(true));
+        let always = ModelConfig { thinking: ThinkingConfig { replay: ReasoningReplay::Always, ..Default::default() }, ..m("llama") };
+        assert!(always.replays_reasoning(false));
+        assert_eq!(ModelConfig::clean_tier(" Flex "), "flex");
+        assert_eq!(ModelConfig::clean_tier("priority; drop"), "");
+        let mut p =
+            ProviderConfig { models: vec![ModelConfig { tool_mode: Some(ToolMode::Text), ..m("a") }, m("b")], ..Default::default() };
+        assert!(!p.uses_native_tools_for("a"));
+        assert!(p.uses_native_tools_for("b"));
+        p.supports_tools = false;
+        p.models[0].tool_mode = Some(ToolMode::Native);
+        assert!(!p.uses_native_tools_for("a"));
+    }
+
+    #[test]
+    fn the_apps_provider_fields_fill_only_what_is_unset() {
+        let mut providers = json!([
+            {"id": "oa", "base_url": "https://api.openai.com/v1", "models": [{"id": "gpt-5"}, {"id": "o3", "service_tier": "priority"}]},
+            {"id": "ds", "base_url": "https://api.deepseek.com", "api": "chat_completions", "models": [{"id": "deepseek-chat"}]},
+            {"id": "solo", "base_url": "http://127.0.0.1/v1"}
+        ]);
+        let gui = json!([
+            {"id": "oa", "api": "responses", "background": true, "models": [
+                {"id": "gpt-5", "serviceTier": "flex", "vision": true, "toolStyle": "native", "thinking": {"replay": "never"}},
+                {"id": "o3", "serviceTier": "default", "toolStyle": "text"}
+            ]},
+            {"id": "ds", "api": "responses", "models": [{"id": "deepseek-chat", "serviceTier": "x y", "toolStyle": "auto"}]},
+            {"id": "unknown", "api": "responses"}
+        ]);
+        merge_gui_providers(&mut providers, &gui);
+        let read: Vec<ProviderConfig> = serde_json::from_value(providers).unwrap();
+        assert_eq!(read[0].api, ProviderApi::Responses);
+        assert!(read[0].background);
+        let gpt5 = read[0].model("gpt-5").unwrap();
+        assert!(gpt5.is_flex());
+        assert_eq!(gpt5.vision, Some(true));
+        assert_eq!(gpt5.tool_mode, Some(ToolMode::Native));
+        assert_eq!(gpt5.thinking.replay, ReasoningReplay::Never);
+        // the provider's own table wins
+        assert_eq!(read[0].model("o3").unwrap().service_tier, "priority");
+        assert_eq!(read[0].model("o3").unwrap().tool_mode, Some(ToolMode::Text));
+        assert_eq!(read[1].api, ProviderApi::ChatCompletions);
+        // a tier that does not fit is skipped; one shared tool style stays the provider's
+        assert_eq!(read[1].models[0].service_tier, "");
+        assert_eq!(read[1].models[0].tool_mode, None);
+        assert_eq!(read[2], ProviderConfig { id: "solo".into(), base_url: "http://127.0.0.1/v1".into(), ..Default::default() });
     }
 }
