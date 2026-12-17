@@ -52,6 +52,11 @@ keyring-core = "1.1.0"
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
+# On Android the system's roots are not where rustls-native-certs looks (it finds none there, and the
+# connection would fail): the Mozilla roots are added for that platform only.
+[target.'cfg(target_os = "android")'.dependencies]
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 

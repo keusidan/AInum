@@ -4,6 +4,7 @@ pub mod collab;
 pub mod compaction;
 pub mod delegation;
 pub mod diff;
+pub mod http;
 pub mod llm;
 pub mod model_hints;
 pub mod permissions;

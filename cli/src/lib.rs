@@ -18,6 +18,7 @@ pub mod permissions;
 pub mod presets;
 pub mod repl;
 pub mod rpc_ui;
+pub mod runner;
 pub mod secrets;
 pub mod session;
 pub mod session_files;
