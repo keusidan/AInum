@@ -403,7 +403,7 @@ pub fn bundled_message(bundle: &crate::gui::Bundle, os: crate::gui::Os) -> Strin
 // ---------------------------------------------------------------- network (never used by the tests)
 
 pub(crate) fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    Ok(arce_base::http::client_builder()
         .user_agent(format!("ainum/{}", crate::VERSION))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))

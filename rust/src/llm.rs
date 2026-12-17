@@ -473,7 +473,7 @@ pub fn usage_of(v: &Value) -> Option<Usage> {
 }
 
 pub fn http_client(connect_timeout: Duration, user_agent: &str) -> reqwest::Client {
-    reqwest::Client::builder().connect_timeout(connect_timeout).user_agent(user_agent).build().expect("http client")
+    crate::http::client_builder().connect_timeout(connect_timeout).user_agent(user_agent).build().expect("http client")
 }
 
 pub fn chat_url(base: &str) -> String {

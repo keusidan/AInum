@@ -201,7 +201,7 @@ impl Http {
     async fn start(server: &McpServer, timeout: Duration) -> Result<Http> {
         let url =
             url::Url::parse(&server.url).with_context(|| format!("MCP server {} has an invalid url \"{}\"", server.id, server.url))?;
-        let http = reqwest::Client::builder()
+        let http = arce_base::http::client_builder()
             .timeout(timeout)
             .user_agent(concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")))
             .build()

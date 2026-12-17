@@ -78,7 +78,7 @@ pub struct RelayHttp {
 
 impl RelayHttp {
     pub fn new(base: &str, connect_timeout: Duration, timeout: Duration) -> RelayHttp {
-        let client = reqwest::Client::builder()
+        let client = arce_base::http::client_builder()
             .connect_timeout(connect_timeout)
             .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())

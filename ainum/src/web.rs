@@ -123,8 +123,10 @@ async fn serve(args: Args) -> Result<()> {
         .await
         .with_context(|| format!("cannot listen on 127.0.0.1:{} (in use? try --port)", args.port))?;
     let port = listener.local_addr()?.port();
-    let client =
-        reqwest::Client::builder().user_agent(format!("ainum/{}", crate::VERSION)).connect_timeout(Duration::from_secs(30)).build()?;
+    let client = arce_base::http::client_builder()
+        .user_agent(format!("ainum/{}", crate::VERSION))
+        .connect_timeout(Duration::from_secs(30))
+        .build()?;
     let turns = arce::turns::Registry::new(paths.clone());
     let shared = Arc::new(Shared { root, token, port, paths, client, turns });
     let address = format!("http://127.0.0.1:{port}/?t={}", shared.token);

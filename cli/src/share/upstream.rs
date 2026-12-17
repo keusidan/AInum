@@ -102,7 +102,7 @@ pub struct ProviderUpstream {
 impl ProviderUpstream {
     pub fn new(providers: &[ProviderConfig], settings: &ShareSettings) -> ProviderUpstream {
         // No redirects: a redirect must not carry the key to another place.
-        let client = reqwest::Client::builder()
+        let client = arce_base::http::client_builder()
             .connect_timeout(Duration::from_secs(settings.upstream_connect_timeout_secs))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")))

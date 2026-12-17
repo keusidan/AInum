@@ -1014,7 +1014,7 @@ async fn http_request(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     };
     let perms = &env.settings.permissions;
     let timeout = a.get("timeout_seconds").and_then(Value::as_u64).unwrap_or(perms.http_timeout_secs).clamp(1, 600);
-    let client = match reqwest::Client::builder()
+    let client = match arce_base::http::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(timeout))
         .user_agent(concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")))
