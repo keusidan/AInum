@@ -282,6 +282,35 @@ base_url = "https://ok.example/v1"
       expect(settings.providers()!.map((p) => p.id), ['ok']);
     });
 
+    test("the device model's local API is written as its own table and not listed by the app", () {
+      final settings = CliSettings.parse('''
+[[providers]]
+id = "ok"
+base_url = "https://ok.example/v1"
+''');
+      final table = {
+        'id': CliSettings.deviceApiId,
+        'name': 'On-device model',
+        'base_url': 'http://127.0.0.1:4100/v1',
+        'tool_mode': 'native',
+        'prompt_cache_field': 'prompt_cache_key',
+        'models': [
+          {'id': 'device', 'context_tokens': 8192, 'thinking': {'format': 'chat_template', 'switch': 'auto'}},
+        ],
+      };
+      settings.upsertProviderTable(table);
+      expect(settings.providerIds, ['ok', 'device']);
+      expect(settings.providers()!.map((p) => p.id), ['ok']);
+      // a new address replaces the table where it stands
+      settings.upsertProviderTable({...table, 'base_url': 'http://127.0.0.1:4200/v1'});
+      final doc = TomlDocument.parse(settings.encode()).toMap();
+      final tables = doc['providers'] as List;
+      expect(tables.length, 2);
+      expect((tables[1] as Map)['base_url'], 'http://127.0.0.1:4200/v1');
+      expect((((tables[1] as Map)['models'] as List).first as Map)['context_tokens'], 8192);
+      expect(settings.providerTable('device')!['prompt_cache_field'], 'prompt_cache_key');
+    });
+
     test('a shared parameter removed in the app is removed from the file too', () {
       final settings = CliSettings.parse(vector['toml'] as String);
       final router = settings.providers()!.first;

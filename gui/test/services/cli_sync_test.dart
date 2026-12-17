@@ -6,6 +6,7 @@ import 'package:arce_ai/ai/model_info.dart';
 import 'package:arce_ai/ai/provider_config.dart';
 import 'package:arce_ai/services/cli_keys.dart';
 import 'package:arce_ai/services/cli_settings_file.dart';
+import 'package:arce_ai/services/device_model_api.dart';
 import 'package:arce_ai/services/provider_store.dart';
 import 'package:arce_ai_base/ai.dart' show CliSettings;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -243,6 +244,23 @@ void main() {
 
       await store.remove('gui');
       expect(fileNow().providerIds, ['cli']);
+    });
+
+    test("the device model's local API goes into the file for the command line, and the app does not list it", () async {
+      await file.write(_cliFile);
+      _prefs({});
+      final store = await load();
+      await store.setCliProviderTable(DeviceModelApi.cliProviderTable(Uri.parse('http://127.0.0.1:4100/v1'), contextTokens: 8192));
+      expect(fileNow().providerIds, ['cli', 'device']);
+      expect(fileNow().providerTable('device')!['base_url'], 'http://127.0.0.1:4100/v1');
+      expect(store.byId('device'), isNull);
+      // the app's own changes keep it
+      await store.save(_gui);
+      expect(fileNow().providerIds, ['cli', 'device', 'gui']);
+      await store.reloadFromCli();
+      expect(store.providers.map((p) => p.id), ['cli', 'gui']);
+      // the app keeps no fields of its own for it
+      expect((fileNow().guiProviders ?? const []).map((t) => t['id']), isNot(contains('device')));
     });
 
     test('model = "p|m" chooses the provider and the model; a demo or unknown one leaves the choice', () async {

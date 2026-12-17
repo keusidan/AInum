@@ -460,6 +460,12 @@ class ProviderStore extends ChangeNotifier {
   /// Whether the command line's file could not be read the last time (nothing is written to it then).
   bool get cliSettingsBroken => _cliBroken;
 
+  /// Writes a provider table that is only for the command line into its file (the device model's local
+  /// API: see `DeviceModelApi.cliProviderTable`), replacing the one with the same id. The app does not
+  /// list it. Nothing is written where the app shares no file with a command line.
+  Future<void> setCliProviderTable(Map<String, Object?> table) =>
+      _writeCli((doc) => doc.upsertProviderTable(Map<String, dynamic>.of(table)));
+
   /// Adds [config] or replaces the provider with the same id.
   Future<void> save(ProviderConfig config) async {
     _providers = [

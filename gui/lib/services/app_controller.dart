@@ -50,6 +50,7 @@ import '../engine/native_engine.dart';
 import 'conversation_database.dart';
 import 'conversation_search.dart';
 import 'device_info.dart';
+import 'device_model_api.dart';
 import 'error_reporter.dart';
 import 'linux_env.dart';
 import 'model_availability_store.dart';
@@ -340,9 +341,12 @@ class AppController extends ChangeNotifier {
     // settings, keys and providers are the command line's: a PC or an arm64 phone starts the one the app
     // carries (and a PC cannot start without it), the browser version talks to `ainum web`'s
     final webServer = LocalServer.current;
+    // on Android the command line reaches the device model through the app's local API (started below,
+    // once the app is up); its token is given to the command line when it starts
+    final deviceToken = webServer == null && Host.isAndroid && NativeEngine.isSupportedPlatform ? DeviceModelApi.newToken() : null;
     final server = webServer != null
         ? await AppServerClient.connectWeb(webServer.origin, webServer.token)
-        : await AppServerClient.startBundled(androidWorkspace: Host.isAndroid ? workspace : null);
+        : await AppServerClient.startBundled(androidWorkspace: Host.isAndroid ? workspace : null, deviceToken: deviceToken);
     // the app's own settings are the table `gui` of the command line's file, its tokens the command line's
     // secrets (the browser never gets a secret from `ainum web`: it keeps its own)
     final settings = await SettingsStore.load(
@@ -457,7 +461,67 @@ class AppController extends ChangeNotifier {
     providers.addListener(app._syncAvailability);
     app._syncAvailability();
     unawaited(app._start());
+    if (deviceToken != null && server != null) unawaited(app._startDeviceApi(deviceToken));
     return app;
+  }
+
+  /// The device model as an OpenAI-compatible API on 127.0.0.1, for the command line the app carries
+  /// (Android). Null until it runs.
+  DeviceModelApi? deviceApi;
+
+  /// The provider table last written for [deviceApi], so it is written again only when it changes.
+  String? _deviceTable;
+
+  static const _deviceApiPortKey = 'deviceApi.port';
+
+  /// Starts [deviceApi] with [token] (the one the command line was started with), on the port it had
+  /// before when that is free, and writes its provider table into the command line's settings.
+  Future<void> _startDeviceApi(String token) async {
+    final local = engine.local;
+    final api = DeviceModelApi(
+      engine: local,
+      lease: _lease,
+      // the model in memory answers; the others are listed so a client can see what the device has
+      models: () => [
+        for (final f in models.installed)
+          DeviceModelInfo(_modelId(f), loaded: f.path == models.loadedPath),
+      ],
+      // the engine held another conversation's prompt: the app's own saved cache no longer matches it
+      onBusyChanged: (busy) {
+        if (busy) _kvOwner = null;
+      },
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await api.start(port: prefs.getInt(_deviceApiPortKey), token: token);
+      final port = api.port;
+      if (port != null) await prefs.setInt(_deviceApiPortKey, port);
+    } catch (e) {
+      debugPrint('device model API: $e');
+      return;
+    }
+    deviceApi = api;
+    models.addListener(_syncDeviceApiTable);
+    await _syncDeviceApiTable();
+  }
+
+  /// The model name a file is listed under (its name without the extension).
+  static String _modelId(File f) {
+    final name = f.uri.pathSegments.last;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  /// Writes [deviceApi]'s provider table (with the context the model in memory was loaded with) into the
+  /// command line's settings when it changed.
+  Future<void> _syncDeviceApiTable() async {
+    final url = deviceApi?.baseUrl;
+    if (url == null) return;
+    final table = DeviceModelApi.cliProviderTable(url, contextTokens: models.loadedWith?.contextLength ?? 0);
+    final text = jsonEncode(table);
+    if (text == _deviceTable) return;
+    _deviceTable = text;
+    await providers.setCliProviderTable(table);
   }
 
   late final _http = packageHttpGet(
@@ -1970,6 +2034,8 @@ class AppController extends ChangeNotifier {
       session.chat.removeListener(_syncForeground);
     }
     unawaited(foreground.stop());
+    models.removeListener(_syncDeviceApiTable);
+    unawaited(deviceApi?.stop());
     providers.removeListener(_applyProvider);
     unawaited(preview.dispose());
     updates.dispose();

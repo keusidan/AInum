@@ -24,7 +24,7 @@ abstract interface class AppServerLink {
 }
 
 /// The version of the messages this app speaks; the command line says its own in `initialize`.
-const appServerProtocol = 2;
+const appServerProtocol = 3;
 
 /// The command line could not be reached, or did not answer as it should.
 class AppServerException implements Exception {
@@ -209,9 +209,10 @@ class AppServerClient {
     Map<String, String>? environment,
     Directory? androidWorkspace,
     String? androidLibraryDir,
+    String? deviceToken,
   }) async {
     if (Host.web || Host.inFlutterTest) return null;
-    if (Host.isAndroid) return _startOnAndroid(androidWorkspace, androidLibraryDir ?? await _nativeLibraryDir());
+    if (Host.isAndroid) return _startOnAndroid(androidWorkspace, androidLibraryDir ?? await _nativeLibraryDir(), deviceToken);
     if (!Host.isDesktop) return null;
     final env = environment ?? Platform.environment;
     final override = env['AINUM_APP_SERVER'] ?? '';
@@ -238,7 +239,7 @@ class AppServerClient {
     }
   }
 
-  static Future<AppServerClient?> _startOnAndroid(Directory? workspace, String? libraryDir) async {
+  static Future<AppServerClient?> _startOnAndroid(Directory? workspace, String? libraryDir, String? deviceToken) async {
     if (workspace == null || libraryDir == null || libraryDir.isEmpty) return null;
     final path = '$libraryDir/libainum_native.so';
     // only the arm64 APK carries it (an x86_64 emulator, or a dry-run build, keeps using the file directly)
@@ -249,17 +250,19 @@ class AppServerClient {
     } catch (_) {
       // it then says itself what it cannot open
     }
-    return _startAt(path, environment: androidEnvironment(home.path));
+    return _startAt(path, environment: androidEnvironment(home.path, deviceToken: deviceToken));
   }
 
   /// What the Android copy of the command line is started with: the Linux environment's home, the secrets
   /// file (an Android phone has no key store the command line can use; the copy inside proot uses the same
-  /// file), and the sign that the app updates it.
+  /// file), the sign that the app updates it, and the token of the device model's local API ([deviceToken],
+  /// the secret of the provider `device`; it is never written to the secrets file).
   @visibleForTesting
-  static Map<String, String> androidEnvironment(String home) => {
+  static Map<String, String> androidEnvironment(String home, {String? deviceToken}) => {
         'HOME': home,
         'AINUM_SECRET_BACKEND': 'file',
         'AINUM_BUNDLED': 'android',
+        if (deviceToken != null && deviceToken.isNotEmpty) 'AINUM_SECRET_DEVICE': deviceToken,
       };
 
   static Future<AppServerClient> _startAt(String path, {Map<String, String>? environment}) async {

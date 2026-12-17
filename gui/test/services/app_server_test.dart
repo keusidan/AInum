@@ -373,6 +373,9 @@ void main() {
       'AINUM_SECRET_BACKEND': 'file',
       'AINUM_BUNDLED': 'android',
     });
+    // the device model's local API: its token is the command line's secret of the provider `device`
+    expect(AppServerClient.androidEnvironment('/data/ws/home', deviceToken: 'tok-123')['AINUM_SECRET_DEVICE'], 'tok-123');
+    expect(AppServerClient.androidEnvironment('/data/ws/home', deviceToken: '').containsKey('AINUM_SECRET_DEVICE'), isFalse);
   });
 
   // The Android copy and the copy inside proot see one home (the app's workspace/home, /workspace/home

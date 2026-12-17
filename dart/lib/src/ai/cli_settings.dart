@@ -62,6 +62,10 @@ class CliSettings {
   /// The provider id of the on-device model: never a provider of the file.
   static const _localId = ProviderList.localId;
 
+  /// The provider id of the app's own local API for the device model (the Android app writes its table
+  /// for the command line; the app itself reaches the device model directly, so it does not list it).
+  static const deviceApiId = 'device';
+
   // ---------------------------------------------------------------------------------------------
   // Reading
   // ---------------------------------------------------------------------------------------------
@@ -100,7 +104,7 @@ class CliSettings {
     final seen = <String>{};
     for (final table in _providerTables) {
       final id = table['id'];
-      if (id is! String || id.trim().isEmpty || id == _localId) continue;
+      if (id is! String || id.trim().isEmpty || id == _localId || id == deviceApiId) continue;
       if (!seen.add(id)) continue;
       final config = providerFromCli(table, base: byId[id]);
       if (config.baseUrl.trim().isEmpty) continue;
@@ -206,6 +210,22 @@ class CliSettings {
         config,
         existing: (tables[at] as Map).cast<String, dynamic>(),
       );
+    }
+    _doc['providers'] = tables;
+  }
+
+  /// Replaces the provider table with [table]'s `id` where it stands in the file, or adds it at the end,
+  /// as it is (a table written for the command line, such as the device model's local API).
+  void upsertProviderTable(Map<String, dynamic> table) {
+    final tables = [
+      if (_doc['providers'] is List) ...(_doc['providers'] as List),
+    ];
+    final copy = _withoutNulls(_copy(table));
+    final at = tables.indexWhere((t) => t is Map && t['id'] == table['id']);
+    if (at < 0) {
+      tables.add(copy);
+    } else {
+      tables[at] = copy;
     }
     _doc['providers'] = tables;
   }

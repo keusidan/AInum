@@ -229,8 +229,13 @@ class DeviceModelApi {
   /// when something else has used the model).
   void forgetEngineState() => _engineKey = null;
 
-  String _newToken() {
-    final bytes = List<int>.generate(32, (_) => _random.nextInt(256));
+  String _newToken() => newToken(_random);
+
+  /// A new token for [start] (32 random bytes), for a client that has to be given it before the API
+  /// runs (the command line is started with it).
+  static String newToken([Random? random]) {
+    final r = random ?? Random.secure();
+    final bytes = List<int>.generate(32, (_) => r.nextInt(256));
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
