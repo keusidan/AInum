@@ -8,6 +8,7 @@ import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
 import 'package:arce_ai/ui/shell_parts.dart';
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/widgets.dart' show ArceIcon;
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -125,7 +126,7 @@ void main() {
       expect(find.byKey(const ValueKey('history-search')), findsOneWidget);
       expect(find.text('りんごの話'), findsOneWidget);
       expect(find.text('明日の天気'), findsOneWidget);
-      expect(find.descendant(of: drawer, matching: find.text('消去')), findsNWidgets(2), reason: 'every width: 消去 is on the rows of the history');
+      expect(find.descendant(of: drawer, matching: find.text('消去')), findsNothing, reason: 'no delete button on the rows: a long press shows it');
       expect(find.byKey(const ValueKey('drawer-all')), findsOneWidget);
       for (final key in ['drawer-artifacts', 'drawer-models']) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: 'the menu bar has these pages');
@@ -205,17 +206,21 @@ void main() {
       expect(app.settings.value.theme, ThemeMode.light);
     });
 
-    testWidgets('phone: each row has 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
+    testWidgets('phone: a long press on a row shows 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
       final app = await _open(tester, const Size(390, 844), saved: ['りんごの話', '明日の天気']);
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       final ids = [for (final m in app.conversations) m.id];
       expect(ids, hasLength(2));
       for (final id in ids) {
-        expect(find.byKey(ValueKey('history-clear-$id')), findsOneWidget);
-        expect(tester.getSize(find.byKey(ValueKey('history-clear-$id'))).height, greaterThanOrEqualTo(44));
+        expect(find.byKey(ValueKey('history-clear-$id')), findsNothing, reason: 'hidden until a long press');
       }
 
+      await tester.longPress(find.byKey(ValueKey('history-row-${ids.first}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('history-clear-${ids.first}')), findsOneWidget);
+      expect(tester.getSize(find.byKey(ValueKey('history-clear-${ids.first}'))).height, greaterThanOrEqualTo(44));
+      expect(app.chat.state.messages, isEmpty, reason: 'a long press does not open the conversation');
       await tester.tap(find.byKey(ValueKey('history-clear-${ids.first}')));
       await tester.pumpAndSettle();
       expect(find.text('この会話を消去しますか？'), findsOneWidget);
@@ -223,6 +228,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(app.conversations, hasLength(2), reason: 'nothing is deleted without a yes');
 
+      await tester.longPress(find.byKey(ValueKey('history-row-${ids.first}')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('history-clear-${ids.first}')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('confirm-clear')));
@@ -234,7 +241,7 @@ void main() {
   });
 
   group('消去 in the history (desktop)', () {
-    testWidgets('the header has no 消去; each row of the history has it, which asks first and deletes the open conversation too', (tester) async {
+    testWidgets('the header has no 消去; a right click on a row of the history shows it, which asks first and deletes the open conversation too', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
@@ -244,7 +251,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
       final id = app.conversations.first.id;
+      final row = find.byKey(ValueKey('history-row-$id'));
       final clear = find.byKey(ValueKey('history-clear-$id'));
+      expect(clear, findsNothing);
+      await tester.tap(row, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
       expect(clear, findsOneWidget);
       await tester.tap(clear);
       await tester.pumpAndSettle();
@@ -255,6 +266,8 @@ void main() {
       expect(app.conversations, hasLength(1));
       expect(app.chat.state.messages, isNotEmpty);
 
+      await tester.tap(row, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
       await tester.tap(clear);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('confirm-clear')));
