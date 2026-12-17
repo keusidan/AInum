@@ -381,7 +381,6 @@ pub async fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
@@ -552,6 +551,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_zip_is_unpacked_too() {
+        use std::io::Write;
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (name, data) in [("AInum.exe", &b"exe"[..]), ("data/flutter_assets/version.json", br#"{"version":"2.2.0"}"#)] {
             w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
