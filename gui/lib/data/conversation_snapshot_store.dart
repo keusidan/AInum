@@ -180,6 +180,8 @@ class ConversationSnapshotStore {
       message['role'] == 'assistant' ? MessageRole.assistant : MessageRole.user,
       parts,
       agentId: message['agent'] as String?,
+      providerId: message['providerId'] as String?,
+      modelId: message['modelId'] as String?,
       createdAt: _timeOf(message),
       finishReason: interrupted ? interruptedFinishReason : message['finish'] as String?,
     );

@@ -206,7 +206,7 @@ class ConversationDatabase {
           final messages = (snapshot['messages'] as List).cast<Map<String, Object?>>();
           final title = s.title.trim().isNotEmpty ? s.title.trim() : ConversationSnapshotStore.titleOf(messages);
           if (_db.conversation(change.id)?.title != title) store.rename(change.id, title);
-          if (s.display != null) _db.setModelRef(change.id, s.modelRef);
+          if (s.knowsModelRef) _db.setModelRef(change.id, s.modelRef);
           _db.setUpdatedAt(change.id, change.modified);
           changed.add(change.id);
         }

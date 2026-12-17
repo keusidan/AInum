@@ -282,7 +282,12 @@ struct TurnRequest {
     input: String,
     images: Vec<String>,
     model: Option<String>,
+    /// whether the conversation keeps [Self::model] as its own (`keepModel`, true when left out); false
+    /// runs this turn with it but records that the conversation keeps none, so it follows the model in use
+    keep_model: bool,
     agent: Option<String>,
+    /// whether the model thinks in this turn (`thinking`); left out, the settings say
+    thinking: Option<bool>,
     cwd: PathBuf,
     /// the model `turn/started` names when the reply ends before choosing one
     shown_model: String,
@@ -367,6 +372,16 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
         Some(Value::String(m)) => Some(model_reference(m).ok_or_else(|| bad(format!("model \"{m}\" is not provider/model")))?),
         Some(_) => return Err(bad("model must be a text")),
     };
+    let keep_model = match params.get("keepModel") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("keepModel must be true or false")),
+    };
+    let thinking = match params.get("thinking") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(bad("thinking must be true or false")),
+    };
     let cwd = match params.get("cwd") {
         None | Some(Value::Null) => None,
         Some(Value::String(d)) => Some(d.as_str()),
@@ -382,7 +397,7 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
             return Err(bad(format!("provider {pid} does not exist")));
         }
     }
-    Ok(TurnRequest { session, mode, input, images, model, agent, cwd, shown_model })
+    Ok(TurnRequest { session, mode, input, images, model, keep_model, agent, thinking, cwd, shown_model })
 }
 
 /// `turn/start`: lets the turn in, answers `{turnId}` and runs it on its own task.
@@ -408,14 +423,17 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
             Err(e) => (Outcome::Failed(format!("cannot open the session: {e}")), RunMeter::default()),
             Ok(c) => {
                 c.steer = run.steer.clone();
-                let saved = (c.settings.model.clone(), c.settings.agent.clone());
+                let saved = (c.settings.model.clone(), c.settings.agent.clone(), c.settings.thinking);
                 if let Some(m) = &req.model {
                     c.settings.model = m.clone();
                 }
                 // the reply's record says which model the conversation keeps: the one asked for, or none
-                c.keep_model = Some(req.model.clone());
+                c.keep_model = Some(if req.keep_model { req.model.clone() } else { None });
                 if let Some(a) = &req.agent {
                     c.settings.agent = a.clone();
+                }
+                if let Some(t) = req.thinking {
+                    c.settings.thinking = t;
                 }
                 let start = match req.mode {
                     Mode::Send => Start::Send { input: &req.input, images: req.images.clone() },
@@ -423,7 +441,7 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                     Mode::Continue => Start::Continue,
                 };
                 let outcome = c.start(start, run.cancel.clone()).await;
-                (c.settings.model, c.settings.agent) = saved;
+                (c.settings.model, c.settings.agent, c.settings.thinking) = saved;
                 c.keep_model = None;
                 c.ui = Arc::new(QuietUi);
                 c.steer = Steer::default();

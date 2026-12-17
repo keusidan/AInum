@@ -607,6 +607,8 @@ async fn turn_start_checks_its_params() {
     assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "model": "no-slash"})).await));
     assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "agent": "nobody"})).await));
     assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "mode": "again"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "keepModel": "no"})).await));
+    assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "thinking": "yes"})).await));
     assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "images": ["http://a/b.png"]})).await));
     assert!(bad(&c.call("turn/start", json!({"sessionId": "ok", "input": "x", "cwd": "/no/such/folder"})).await));
     assert!(bad(&c.call("session/compact", json!({"sessionId": "missing"})).await));
@@ -733,7 +735,7 @@ async fn a_model_picks_the_agent_when_the_words_leave_it_open() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_turn_records_who_answered_and_what_it_used() {
-    let m = model(vec![text_reply("Hello there"), text_reply("Again")]).await;
+    let m = model(vec![text_reply("Hello there"), text_reply("Again"), text_reply("Third")]).await;
     let home = Home::new(&m.url);
     let reg = Registry::new(home.paths());
     let mut c = Client::new(reg.clone(), home.paths());
@@ -742,8 +744,12 @@ async fn each_turn_records_who_answered_and_what_it_used() {
     let agent = notes[0]["params"]["agent"].as_str().unwrap().to_string();
     let turn = c.start(json!({"sessionId": "r1", "input": "more", "model": "fake/m1"})).await;
     c.turn(&turn).await;
+    // a model for this turn only: the conversation keeps none
+    let turn = c.start(json!({"sessionId": "r1", "input": "once", "model": "fake/m1", "keepModel": false})).await;
+    c.turn(&turn).await;
     let replies = home.replies("r1");
-    assert_eq!(replies.len(), 2);
+    assert_eq!(replies.len(), 3);
+    assert_eq!(replies[2].model_ref, Some(None));
     let first = &replies[0];
     assert_eq!((first.turn, first.status.as_str(), first.error.as_deref()), (1, "completed", None));
     assert_eq!((first.provider.as_str(), first.model.as_str()), ("fake", "m1"));
@@ -760,11 +766,11 @@ async fn each_turn_records_who_answered_and_what_it_used() {
     // each comes after its turn's messages, and says `ref` even when it is null
     let lines = home.lines("r1");
     let kinds: Vec<&str> = lines.iter().map(|l| l["t"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["meta", "turn", "title", "msg", "msg", "reply", "turn", "msg", "msg", "reply"]);
+    assert_eq!(kinds, ["meta", "turn", "title", "msg", "msg", "reply", "turn", "msg", "msg", "reply", "turn", "msg", "msg", "reply"]);
     assert!(lines[5].as_object().unwrap().contains_key("ref") && lines[5]["ref"].is_null(), "{}", lines[5]);
     assert_eq!(lines[5]["usage"]["input_tokens"], 10);
     // the session reads as before
-    assert_eq!(home.session("r1").history.len(), 4);
+    assert_eq!(home.session("r1").history.len(), 6);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -796,4 +802,26 @@ async fn the_model_written_title_follows_title_max_chars() {
     let bodies = m.bodies();
     assert_eq!(bodies.len(), 2);
     assert!(bodies[1].to_string().contains("At most 25 characters"), "{}", bodies[1]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_can_say_whether_the_model_thinks() {
+    let m = model(vec![text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let settings = format!(
+        "model = \"fake|m1\"\nthinking = false\neffort = 0.5\n[[providers]]\nid = \"fake\"\nbase_url = \"{}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n[providers.models.thinking]\nformat = \"deepseek\"\nmanual = true\n[gui]\nautoTitle = false\naiAgentSelection = false\n",
+        m.url
+    );
+    std::fs::write(home.paths().config_dir.join("settings.toml"), settings).unwrap();
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "t", "input": "hi", "cwd": home.work(), "thinking": true})).await;
+    c.turn(&turn).await;
+    // the next turn says nothing, so the settings decide again
+    let turn = c.start(json!({"sessionId": "t", "input": "again", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    let bodies = m.bodies();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["thinking"]["type"], "enabled", "{}", bodies[0]);
+    assert_eq!(bodies[1]["thinking"]["type"], "disabled", "{}", bodies[1]);
 }

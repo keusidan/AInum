@@ -277,6 +277,8 @@ class AppController extends ChangeNotifier {
     final agent = settings.value.agentOverride.trim();
     return CliTurnOptions(
       model: model,
+      // only a conversation that chose its own model keeps it; the others follow the model in use
+      keepModel: session.modelRef != null,
       agent: agent.isEmpty ? null : agent,
       // the command line on Android sees the workspace as /workspace
       cwd: Host.isAndroid ? (workspaceDirectory == null ? null : '/workspace') : workspaceDirectory?.path,

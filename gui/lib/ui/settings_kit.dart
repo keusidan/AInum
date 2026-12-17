@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../ai/model_tree.dart';
 import '../core/coding_plan.dart';
 import '../services/app_controller.dart';
+import '../services/cli_permissions.dart';
 import '../services/host.dart';
 import '../services/settings.dart';
 import 'arce_text_field.dart';
@@ -21,12 +22,22 @@ typedef SettingsEdit = void Function(AppSettings Function(AppSettings) change);
 /// whether it differs from the default (the dot) and put it back (the reset). The row copy rules are held here
 /// too: a title of at most 12 characters, a note of one short line, and the rest in the (i).
 class SettingsRows {
-  SettingsRows(this.s, this.set) : _json = s.toJson();
+  /// [commandLine]: the app's chats run on the command line, so the settings it keeps itself
+  /// ([CliPermissions]) have its defaults.
+  SettingsRows(this.s, this.set, {bool commandLine = false})
+      : _json = s.toJson(),
+        _defaults = commandLine ? _cliDefaults : _appDefaults;
 
   final AppSettings s;
   final SettingsEdit set;
   final Map<String, Object?> _json;
-  static final Map<String, Object?> _defaults = const AppSettings().toJson();
+  final Map<String, Object?> _defaults;
+  static final Map<String, Object?> _appDefaults = const AppSettings().toJson();
+  static final Map<String, Object?> _cliDefaults = AppSettings(
+    shellConfirm: CliPermissions.defaults.shellConfirm,
+    shellConfirmAfterExternal: CliPermissions.defaults.afterExternal,
+    titleMaxChars: CliPermissions.defaults.titleMaxChars,
+  ).toJson();
 
   /// Whether [key] differs from the default.
   bool modified(String key) => jsonEncode(_json[key]) != jsonEncode(_defaults[key]);

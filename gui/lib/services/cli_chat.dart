@@ -29,9 +29,13 @@ abstract final class CliApprovalChoice {
 /// agent id or `auto`), and the folder the command line works in. A null leaves the command line's own
 /// choice.
 class CliTurnOptions {
-  const CliTurnOptions({this.model, this.agent, this.cwd});
+  const CliTurnOptions({this.model, this.keepModel = true, this.agent, this.cwd});
 
   final String? model;
+
+  /// Whether the conversation keeps [model] as its own; false runs the turn with it while the
+  /// conversation goes on following the model in use.
+  final bool keepModel;
   final String? agent;
   final String? cwd;
 }
@@ -361,7 +365,10 @@ class CliChatController extends ChatController {
         input: input,
         images: images,
         model: options.model,
+        keepModel: options.keepModel,
         agent: options.agent,
+        // the chat's thinking switch; the command line still weighs it against its effort setting
+        thinking: state.thinkingEnabled,
         mode: mode,
         cwd: options.cwd,
       );

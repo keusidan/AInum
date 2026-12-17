@@ -168,6 +168,16 @@ void main() {
       });
       await client.startTurn('abc', mode: TurnMode.resume);
       expect(server.callsOf('turn/start').last['params'], {'sessionId': 'abc', 'mode': 'continue'});
+      // a conversation that follows the model in use says so; the thinking switch goes as it is
+      await client.startTurn('abc', input: 'x', model: 'groq|llama', keepModel: false, thinking: false);
+      expect(server.callsOf('turn/start').last['params'], {
+        'sessionId': 'abc',
+        'input': 'x',
+        'model': 'groq|llama',
+        'keepModel': false,
+        'thinking': false,
+        'mode': 'send',
+      });
       expect(await client.steerTurn('abc', 'also this'), isTrue);
       expect(await client.interruptTurn('abc'), isTrue);
       final active = await client.activeTurns();
@@ -220,6 +230,7 @@ void main() {
         'input': 'Hi',
         'model': 'p|m',
         'agent': 'coding',
+        'thinking': true,
         'mode': 'send',
       });
       expect(c.isRunning, isTrue);
@@ -395,7 +406,7 @@ void main() {
 
       final resumed = c.continueReply();
       await _settle();
-      expect(server.callsOf('turn/start').last['params'], {'sessionId': 'abc', 'mode': 'continue'});
+      expect(server.callsOf('turn/start').last['params'], {'sessionId': 'abc', 'thinking': true, 'mode': 'continue'});
       server
         ..event('abc', 't2', 'turn/text', {'delta': 'part two'})
         ..event('abc', 't2', 'turn/completed', {'status': 'completed', 'meter': {}});
@@ -406,7 +417,7 @@ void main() {
 
       final again = c.regenerate();
       await _settle();
-      expect(server.callsOf('turn/start').last['params'], {'sessionId': 'abc', 'mode': 'regenerate'});
+      expect(server.callsOf('turn/start').last['params'], {'sessionId': 'abc', 'thinking': true, 'mode': 'regenerate'});
       expect(c.state.messages, hasLength(1));
       server
         ..event('abc', 't3', 'turn/text', {'delta': 'New'})

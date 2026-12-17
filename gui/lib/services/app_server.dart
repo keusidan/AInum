@@ -215,7 +215,9 @@ class AppServerClient {
     String input = '',
     List<String> images = const [],
     String? model,
+    bool keepModel = true,
     String? agent,
+    bool? thinking,
     TurnMode mode = TurnMode.send,
     String? cwd,
   }) async {
@@ -224,7 +226,9 @@ class AppServerClient {
       if (mode == TurnMode.send) 'input': input,
       if (mode == TurnMode.send && images.isNotEmpty) 'images': images,
       if (model != null && model.isNotEmpty) 'model': model,
+      if (model != null && model.isNotEmpty && !keepModel) 'keepModel': false,
       if (agent != null && agent.isNotEmpty) 'agent': agent,
+      'thinking': ?thinking,
       'mode': switch (mode) {
         TurnMode.send => 'send',
         TurnMode.regenerate => 'regenerate',

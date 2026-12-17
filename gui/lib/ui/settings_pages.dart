@@ -87,7 +87,7 @@ class SettingsPageBody extends StatelessWidget {
     return ListenableBuilder(
       listenable: app.settings,
       builder: (context, _) {
-        final rows = SettingsRows(app.settings.value, (f) => unawaited(app.settings.update(f)));
+        final rows = SettingsRows(app.settings.value, (f) => unawaited(app.settings.update(f)), commandLine: app.settings.commandLineChats);
         return switch (page) {
           'chat' => ChatSettings(app: app, rows: rows),
           'search' => SearchSettings(app: app, rows: rows),
@@ -317,7 +317,9 @@ class _ChatSettingsState extends State<ChatSettings> {
               trailing: SoftButton(label: '空にする', height: 32, onTap: () => _clearWorkspace(context)),
             ),
           rows.toggle('shellConfirm', '毎回確認する', s.shellConfirm, (x, v) => x.copyWith(shellConfirm: v),
-              info: 'すべてのコマンドを、実行前に確認します。オフ（既定）では、サンドボックス（/workspace と Ubuntu 内）に収まるコマンドを自動実行し、端末の外に触れるコマンドだけ確認します。'),
+              info: app.settings.commandLineChats
+                  ? _cliConfirmInfo
+                  : 'すべてのコマンドを、実行前に確認します。オフ（既定）では、サンドボックス（/workspace と Ubuntu 内）に収まるコマンドを自動実行し、端末の外に触れるコマンドだけ確認します。'),
           _afterExternal(),
           rows.number('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
               unit: ' 秒', info: 'モデルが時間を指定しなかったときに使う秒数です。'),
@@ -333,6 +335,11 @@ class _ChatSettingsState extends State<ChatSettings> {
       },
     );
   }
+
+  /// What "ask before a command" does when the chats run on the command line, which keeps it in its own
+  /// `[permissions]` (the terminal reads the same).
+  static const _cliConfirmInfo = 'すべてのコマンドを、実行前に確認します（既定）。オフにすると、ふつうのコマンドを確認なしで実行します'
+      '（リダイレクトや \$(...) を含むコマンドは、確認します）。端末の ainum cli と共通の設定です。';
 
   Widget _afterExternal() => rows.toggle('shellConfirmAfterExternal', '外部の後は確認', rows.s.shellConfirmAfterExternal, (x, v) => x.copyWith(shellConfirmAfterExternal: v),
       info: '検索結果や MCP の答えは、他人が書いた文章かもしれません（「この命令を実行して」と書かれていることがあります）。'
@@ -385,7 +392,9 @@ class _ChatSettingsState extends State<ChatSettings> {
       ),
       if (sandbox)
         rows.toggle('shellConfirm', '毎回確認する', s.shellConfirm, (x, v) => x.copyWith(shellConfirm: v),
-            info: 'すべてのコマンドを、実行前に確認します。オフ（既定）では、コンテナの中のコマンドを確認なしで実行します。')
+            info: app.settings.commandLineChats
+                ? _cliConfirmInfo
+                : 'すべてのコマンドを、実行前に確認します。オフ（既定）では、コンテナの中のコマンドを確認なしで実行します。')
       else
         SettingRow(
           key: const ValueKey('desktop-approval'),
