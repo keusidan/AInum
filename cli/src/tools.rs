@@ -4,6 +4,20 @@
 //! Tools that talk to the user or change the CLI itself (`ask_user`, `update_plan`, `get_settings`,
 //! `update_settings`, `delegate`) and MCP tools are run by the controller; their definitions are here
 //! so the model sees one list.
+//!
+//! The tools the app has besides these (`get_weather`, `get_time`, `ci_status`, `show`, `add_provider`, and
+//! the app's search sources for `web_search`) are in the modules below and run through [`run_with`], which
+//! takes what they read from the settings and the secrets ([`Extras`]).
+
+pub mod app_ids;
+pub mod ci;
+pub mod provider_tool;
+pub mod search;
+pub mod show;
+#[cfg(test)]
+pub(crate) mod testserver;
+pub mod tz;
+pub mod weather;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -169,7 +183,41 @@ pub fn specs() -> Vec<ToolSpec> {
                 &["url"],
             ),
         ),
-        t("web_search", "Search the web. Returns titles, URLs and snippets.", obj(json!({ "query": {"type":"string"} }), &["query"])),
+        t(
+            "web_search",
+            "Search the web. Use only when the answer needs current or external information.",
+            obj(json!({ "query": {"type":"string"} }), &["query"]),
+        ),
+        t("get_weather", "Get the current weather for a city or place name.", obj(json!({ "location": {"type":"string"} }), &["location"])),
+        t(
+            "get_time",
+            "Get the current date and time. timezone is an IANA name such as Asia/Tokyo; omit it for the device time zone.",
+            obj(json!({ "timezone": {"type":"string"} }), &[]),
+        ),
+        t(
+            "ci_status",
+            "Read GitHub Actions of a repository (the working folder's GitHub repository unless repository says otherwise), read only. Without run_id it lists the newest runs of a branch (all branches when branch is omitted); with run_id it lists the jobs of that run, with the steps that failed. Use it to say whether a push is green on every platform, instead of asking the user to copy a log.",
+            obj(
+                json!({ "repository": {"type":"string"}, "branch": {"type":"string"}, "limit": {"type":"integer"}, "run_id": {"type":"integer"} }),
+                &[],
+            ),
+        ),
+        t(
+            "show",
+            "Show a page to the user inside the chat: a card with a button that opens it right there (it runs in a sandbox). Give exactly one of: html (a whole page, with its style and script written in it), svg (a picture), path (a file or a folder of the working folder: .html, .svg or a picture, or a folder that has an index.html; the style, script and pictures beside it are served too), or port (a program of this computer that serves a page on 127.0.0.1:port, 1024-65535, such as a web server or a viewer you started: a command of run_command ends when it returns, so what must keep running has to be started so that it keeps running). url_path is the address below the port (default /). title names the card. Use it to show what you made instead of asking the user to open it.",
+            obj(
+                json!({ "html": {"type":"string"}, "svg": {"type":"string"}, "path": {"type":"string"}, "port": {"type":"integer"}, "url_path": {"type":"string"}, "title": {"type":"string"} }),
+                &[],
+            ),
+        ),
+        t(
+            "add_provider",
+            "Add a new online provider with an OpenAI-compatible API (base_url is everything before /chat/completions, e.g. https://api.example.com/v1). The user is shown the name, address and models and the provider is saved only if they approve. It cannot change a provider that already exists, and it has no field for an API key: after it is added, tell the user to store the API key (on the app's settings screen, by choosing the provider, or with `ainum secrets set <id>` in a terminal).",
+            obj(
+                json!({ "name": {"type":"string"}, "base_url": {"type":"string"}, "models": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":provider_tool::MAX_MODELS}, "tools": {"type":"boolean"} }),
+                &["name", "base_url", "models"],
+            ),
+        ),
         t(
             "phone",
             "Operate a phone connected to this PC through adb (by USB, or over Wi-Fi as IP:5555). device names one of the devices `adb devices` lists (omit it when only one is connected; use action devices to see them). actions: devices lists the connected phones; screencap returns a screenshot saved to the working folder; tap taps at x,y (screen pixels, top-left origin); input types text; key presses a key by its adb keycode (82=Enter, 26=Power, 24=VolumeUp, 25=VolumeDown, 3=Home, 4=Back, 187=Menu, 224=Search, 217=Notification); shell runs one shell command on the phone and returns its output. The app runs the matching adb command on the PC with the user's own rights; nothing is sent to the phone except exactly this action.",
@@ -414,6 +462,35 @@ pub fn prepare(name: &str, a: &Map<String, Value>, env: &Env) -> Result<Prepared
             let q = need(a, "query")?;
             Ok(Prepared::new(ToolKind::Interaction, format!("\"{}\"", one_line(q, 80))))
         }
+        "get_weather" => {
+            let l = s(a, "location").map(str::trim).filter(|l| !l.is_empty()).ok_or("weather location is blank")?;
+            Ok(Prepared::new(ToolKind::Interaction, one_line(l, 80)))
+        }
+        "get_time" => {
+            let zone = s(a, "timezone").map(str::trim).filter(|z| !z.is_empty()).unwrap_or("local time");
+            Ok(Prepared::new(ToolKind::Interaction, one_line(zone, 80)))
+        }
+        // reads GitHub only, with a token the model never sees and cannot send elsewhere: nothing to approve
+        "ci_status" => {
+            ci::check(a)?;
+            let repo = s(a, "repository").map(str::trim).filter(|r| !r.is_empty()).unwrap_or("this repository");
+            let mut summary = repo.to_string();
+            if let Some(id) = a.get("run_id").and_then(Value::as_f64) {
+                summary.push_str(&format!(" run {}", id as i64));
+            } else if let Some(b) = s(a, "branch").map(str::trim).filter(|b| !b.is_empty()) {
+                summary.push_str(&format!(" ({b})"));
+            }
+            let mut prep = Prepared::new(ToolKind::Interaction, one_line(&summary, 100));
+            prep.subjects = vec![repo.to_string()];
+            Ok(prep)
+        }
+        // only puts a card in the reply: the page opens when the user presses its button
+        "show" => {
+            show::check(a)?;
+            Ok(Prepared::new(ToolKind::Interaction, one_line(&show::summary(a), 100)))
+        }
+        // a settings change: always shown to the user first
+        "add_provider" => Ok(provider_tool::prepare(&provider_tool::ProviderDraft::parse(a)?)),
         "phone" => {
             let action = need(a, "action")?;
             if !["devices", "screencap", "tap", "input", "key", "shell"].contains(&action) {
@@ -519,6 +596,106 @@ pub async fn run(name: &str, a: &Map<String, Value>, env: &Env<'_>) -> Output {
         "web_search" => web_search(a, env).await,
         "phone" => phone(a, env).await,
         other => Output::err(format!("there is no tool named {other}")),
+    }
+}
+
+/// What the tools of the app read besides [Env]: their settings, and the secrets they use.
+#[derive(Clone, Debug)]
+pub struct Extras {
+    pub search: search::SearchConfig,
+    pub weather: weather::WeatherConfig,
+    pub ci: ci::CiConfig,
+    pub show: show::ShowConfig,
+    /// the user's `settings.toml`, which `add_provider` adds to
+    pub settings_file: PathBuf,
+}
+
+impl Extras {
+    /// From the settings, the user's settings file as it is written ([user_doc]: the file as JSON, Null when
+    /// there is none), the working folder [cwd] (for the repository `ci_status` reads), the session's own
+    /// folder for pages ([pages_dir]), and [secret], which looks a secret's value up by id.
+    pub fn load(
+        settings: &Settings,
+        user_doc: &Value,
+        cwd: &Path,
+        pages_dir: PathBuf,
+        settings_file: PathBuf,
+        secret: &dyn Fn(&str) -> Option<String>,
+    ) -> Extras {
+        Extras {
+            search: search::SearchConfig::load(settings, user_doc, secret),
+            weather: weather::WeatherConfig::default(),
+            ci: ci::CiConfig::load(user_doc, cwd, secret),
+            show: show::ShowConfig::load(user_doc, pages_dir),
+            settings_file,
+        }
+    }
+}
+
+/// What [run_with] did.
+#[derive(Clone, Debug)]
+pub struct Ran {
+    pub out: Output,
+    /// a page to put on the user's screen (`show`): the app-server sends it as `turn/page`
+    pub page: Option<show::ShownPage>,
+    /// a provider that was added to the settings file (`add_provider`): the controller adds it to the
+    /// settings it holds, so it can be chosen at once
+    pub provider: Option<crate::provider::ProviderConfig>,
+}
+
+/// Runs a built-in tool that [prepare] accepted (and the user approved, when it asked): the app's tools
+/// here, every other one through [run].
+pub async fn run_with(name: &str, a: &Map<String, Value>, env: &Env<'_>, ex: &Extras) -> Ran {
+    let plain = |out: Output| Ran { out, page: None, provider: None };
+    match name {
+        "web_search" => {
+            let q = s(a, "query").unwrap_or("").trim();
+            if q.is_empty() {
+                return plain(Output::err("query is empty"));
+            }
+            plain(search::run(q, &ex.search, env.client).await)
+        }
+        "get_weather" => plain(weather::run_weather(s(a, "location").unwrap_or("").trim(), &ex.weather, env.client).await),
+        "get_time" => plain(weather::run_time(s(a, "timezone"), chrono::Utc::now())),
+        "ci_status" => plain(ci::run(a, &ex.ci, env.client).await),
+        "show" => {
+            let (out, page) = show::run(a, &ex.show, env.cwd, env.roots);
+            Ran { out, page, provider: None }
+        }
+        "add_provider" => {
+            let draft = match provider_tool::ProviderDraft::parse(a) {
+                Ok(d) => d,
+                Err(e) => return plain(Output::err(e)),
+            };
+            let others: Vec<String> = env.settings.providers.iter().map(|p| p.id.clone()).collect();
+            match provider_tool::add(&ex.settings_file, &draft, &others) {
+                Ok(id) => {
+                    let provider = crate::settings::read_toml(&ex.settings_file)
+                        .ok()
+                        .flatten()
+                        .and_then(|v| v.get("providers").and_then(Value::as_array).cloned())
+                        .and_then(|list| list.into_iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id.as_str())))
+                        .and_then(|p| serde_json::from_value(p).ok());
+                    Ran { out: provider_tool::answer(&draft, Ok(id)), page: None, provider }
+                }
+                Err(e) => plain(provider_tool::answer(&draft, Err(format!("the provider could not be saved: {e:#}")))),
+            }
+        }
+        _ => plain(run(name, a, env).await),
+    }
+}
+
+/// Whether [agent] is offered [tool], as the app offers its tools: the weather to the general chat, the
+/// time to the general chat and research, `add_provider`, `show` and `ci_status` to every agent (each
+/// when its setting is on), every other tool by the agent's own list.
+pub fn offered(agent: &crate::agents::Agent, tool: &str, ex: &Extras) -> bool {
+    match tool {
+        "get_weather" => agent.id == crate::agents::GENERAL.id,
+        "get_time" => agent.id == crate::agents::GENERAL.id || agent.id == crate::agents::RESEARCH.id,
+        "add_provider" | "ci_status" => true,
+        "show" => ex.show.enabled,
+        "web_search" => ex.search.enabled && agent.allows(tool),
+        _ => agent.allows(tool),
     }
 }
 
@@ -1036,73 +1213,14 @@ async fn phone(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     Output::ok(shown, format!("adb {action}"))
 }
 
+/// `web_search` from the command line's own settings alone (SearXNG and DuckDuckGo); [run_with] uses
+/// every source the settings name.
 async fn web_search(a: &Map<String, Value>, env: &Env<'_>) -> Output {
     let q = s(a, "query").unwrap_or("").trim();
     if q.is_empty() {
         return Output::err("query is empty");
     }
-    let max = env.settings.search.max_results.max(1);
-    let base = env.settings.search.searxng_url.trim().trim_end_matches('/');
-    let mut lines = vec![];
-    if !base.is_empty() {
-        let url = format!("{base}/search");
-        let r = env.client.get(&url).query(&[("q", q), ("format", "json")]).timeout(Duration::from_secs(20)).send().await;
-        match r {
-            Ok(r) if r.status().is_success() => {
-                if let Ok(v) = r.json::<Value>().await {
-                    for item in v["results"].as_array().into_iter().flatten().take(max) {
-                        lines.push(format!(
-                            "- {} — {}\n  {}",
-                            item["title"].as_str().unwrap_or(""),
-                            item["url"].as_str().unwrap_or(""),
-                            item["content"].as_str().unwrap_or("").trim()
-                        ));
-                    }
-                }
-            }
-            Ok(r) => return Output::err(format!("SearXNG returned HTTP {}", r.status().as_u16())),
-            Err(e) => return Output::err(format!("cannot reach SearXNG: {e}")),
-        }
-    } else {
-        let r = env
-            .client
-            .get("https://api.duckduckgo.com/")
-            .query(&[("q", q), ("format", "json"), ("no_html", "1"), ("skip_disambig", "1")])
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await;
-        match r {
-            Ok(r) if r.status().is_success() => {
-                if let Ok(v) = r.json::<Value>().await {
-                    if let Some(t) = v["AbstractText"].as_str().filter(|t| !t.is_empty()) {
-                        lines.push(format!(
-                            "- {} — {}\n  {t}",
-                            v["Heading"].as_str().unwrap_or(""),
-                            v["AbstractURL"].as_str().unwrap_or("")
-                        ));
-                    }
-                    let mut topics: Vec<&Value> = vec![];
-                    for t in v["RelatedTopics"].as_array().into_iter().flatten() {
-                        if t.get("Topics").is_some() {
-                            topics.extend(t["Topics"].as_array().into_iter().flatten());
-                        } else {
-                            topics.push(t);
-                        }
-                    }
-                    for t in topics.into_iter().take(max.saturating_sub(lines.len())) {
-                        lines.push(format!("- {}\n  {}", t["FirstURL"].as_str().unwrap_or(""), t["Text"].as_str().unwrap_or("")));
-                    }
-                }
-            }
-            Ok(r) => return Output::err(format!("the search returned HTTP {}", r.status().as_u16())),
-            Err(e) => return Output::err(format!("cannot reach the search: {e}")),
-        }
-        if lines.is_empty() {
-            lines.push("(no instant answer. Set search.searxng_url to a SearXNG instance to get regular search results)".into());
-        }
-    }
-    let n = lines.len();
-    Output { content: lines.join("\n"), ok: true, summary: format!("{n} results"), external: true }
+    search::run(q, &search::SearchConfig::from_settings(env.settings), env.client).await
 }
 
 #[cfg(test)]
@@ -1346,5 +1464,121 @@ mod tests {
         let t = format!("{}{}", "a".repeat(100), "b".repeat(100));
         let c = clip_middle(&t, 30);
         assert!(c.starts_with("aaaa") && c.ends_with("bbbb") && c.contains("170 characters"));
+    }
+
+    fn extras(dir: &Path) -> Extras {
+        Extras::load(&Settings::default(), &Value::Null, dir, dir.join("session/pages"), dir.join("settings.toml"), &|_| None)
+    }
+
+    #[test]
+    fn the_apps_tools_have_its_names_and_parameters() {
+        let all = specs();
+        let find = |n: &str| all.iter().find(|t| t.name == n).unwrap_or_else(|| panic!("{n} is missing")).clone();
+        assert_eq!(find("get_weather").parameters["required"], json!(["location"]));
+        assert_eq!(find("get_time").parameters["required"], json!([]));
+        assert_eq!(find("add_provider").parameters["required"], json!(["name", "base_url", "models"]));
+        assert_eq!(find("add_provider").parameters["properties"]["models"]["maxItems"], 20);
+        let show = find("show");
+        for k in ["html", "svg", "path", "port", "url_path", "title"] {
+            assert!(show.parameters["properties"].get(k).is_some(), "{k}");
+        }
+        let ci = find("ci_status");
+        assert_eq!(ci.parameters["properties"]["run_id"]["type"], "integer");
+        assert_eq!(find("web_search").description, "Search the web. Use only when the answer needs current or external information.");
+    }
+
+    #[test]
+    fn the_apps_tools_are_offered_to_the_agents_the_app_gives_them_to() {
+        use crate::agents::{ARTIFACT, CODING, FILE_ANALYSIS, GENERAL, RESEARCH};
+        let dir = tempfile::tempdir().unwrap();
+        let mut ex = extras(dir.path());
+        assert!(offered(&GENERAL, "get_weather", &ex) && offered(&GENERAL, "get_time", &ex));
+        assert!(!offered(&RESEARCH, "get_weather", &ex) && offered(&RESEARCH, "get_time", &ex));
+        assert!(!offered(&CODING, "get_weather", &ex) && !offered(&CODING, "get_time", &ex));
+        for a in [&GENERAL, &CODING, &RESEARCH, &ARTIFACT, &FILE_ANALYSIS] {
+            assert!(offered(a, "add_provider", &ex) && offered(a, "show", &ex) && offered(a, "ci_status", &ex), "{}", a.id);
+        }
+        assert!(offered(&RESEARCH, "web_search", &ex) && !offered(&ARTIFACT, "web_search", &ex));
+        ex.show.enabled = false;
+        ex.search.enabled = false;
+        assert!(!offered(&GENERAL, "show", &ex) && !offered(&RESEARCH, "web_search", &ex));
+        // every other tool goes by the agent's own list
+        assert_eq!(offered(&ARTIFACT, "run_command", &ex), ARTIFACT.allows("run_command"));
+    }
+
+    #[test]
+    fn approvals_follow_the_app() {
+        use crate::permissions::{Decision, PermissionState};
+        use crate::settings::PermissionMode;
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_path_buf();
+        let roots = vec![cwd.clone()];
+        let settings = Settings::default();
+        let book = Book::default();
+        let client = reqwest::Client::new();
+        let cancel = CancellationToken::new();
+        let env = env_for(&cwd, &roots, &settings, &book, &client, &cancel);
+        let calls = [
+            ("get_weather", json!({"location": "Tokyo"})),
+            ("get_time", json!({"timezone": "Asia/Tokyo"})),
+            ("get_time", json!({})),
+            ("ci_status", json!({"repository": "o/r", "branch": "dev"})),
+            ("show", json!({"html": "<p>x</p>", "title": "t"})),
+        ];
+        for mode in [PermissionMode::Ask, PermissionMode::Plan] {
+            let (perms, _) = PermissionState::new(mode, &settings.permissions, roots.clone(), true);
+            for (name, a) in &calls {
+                let prep = prepare(name, &args(a.clone()), &env).unwrap();
+                assert_eq!(perms.decide(name, prep.kind, &prep.subjects, prep.outside, prep.secret), Decision::Allow, "{name}");
+            }
+        }
+        // a provider is always shown first, whatever the mode
+        let a = args(json!({"name": "X", "base_url": "https://x.example/v1", "models": ["m"]}));
+        let prep = prepare("add_provider", &a, &env).unwrap();
+        assert_eq!(prep.kind, ToolKind::Settings);
+        assert!(prep.title.contains("プロバイダ「X」を追加する（URL: https://x.example/v1、モデル: m、ツール呼び出し: あり）"));
+        for mode in [PermissionMode::Ask, PermissionMode::Yolo, PermissionMode::AutoEdit] {
+            let (perms, _) = PermissionState::new(mode, &settings.permissions, roots.clone(), true);
+            assert!(matches!(perms.decide("add_provider", prep.kind, &prep.subjects, prep.outside, prep.secret), Decision::Ask(_)));
+        }
+        // what the app's parser refuses is refused before anything is asked
+        assert!(prepare("get_weather", &args(json!({"location": " "})), &env).is_err());
+        assert!(prepare("ci_status", &args(json!({"repository": "nope"})), &env).is_err());
+        assert!(prepare("show", &args(json!({"html": "a", "port": 3000})), &env).is_err());
+        assert!(prepare("add_provider", &args(json!({"name": "X", "base_url": "file:///x", "models": ["m"]})), &env).is_err());
+    }
+
+    #[tokio::test]
+    async fn run_with_shows_pages_and_adds_providers() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        let roots = vec![cwd.clone()];
+        let settings = Settings::default();
+        let book = Book::default();
+        let client = reqwest::Client::new();
+        let cancel = CancellationToken::new();
+        let env = env_for(&cwd, &roots, &settings, &book, &client, &cancel);
+        let ex = extras(&cwd);
+        let ran = run_with("show", &args(json!({"svg": "<svg></svg>", "title": "Logo"})), &env, &ex).await;
+        assert!(ran.out.ok);
+        let page = ran.page.unwrap();
+        assert!(page.path.unwrap().starts_with(cwd.join("session/pages")));
+        assert!(ran.provider.is_none());
+        let ran = run_with(
+            "add_provider",
+            &args(json!({"name": "Example", "base_url": "https://api.example.com/v1", "models": ["m1"]})),
+            &env,
+            &ex,
+        )
+        .await;
+        assert!(ran.out.ok, "{}", ran.out.content);
+        let p = ran.provider.unwrap();
+        assert_eq!((p.id.as_str(), p.base_url.as_str(), p.models[0].id.as_str()), ("example", "https://api.example.com/v1", "m1"));
+        let ran = run_with("get_time", &args(json!({})), &env, &ex).await;
+        assert!(ran.out.content.starts_with("Current time: "));
+        // the other tools still run as before
+        std::fs::write(cwd.join("a.txt"), "hello").unwrap();
+        let ran = run_with("read_file", &args(json!({"path": "a.txt"})), &env, &ex).await;
+        assert!(ran.out.content.contains("hello"));
     }
 }
