@@ -156,6 +156,9 @@ pub async fn build_with(
         gui,
         defer_title: false,
         pending_title: None,
+        thinking_secs: 0.0,
+        answering: String::new(),
+        keep_model: None,
     };
     c.reload_instructions();
     Ok(c)

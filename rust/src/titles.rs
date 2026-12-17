@@ -20,9 +20,6 @@ pub const TIMEOUT: Duration = Duration::from_secs(45);
 /// think still needs room.
 pub const MAX_TOKENS: u32 = 1024;
 
-/// The title the app uses when none is set (`titleMaxChars`).
-pub const DEFAULT_MAX_CHARS: usize = 30;
-
 /// What the model is told. It answers with the title only.
 pub fn instruction(max_chars: usize) -> String {
     format!(

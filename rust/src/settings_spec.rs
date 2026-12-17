@@ -388,7 +388,8 @@ pub struct Settings {
     pub secret_hosts: BTreeMap<String, Vec<String>>,
     /// secrets the model may not use (by id)
     pub secrets_off_for_model: Vec<String>,
-    /// the title of a session: the first words of its first message, at most this many characters
+    /// how long a session's title may be, in characters: the first words of its first message, and the
+    /// title a model writes once the first reply is there
     pub title_max_chars: usize,
 }
 

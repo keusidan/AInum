@@ -37,6 +37,57 @@ pub enum Record {
     Turn {
         n: u32,
     },
+    /// how a reply ended (see [ReplyRecord]); written once per turn, after the turn's messages
+    Reply(ReplyRecord),
+}
+
+/// What one reply was, written when its turn ends: who answered, how long the model thought, what the
+/// reply used and how it ended. A reader puts it on the reply of turn [turn](ReplyRecord::turn) (the
+/// messages after the `turn` record of that number). Older readers skip it as a kind they do not know.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReplyRecord {
+    /// the turn the reply belongs to: the `n` of the `turn` record written when it began
+    pub turn: u32,
+    /// when the turn began and ended (RFC 3339, as the meta record's `created`)
+    pub started: String,
+    pub ended: String,
+    /// `completed`, `interrupted` or `failed`, as `turn/completed` says
+    pub status: String,
+    /// what went wrong, for a failed reply
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// the provider and model that answered last (a fallback may have replaced the first one)
+    pub provider: String,
+    pub model: String,
+    /// the model the conversation keeps, as the app asked for it (`provider|model`); null: it follows
+    /// the model in use. Left out when nothing said (a reply in the terminal), so a reader keeps what it had.
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none", deserialize_with = "stated")]
+    pub model_ref: Option<Option<String>>,
+    /// the agent's id and its name
+    pub agent: String,
+    pub agent_name: String,
+    /// how long the model thought, in seconds, over every request of the reply
+    pub thinking_secs: f64,
+    pub usage: ReplyUsage,
+}
+
+/// What a reply used (the `meter` of `turn/completed`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReplyUsage {
+    pub requests: u32,
+    pub developer_requests: u32,
+    pub tools: u32,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    /// left out when no provider said
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u64>,
+    pub ms: u64,
+}
+
+/// A value that is there (null or not) as `Some`; a missing one stays `None` through `default`.
+fn stated<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -144,7 +195,7 @@ impl Session {
                 Record::Replace { history } => s.history = history,
                 Record::Title { title } => s.title = title,
                 Record::Turn { n } => s.turn = n,
-                Record::Meta { .. } => {}
+                Record::Meta { .. } | Record::Reply(_) => {}
             }
         }
         // a reply cut off in the middle may have left calls without results: drop the dangling tail
@@ -216,6 +267,11 @@ impl Session {
     pub fn set_title(&mut self, title: &str) -> Result<()> {
         self.title = title.to_string();
         self.append(&Record::Title { title: title.to_string() })
+    }
+
+    /// Notes how the reply of a turn ended (see [ReplyRecord]).
+    pub fn record_reply(&self, reply: &ReplyRecord) -> Result<()> {
+        self.append(&Record::Reply(reply.clone()))
     }
 
     pub fn next_turn(&mut self) -> Result<u32> {
@@ -448,6 +504,44 @@ mod tests {
         assert!(!s.reload_if_changed().unwrap());
         assert_eq!(Session::open(dir.path(), &s.id).unwrap().history.len(), 4);
         assert_eq!(list(dir.path())[0].messages, 4);
+    }
+
+    #[test]
+    fn reply_records_round_trip_and_leave_the_conversation_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Session::create(dir.path(), Path::new("/w"), "p|m", false).unwrap();
+        s.next_turn().unwrap();
+        s.push(Message::user("hi")).unwrap();
+        let mut reply = ReplyRecord {
+            turn: 1,
+            started: "2026-12-17T21:00:00+09:00".into(),
+            ended: "2026-12-17T21:00:05+09:00".into(),
+            status: "completed".into(),
+            provider: "p".into(),
+            model: "m".into(),
+            agent: "general".into(),
+            agent_name: "General Chat".into(),
+            thinking_secs: 1.5,
+            usage: ReplyUsage { requests: 1, input_tokens: 10, output_tokens: 3, cached_tokens: Some(4), ms: 5000, ..Default::default() },
+            ..Default::default()
+        };
+        // not said, null and a model: three different records
+        let said = |r: &ReplyRecord| serde_json::to_value(Record::Reply(r.clone())).unwrap();
+        assert!(said(&reply).get("ref").is_none());
+        reply.model_ref = Some(None);
+        assert!(said(&reply)["ref"].is_null() && said(&reply).as_object().unwrap().contains_key("ref"));
+        for r in [None, Some(None), Some(Some("p|m".to_string()))] {
+            reply.model_ref = r;
+            let line = serde_json::to_string(&Record::Reply(reply.clone())).unwrap();
+            assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), Record::Reply(reply.clone()), "{line}");
+        }
+        assert_eq!(said(&reply)["t"], "reply");
+        assert_eq!(said(&reply)["usage"]["cached_tokens"], 4);
+        s.record_reply(&reply).unwrap();
+        let back = Session::open(dir.path(), &s.id).unwrap();
+        assert_eq!(back.history, vec![Message::user("hi")]);
+        assert_eq!(back.turn, 1);
+        assert_eq!(list(dir.path())[0].messages, 1);
     }
 
     #[test]

@@ -412,6 +412,8 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                 if let Some(m) = &req.model {
                     c.settings.model = m.clone();
                 }
+                // the reply's record says which model the conversation keeps: the one asked for, or none
+                c.keep_model = Some(req.model.clone());
                 if let Some(a) = &req.agent {
                     c.settings.agent = a.clone();
                 }
@@ -422,6 +424,7 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                 };
                 let outcome = c.start(start, run.cancel.clone()).await;
                 (c.settings.model, c.settings.agent) = saved;
+                c.keep_model = None;
                 c.ui = Arc::new(QuietUi);
                 c.steer = Steer::default();
                 (outcome, c.last_meter.clone().unwrap_or_default())

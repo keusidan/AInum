@@ -288,15 +288,15 @@ pub fn ui_extras(paths: &Paths, cwd: &Path) -> UiExtras {
 
 /// The app's choices about model-written titles and the model-based agent choice, from the table `gui` of
 /// the user's own file (the app writes only the values that differ from its defaults, which are the ones
-/// here). The command line has no settings of its own for these.
+/// here). The command line has no settings of its own for these. How long a title may be is the command
+/// line's own `title_max_chars`, for the title from the first line and the model's alike; the table's
+/// `titleMaxChars` is not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuiChoices {
     /// `autoTitle`: a model writes the title once the first answer is there
     pub auto_title: bool,
     /// `titleModel`: `provider|model` that writes titles; empty: the model in use
     pub title_model: String,
-    /// `titleMaxChars`
-    pub title_max_chars: usize,
     /// `aiAgentSelection`: a model picks the agent when the words leave it open
     pub ai_agent_selection: bool,
     /// `flexTimeoutSeconds`: how long a flex or background response may take (60 to 3600)
@@ -305,7 +305,7 @@ pub struct GuiChoices {
 
 impl Default for GuiChoices {
     fn default() -> Self {
-        GuiChoices { auto_title: true, title_model: String::new(), title_max_chars: 30, ai_agent_selection: true, flex_timeout_secs: 900 }
+        GuiChoices { auto_title: true, title_model: String::new(), ai_agent_selection: true, flex_timeout_secs: 900 }
     }
 }
 
@@ -319,9 +319,6 @@ impl GuiChoices {
         }
         if let Some(v) = gui.get("titleModel").and_then(Value::as_str) {
             out.title_model = v.trim().to_string();
-        }
-        if let Some(v) = gui.get("titleMaxChars").and_then(Value::as_u64).filter(|v| *v > 0) {
-            out.title_max_chars = v.min(200) as usize;
         }
         if let Some(v) = gui.get("aiAgentSelection").and_then(Value::as_bool) {
             out.ai_agent_selection = v;
@@ -780,16 +777,7 @@ mod tests {
         // the thinking form is guessed for a model where none was chosen
         assert_eq!(ds.models[0].thinking.format, crate::provider::ThinkingFormat::Deepseek);
         let g = gui_choices(&paths);
-        assert_eq!(
-            g,
-            GuiChoices {
-                auto_title: false,
-                title_model: "oa|gpt-5".into(),
-                title_max_chars: 40,
-                ai_agent_selection: true,
-                flex_timeout_secs: 60
-            }
-        );
+        assert_eq!(g, GuiChoices { auto_title: false, title_model: "oa|gpt-5".into(), ai_agent_selection: true, flex_timeout_secs: 60 });
         assert_eq!(GuiChoices::from_doc(&serde_json::json!({})), GuiChoices::default());
     }
 

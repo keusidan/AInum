@@ -356,3 +356,27 @@ async fn an_image_attachment_is_sent_as_an_image_url() {
     let img = parts.iter().find(|p| p["type"] == "image_url").unwrap();
     assert!(img["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_shot_run_asks_for_no_title_and_records_its_reply() {
+    // the second answer would be a model-written title, which `-p` never asks for (the app's
+    // model-written titles are on, as they are by default; its model-based agent choice is off, so
+    // every request is one of the reply's own)
+    let server = serve(vec![text_reply("answer"), text_reply("A Model Title")]).await;
+    let home = Home::new(&format!("{}[gui]\nautoTitle = true\naiAgentSelection = false\n", settings_for(&server.url, "")));
+    let (code, stdout, stderr) = home.run(&["-p", "first line of the question\nand more"]).await;
+    assert_eq!(code, 0, "{stdout}\n{stderr}");
+    assert_eq!(server.bodies.lock().unwrap().len(), 1);
+    let sessions = home.dir.path().join("home/data/sessions");
+    let file = std::fs::read_dir(&sessions).unwrap().flatten().find(|e| e.path().extension().is_some_and(|x| x == "jsonl")).unwrap();
+    let lines: Vec<Value> = std::fs::read_to_string(file.path()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let titles: Vec<&Value> = lines.iter().filter(|l| l["t"] == "title").map(|l| &l["title"]).collect();
+    assert_eq!(titles, [&json!("first line of the question")]);
+    let reply = lines.iter().find(|l| l["t"] == "reply").expect("no reply record");
+    assert_eq!(reply["status"], "completed");
+    assert_eq!(reply["provider"], "fake");
+    assert_eq!(reply["model"], "m1");
+    assert_eq!(reply["usage"]["output_tokens"], 3);
+    // a reply in the terminal says nothing about the model the conversation keeps
+    assert!(reply.get("ref").is_none(), "{reply}");
+}

@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 
 use crate::app_server::{BUSY, Connection, Handler, PROTOCOL_VERSION};
 use crate::llm::Message;
-use crate::session::Session;
+use crate::session::{Record, ReplyRecord, Session};
 use crate::settings::Paths;
 use crate::turns::{Registry, model_reference};
 
@@ -126,11 +126,16 @@ impl Home {
 
     /// With the app's `[gui]` table [gui].
     fn with_gui(url: &str, gui: &str) -> Home {
+        Home::with_settings(url, "", gui)
+    }
+
+    /// With the top-level settings [top] besides the model, and the app's `[gui]` table [gui].
+    fn with_settings(url: &str, top: &str, gui: &str) -> Home {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("config")).unwrap();
         std::fs::create_dir_all(dir.path().join("work")).unwrap();
         let settings = format!(
-            "model = \"fake|m1\"\n[[providers]]\nid = \"fake\"\nbase_url = \"{url}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n[gui]\n{gui}"
+            "model = \"fake|m1\"\n{top}[[providers]]\nid = \"fake\"\nbase_url = \"{url}\"\n[[providers.models]]\nid = \"m1\"\ncontext_tokens = 100000\n[gui]\n{gui}"
         );
         std::fs::write(dir.path().join("config/settings.toml"), settings).unwrap();
         Home { dir }
@@ -143,6 +148,21 @@ impl Home {
     }
     fn session(&self, id: &str) -> Session {
         Session::open(&self.paths().sessions_dir(), id).unwrap()
+    }
+    /// The lines of session [id]'s file, as JSON.
+    fn lines(&self, id: &str) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.paths().sessions_dir().join(format!("{id}.jsonl"))).unwrap();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+    /// The reply records of session [id], in the order written.
+    fn replies(&self, id: &str) -> Vec<ReplyRecord> {
+        self.lines(id)
+            .into_iter()
+            .filter_map(|l| match serde_json::from_value::<Record>(l) {
+                Ok(Record::Reply(r)) => Some(r),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -427,6 +447,7 @@ async fn an_interrupt_while_streaming_keeps_the_partial_text() {
     assert_eq!(completed(&notes)["params"]["status"], "interrupted");
     let s = home.session("i");
     assert!(s.history.last().unwrap().text().ends_with("(stopped here)"), "{:?}", s.history);
+    assert_eq!(home.replies("i").last().unwrap().status, "interrupted");
     // nothing runs now
     let r = c.call("turn/interrupt", json!({"sessionId": "i"})).await;
     assert_eq!(r["result"]["interrupted"], false);
@@ -708,4 +729,71 @@ async fn a_model_picks_the_agent_when_the_words_leave_it_open() {
     assert!(bodies[0].get("tools").is_none());
     assert_eq!(bodies[0]["response_format"]["type"], "json_schema");
     assert_eq!(home.session("a1").history[1].text(), "Tea came from China.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_turn_records_who_answered_and_what_it_used() {
+    let m = model(vec![text_reply("Hello there"), text_reply("Again")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "r1", "input": "hi", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    let agent = notes[0]["params"]["agent"].as_str().unwrap().to_string();
+    let turn = c.start(json!({"sessionId": "r1", "input": "more", "model": "fake/m1"})).await;
+    c.turn(&turn).await;
+    let replies = home.replies("r1");
+    assert_eq!(replies.len(), 2);
+    let first = &replies[0];
+    assert_eq!((first.turn, first.status.as_str(), first.error.as_deref()), (1, "completed", None));
+    assert_eq!((first.provider.as_str(), first.model.as_str()), ("fake", "m1"));
+    assert_eq!(first.agent, agent, "the agent turn/started named");
+    assert_eq!(first.agent_name, crate::agents::by_id(&agent).unwrap().name);
+    assert_eq!(first.model_ref, Some(None), "no model asked for: the conversation follows the model in use");
+    assert_eq!((first.usage.requests, first.usage.tools, first.usage.input_tokens, first.usage.output_tokens), (1, 0, 10, 3));
+    assert_eq!(first.usage.cached_tokens, None);
+    assert!(first.thinking_secs >= 0.0);
+    let started = chrono::DateTime::parse_from_rfc3339(&first.started).unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(&first.ended).unwrap() >= started);
+    assert_eq!(replies[1].turn, 2);
+    assert_eq!(replies[1].model_ref, Some(Some("fake|m1".into())));
+    // each comes after its turn's messages, and says `ref` even when it is null
+    let lines = home.lines("r1");
+    let kinds: Vec<&str> = lines.iter().map(|l| l["t"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["meta", "turn", "title", "msg", "msg", "reply", "turn", "msg", "msg", "reply"]);
+    assert!(lines[5].as_object().unwrap().contains_key("ref") && lines[5]["ref"].is_null(), "{}", lines[5]);
+    assert_eq!(lines[5]["usage"]["input_tokens"], 10);
+    // the session reads as before
+    assert_eq!(home.session("r1").history.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_reply_is_recorded_with_its_error() {
+    let home = Home::new("http://127.0.0.1:1/v1");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "f1", "input": "hi", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "failed");
+    let reply = home.replies("f1").pop().unwrap();
+    assert_eq!(reply.status, "failed");
+    assert_eq!(reply.error.as_deref(), completed(&notes)["params"]["error"].as_str());
+    assert_eq!((reply.provider.as_str(), reply.model.as_str()), ("fake", "m1"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_model_written_title_follows_title_max_chars() {
+    let m = model(vec![text_reply("Hello there"), text_reply("Greeting")]).await;
+    // the app's own length is not read for titles any more
+    let home = Home::with_settings(&m.url, "title_max_chars = 25\n", "aiAgentSelection = false\ntitleMaxChars = 9\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let turn = c.start(json!({"sessionId": "t1", "input": "a question that is longer than the limit", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    let placeholder = notes.iter().find(|n| n["method"] == "session/title").expect("no placeholder title");
+    assert_eq!(placeholder["params"]["title"], "a question that is longer…");
+    c.until(|n| n["method"] == "session/title" && n["params"]["title"] == "Greeting").await;
+    let bodies = m.bodies();
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[1].to_string().contains("At most 25 characters"), "{}", bodies[1]);
 }

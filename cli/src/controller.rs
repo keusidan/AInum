@@ -110,6 +110,14 @@ pub struct Controller {
     pub defer_title: bool,
     /// the first reply of the session, waiting for a model-written title
     pub pending_title: Option<PendingTitle>,
+    /// how long the model has thought in the reply that runs, in seconds
+    pub thinking_secs: f64,
+    /// the model the reply that runs asked last (`provider|model`); empty before its first request
+    pub answering: String,
+    /// the model the conversation keeps, as the app said when it started the turn (`provider|model`, or
+    /// None when it follows the model in use); not set: nobody said (a reply in the terminal). Goes into
+    /// the reply's record ([session::ReplyRecord::model_ref]).
+    pub keep_model: Option<Option<String>>,
 }
 
 /// What a model-written title is made from: the first message, the first reply, and the model that wrote it.
@@ -425,6 +433,7 @@ impl Controller {
             };
             let mut thinking_since: Option<Instant> = None;
             let mut thinking_done = false;
+            let mut thought = 0.0f64;
             let mut on_event = |e: StreamEvent| {
                 if !first.swap(true, Ordering::Relaxed) {
                     ui.status(None);
@@ -436,7 +445,8 @@ impl Controller {
                     }
                     StreamEvent::Text(s) => {
                         if let (Some(t), false) = (thinking_since, thinking_done) {
-                            ui.reasoning_end(t.elapsed().as_secs_f64());
+                            thought = t.elapsed().as_secs_f64();
+                            ui.reasoning_end(thought);
                             thinking_done = true;
                         }
                         partial.push_str(&s);
@@ -444,7 +454,8 @@ impl Controller {
                     }
                     StreamEvent::ToolCallStarted(_) => {
                         if let (Some(t), false) = (thinking_since, thinking_done) {
-                            ui.reasoning_end(t.elapsed().as_secs_f64());
+                            thought = t.elapsed().as_secs_f64();
+                            ui.reasoning_end(thought);
                             thinking_done = true;
                         }
                     }
@@ -458,8 +469,10 @@ impl Controller {
             ticker.abort();
             ui.status(None);
             if let (Some(t), false) = (thinking_since, thinking_done) {
-                ui.reasoning_end(t.elapsed().as_secs_f64());
+                thought = t.elapsed().as_secs_f64();
+                ui.reasoning_end(thought);
             }
+            self.thinking_secs += thought;
             match r {
                 Err(e)
                     if attempt_cache
@@ -500,6 +513,7 @@ impl Controller {
             })?;
             let system = self.system_prompt(agent, &m);
             let tools = self.tool_specs(agent);
+            self.answering = current.clone();
             match self.request_once(&current, &system, &tools, messages, cancel, partial).await {
                 Ok(c) => return Ok((c, current)),
                 Err(e) if e.aborted || !e.before_output || !self.settings.fallback_enabled => return Err(e),
@@ -597,13 +611,18 @@ impl Controller {
     /// last reply continued.
     pub async fn start(&mut self, start: Start<'_>, cancel: CancellationToken) -> Outcome {
         let mut meter = RunMeter::default();
+        let started = chrono::Local::now();
+        self.thinking_secs = 0.0;
+        self.answering.clear();
         self.ui.reply_start();
         let sent = matches!(start, Start::Send { .. });
         if !sent {
             self.pending_title = None;
         }
+        let mut agent_used = None;
         let outcome = match self.begin(start).await {
             Ok(agent) => {
+                agent_used = Some(agent);
                 let outcome = self.run_loop(agent, &cancel, &mut meter).await;
                 self.finish_pending_title(agent, &outcome);
                 outcome
@@ -637,12 +656,59 @@ impl Controller {
         for e in stop.errors {
             self.ui.notice(Level::Warn, &e);
         }
+        // a reply that got its turn (begun: its `turn` record and its messages are in the file) is
+        // recorded with how it ended
+        if let Some(agent) = agent_used {
+            let record = self.reply_record(agent, &outcome, &meter, started);
+            if let Err(e) = self.session.record_reply(&record) {
+                self.ui.notice(Level::Warn, &format!("cannot save the session: {e}"));
+            }
+        }
         self.ui.reply_end(&meter, outcome == Outcome::Done);
         self.last_meter = Some(meter);
         if !self.defer_title {
             self.write_title().await;
         }
         outcome
+    }
+
+    /// The record of the reply that just ended (see [session::ReplyRecord]).
+    fn reply_record(
+        &self,
+        agent: &Agent,
+        outcome: &Outcome,
+        meter: &RunMeter,
+        started: chrono::DateTime<chrono::Local>,
+    ) -> session::ReplyRecord {
+        let (status, error) = match outcome {
+            Outcome::Done => ("completed", None),
+            Outcome::Cancelled => ("interrupted", None),
+            Outcome::Failed(e) => ("failed", Some(e.clone())),
+        };
+        let answered = if self.answering.is_empty() { self.reply_model(agent) } else { self.answering.clone() };
+        let (provider, model) = parse_ref(&answered).map(|(p, m)| (p.to_string(), m.to_string())).unwrap_or((String::new(), answered));
+        session::ReplyRecord {
+            turn: self.session.turn,
+            started: started.to_rfc3339(),
+            ended: chrono::Local::now().to_rfc3339(),
+            status: status.into(),
+            error,
+            provider,
+            model,
+            model_ref: self.keep_model.clone(),
+            agent: agent.id.into(),
+            agent_name: agent.name.into(),
+            thinking_secs: (self.thinking_secs * 1000.0).round() / 1000.0,
+            usage: session::ReplyUsage {
+                requests: meter.requests,
+                developer_requests: meter.developer_requests,
+                tools: meter.tools,
+                input_tokens: meter.usage.input,
+                output_tokens: meter.usage.output,
+                cached_tokens: meter.usage.cached,
+                ms: meter.started.elapsed().as_millis() as u64,
+            },
+        }
     }
 
     /// The agent for a new message: the words' choice, or the model's when the words leave it open and the
@@ -692,7 +758,8 @@ impl Controller {
         }
         let key = self.api_key(&p);
         let made =
-            arce_base::titles::make_title(&self.client, &p, &m.id, key, &pending.question, &pending.answer, self.gui.title_max_chars).await;
+            arce_base::titles::make_title(&self.client, &p, &m.id, key, &pending.question, &pending.answer, self.settings.title_max_chars)
+                .await;
         if let Some(title) = made
             && title != self.session.title
             && self.session.set_title(&title).is_ok()
