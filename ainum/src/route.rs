@@ -9,7 +9,13 @@ pub enum Route {
     Version,
     /// `ainum gui [args]`
     Gui(Vec<OsString>),
-    /// `ainum update [args]`
+    /// `ainum gui update [args]`: the GUI app only
+    GuiUpdate(Vec<OsString>),
+    /// `ainum cli update [args]`: the command line only
+    CliUpdate(Vec<OsString>),
+    /// `ainum cli [args]` without `update`: its usage, or an error
+    Cli(Vec<OsString>),
+    /// `ainum update [args]`: the command line and the GUI app
     Update(Vec<OsString>),
     /// `ainum web [args]`
     Web(Vec<OsString>),
@@ -37,9 +43,14 @@ pub fn route(args: &[OsString]) -> Route {
     }
     let Some(first) = args.get(1).and_then(|a| a.to_str()) else { return Route::Delegate };
     let rest = || args[2..].to_vec();
+    let after_update = || args[3..].to_vec();
+    let second_is_update = args.get(2).is_some_and(|a| a == "update");
     match first {
         "--version" | "-V" if args.len() == 2 => Route::Version,
+        "gui" if second_is_update => Route::GuiUpdate(after_update()),
         "gui" => Route::Gui(rest()),
+        "cli" if second_is_update => Route::CliUpdate(after_update()),
+        "cli" => Route::Cli(rest()),
         "update" => Route::Update(rest()),
         "relay" => Route::Relay(rest()),
         "web" => Route::Web(rest()),
@@ -72,6 +83,12 @@ mod tests {
         assert_eq!(route(&v(&["ainum", "-V"])), Route::Version);
         assert_eq!(route(&v(&["ainum", "gui"])), Route::Gui(vec![]));
         assert_eq!(route(&v(&["ainum", "gui", "--x"])), Route::Gui(v(&["--x"])));
+        assert_eq!(route(&v(&["ainum", "gui", "update"])), Route::GuiUpdate(vec![]));
+        assert_eq!(route(&v(&["ainum", "gui", "update", "--check"])), Route::GuiUpdate(v(&["--check"])));
+        assert_eq!(route(&v(&["ainum", "gui", "--x", "update"])), Route::Gui(v(&["--x", "update"])));
+        assert_eq!(route(&v(&["ainum", "cli", "update", "--force"])), Route::CliUpdate(v(&["--force"])));
+        assert_eq!(route(&v(&["ainum", "cli"])), Route::Cli(vec![]));
+        assert_eq!(route(&v(&["ainum", "cli", "--help"])), Route::Cli(v(&["--help"])));
         assert_eq!(route(&v(&["ainum", "update", "--check"])), Route::Update(v(&["--check"])));
         assert_eq!(route(&v(&["ainum", "relay", "serve", "--port", "1"])), Route::Relay(v(&["serve", "--port", "1"])));
         assert_eq!(route(&v(&["ainum", "web", "--port", "1"])), Route::Web(v(&["--port", "1"])));

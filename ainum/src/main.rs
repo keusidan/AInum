@@ -4,7 +4,8 @@
 //! subcommands are handled first, before the arguments reach `arce`'s own parser:
 //!
 //! * `ainum gui` starts the installed GUI app,
-//! * `ainum update` replaces this program with the latest release (checksum verified),
+//! * `ainum update` replaces this program and the installed GUI app with the latest release
+//!   (checksum verified); `ainum cli update` and `ainum gui update` replace one of them,
 //! * `ainum doctor` prints what is installed and where, then runs `arce doctor`,
 //! * `ainum web` serves the browser version of the app on this computer (`web.rs`),
 //! * `ainum relay` runs the collaboration relay in this process (`ainum_relay::serve`),
@@ -17,6 +18,7 @@
 
 mod doctor;
 mod gui;
+mod gui_update;
 mod help;
 mod path;
 mod relay;
@@ -39,7 +41,10 @@ async fn main() {
             0
         }
         Route::Gui(rest) => gui::run(&rest),
-        Route::Update(rest) => update::run(&rest).await,
+        Route::Update(rest) => update::run(&rest, update::Scope::Both).await,
+        Route::GuiUpdate(rest) => update::run(&rest, update::Scope::Gui).await,
+        Route::CliUpdate(rest) => update::run(&rest, update::Scope::Cli).await,
+        Route::Cli(rest) => help::cli(&rest),
         Route::Relay(rest) => relay::run(&rest).await,
         Route::Web(rest) => web::run(&rest).await,
         Route::Path(rest) => path::run(&rest),

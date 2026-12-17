@@ -1,4 +1,5 @@
-//! `ainum update`: replace this program with the latest release from GitHub Releases.
+//! `ainum update`: replace this program, and the installed GUI app (`gui_update.rs`), with the latest
+//! release from GitHub Releases. `ainum cli update` and `ainum gui update` do one of them.
 //!
 //! The release is `ainum-v<version>` of this repository. Its assets are named
 //! `ainum-v<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) with a `<asset>.sha256` next to each.
@@ -327,12 +328,37 @@ pub fn parse_args(args: &[OsString]) -> Result<Options, String> {
     Ok(o)
 }
 
-const USAGE: &str = "Usage: ainum update [--check] [--version X.Y.Z] [--force]
+/// What one `update` command replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// `ainum update`: the command line and the installed GUI app, to the same version
+    Both,
+    /// `ainum cli update`: the command line only
+    Cli,
+    /// `ainum gui update`: the GUI app only (with the command line inside it)
+    Gui,
+}
+
+pub fn usage(scope: Scope) -> String {
+    let (line, what) = match scope {
+        Scope::Both => (
+            "ainum update",
+            "Updates this program and the installed GUI app to the latest release, so both are the same version.\n  `ainum cli update` and `ainum gui update` update only one of them.",
+        ),
+        Scope::Cli => ("ainum cli update", "Updates only this program (the command line)."),
+        Scope::Gui => ("ainum gui update", "Updates only the installed GUI app (with the command line that ships inside it)."),
+    };
+    format!(
+        "Usage: {line} [--check] [--version X.Y.Z] [--force]
+
+  {what}
 
   --check          Only check for a newer version (no download, nothing replaced)
   --version X.Y.Z  Switch to that version (older versions work too)
   --force          Reinstall even if it is the current version
-  Set AINUM_REPO=owner/name to change the repository to fetch from.";
+  Set AINUM_REPO=owner/name to change the repository to fetch from."
+    )
+}
 
 /// The repository whose releases are read: `AINUM_REPO` or [`DEFAULT_REPO`].
 pub fn repo() -> Result<String> {
@@ -402,7 +428,8 @@ pub(crate) async fn get_bytes(client: &reqwest::Client, url: &str, limit: usize,
     Ok(buf)
 }
 
-/// The `ainum-v*` releases of `repo`, newest created first, read page by page until some are found.
+/// The releases of `repo`, newest created first, read page by page until `ainum-v*` ones are found.
+/// The app releases (`linux-v*`, ...) published with them are kept too.
 async fn fetch_releases(client: &reqwest::Client, repo: &str) -> Result<Vec<Release>> {
     let mut found: Vec<Release> = Vec::new();
     for page in 1..=MAX_PAGES {
@@ -410,8 +437,8 @@ async fn fetch_releases(client: &reqwest::Client, repo: &str) -> Result<Vec<Rele
         let body = get_bytes(client, &url, 8 * 1024 * 1024, "application/vnd.github+json").await?;
         let batch: Vec<Release> = serde_json::from_slice(&body).context("the release list is not what GitHub sends")?;
         let n = batch.len();
-        found.extend(batch.into_iter().filter(|r| r.tag_name.starts_with(TAG_PREFIX)));
-        if n < 100 || !found.is_empty() {
+        found.extend(batch);
+        if n < 100 || found.iter().any(|r| r.tag_name.starts_with(TAG_PREFIX)) {
             break;
         }
     }
@@ -424,8 +451,8 @@ pub(crate) fn download_url(repo: &str, tag: &str, asset: &str) -> String {
 
 // ---------------------------------------------------------------- the command
 
-pub async fn run(args: &[OsString]) -> i32 {
-    match run_inner(args).await {
+pub async fn run(args: &[OsString], scope: Scope) -> i32 {
+    match run_inner(args, scope).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("✕ {e:#}");
@@ -434,32 +461,92 @@ pub async fn run(args: &[OsString]) -> i32 {
     }
 }
 
-async fn run_inner(args: &[OsString]) -> Result<()> {
-    let opts = parse_args(args).map_err(|e| anyhow!("{e}\n{USAGE}"))?;
+async fn run_inner(args: &[OsString], scope: Scope) -> Result<()> {
+    use crate::gui::Bundle;
+    let opts = parse_args(args).map_err(|e| anyhow!("{e}\n{}", usage(scope)))?;
     if opts.help {
-        println!("{USAGE}");
+        println!("{}", usage(scope));
         return Ok(());
     }
-    if let Some(bundle) = crate::gui::current_bundle() {
-        println!("{}", bundled_message(&bundle, crate::gui::Os::current()));
-        return Ok(());
+    let os = crate::gui::Os::current();
+    let bundle = crate::gui::current_bundle();
+    match (&bundle, scope) {
+        (Some(Bundle::Android), _) => {
+            println!("{}", bundled_message(&Bundle::Android, os));
+            return Ok(());
+        }
+        (Some(b @ Bundle::Desktop(_)), Scope::Cli) => {
+            println!("{}\n`ainum gui update` (or `ainum update`) updates the app and this command line together.", bundled_message(b, os));
+            return Ok(());
+        }
+        _ => {}
     }
+
     let current = Version::parse(crate::VERSION).context("this program's version is not X.Y.Z")?;
-    let os = std::env::consts::OS;
-    let arch = std::env::consts::ARCH;
     let repo = repo()?;
     let client = client()?;
-
-    println!("Current version: {current}  ({os} {arch}, {repo})");
+    println!("Current version: {current}  ({} {}, {repo})", std::env::consts::OS, std::env::consts::ARCH);
     let releases = fetch_releases(&client, &repo).await?;
     let (target, release) = match opts.version {
         Some(v) => (v, release_for(&releases, v).ok_or_else(|| anyhow!("{repo} has no ainum-v{v} release"))?),
         None => latest_release(&releases).ok_or_else(|| anyhow!("{repo} has no ainum-v* release yet"))?,
     };
-    let asset = asset_name(target, os, arch).map_err(|e| anyhow!(e))?;
+    println!("Target version:  {target}  ({})", release.tag_name);
+
+    let mut failed = Vec::new();
+    match (&bundle, scope) {
+        (_, Scope::Gui) => {}
+        // the app's own update below brings the command line inside it
+        (Some(Bundle::Desktop(_)), _) => println!("This ainum ships inside the GUI app, so it is updated with the app."),
+        _ => {
+            if let Err(e) = update_cli(&client, &repo, release, target, current, &opts).await {
+                if scope == Scope::Cli {
+                    return Err(e);
+                }
+                eprintln!("✕ command line: {e:#}");
+                failed.push("the command line");
+            }
+        }
+    }
+
+    if scope != Scope::Cli {
+        let found = match &bundle {
+            Some(Bundle::Desktop(found)) => Some(found.clone()),
+            _ => crate::gui::find_installed(),
+        };
+        match found {
+            None if scope == Scope::Gui => bail!("{}", crate::gui::download_hint(os)),
+            None => println!("No installed GUI app was found, so only the command line was checked."),
+            Some(found) => {
+                if let Err(e) = crate::gui_update::update(&client, &repo, &releases, target, &found, &opts).await {
+                    if scope == Scope::Gui {
+                        return Err(e);
+                    }
+                    eprintln!("✕ GUI app: {e:#}");
+                    failed.push("the GUI app");
+                }
+            }
+        }
+    }
+    if !failed.is_empty() {
+        bail!("{} could not be updated (see above)", failed.join(" and "));
+    }
+    Ok(())
+}
+
+/// Replaces this program with [release]'s build for this computer.
+async fn update_cli(
+    client: &reqwest::Client,
+    repo: &str,
+    release: &Release,
+    target: Version,
+    current: Version,
+    opts: &Options,
+) -> Result<()> {
+    let os = std::env::consts::OS;
+    let asset = asset_name(target, os, std::env::consts::ARCH).map_err(|e| anyhow!(e))?;
     let sum_asset = format!("{asset}.sha256");
     let tag = &release.tag_name;
-    println!("Target version:  {target}  ({tag})");
 
     let missing: Vec<&str> = [asset.as_str(), sum_asset.as_str()].into_iter().filter(|n| !release.has_asset(n)).collect();
     if !missing.is_empty() {
@@ -468,7 +555,7 @@ async fn run_inner(args: &[OsString]) -> Result<()> {
 
     let relation = target.cmp(&current);
     if relation == Ordering::Equal && !opts.force {
-        println!("Already up to date");
+        println!("Command line already up to date");
         return Ok(());
     }
     let what = match relation {
@@ -478,7 +565,7 @@ async fn run_inner(args: &[OsString]) -> Result<()> {
     };
     if opts.check {
         println!("{what}: {asset}");
-        println!("(nothing downloaded because of --check; install with `ainum update`)");
+        println!("(nothing downloaded because of --check)");
         return Ok(());
     }
     if relation == Ordering::Less && opts.version.is_none() {
@@ -492,15 +579,15 @@ async fn run_inner(args: &[OsString]) -> Result<()> {
     }
 
     println!("Downloading: {asset}");
-    let archive = get_bytes(&client, &download_url(&repo, tag, &asset), MAX_ARCHIVE, "application/octet-stream").await?;
-    let sums = get_bytes(&client, &download_url(&repo, tag, &sum_asset), 4096, "application/octet-stream").await?;
+    let archive = get_bytes(client, &download_url(repo, tag, &asset), MAX_ARCHIVE, "application/octet-stream").await?;
+    let sums = get_bytes(client, &download_url(repo, tag, &sum_asset), 4096, "application/octet-stream").await?;
     let expected = parse_checksum(&String::from_utf8_lossy(&sums), &asset).map_err(|e| anyhow!(e))?;
     verify(&archive, &expected).map_err(|e| anyhow!(e))?;
     println!("SHA-256 verified: {expected}");
 
     let binary = extract_binary(&archive, &asset, binary_name(os))?;
     install(&exe, &binary, target)?;
-    println!("Updated {current} -> {target}: {}", exe.display());
+    println!("Updated the command line {current} -> {target}: {}", exe.display());
     Ok(())
 }
 

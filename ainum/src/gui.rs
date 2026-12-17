@@ -269,23 +269,42 @@ pub fn download_hint(os: Os) -> String {
     s
 }
 
-const USAGE: &str = "Usage: ainum gui [ARGS]...
+const USAGE: &str = "Usage: ainum gui
+       ainum gui update [--check] [--version X.Y.Z] [--force]
 
   Starts the installed GUI app and returns at once (the app keeps running on its own).
-  Any arguments are passed to the app.
+  `ainum gui update` updates the installed app (see `ainum gui update --help`).
   Set AINUM_GUI to the app's path if it is installed somewhere non-standard.";
 
-/// Whether `ainum gui` was asked for its help (only the first argument counts, so the app can still
-/// get `--help` after other arguments).
-pub fn wants_help(args: &[OsString]) -> bool {
-    args.first().is_some_and(|a| a == "--help" || a == "-h")
+/// What `ainum gui ARGS` asks for. `update` is routed before this (`route.rs`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Ask {
+    Start,
+    Help,
 }
 
-/// `ainum gui [args]`: starts the app and returns at once (the app keeps running on its own).
+/// `ainum gui` takes nothing but `--help`: an unknown argument is an error, not something passed on
+/// to the app (the app reads no command line, so a typo would silently start it as usual).
+pub fn parse(args: &[OsString]) -> Result<Ask, String> {
+    match args {
+        [] => Ok(Ask::Start),
+        [a] if a == "--help" || a == "-h" => Ok(Ask::Help),
+        [a, ..] => Err(format!("unknown argument: {}", a.to_string_lossy())),
+    }
+}
+
+/// `ainum gui`: starts the app and returns at once (the app keeps running on its own).
 pub fn run(args: &[OsString]) -> i32 {
-    if wants_help(args) {
-        println!("{USAGE}");
-        return 0;
+    match parse(args) {
+        Ok(Ask::Start) => {}
+        Ok(Ask::Help) => {
+            println!("{USAGE}");
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
+            return 2;
+        }
     }
     let os = Os::current();
     let Some(found) = find_installed() else {
@@ -293,17 +312,10 @@ pub fn run(args: &[OsString]) -> i32 {
         return 1;
     };
     let mut cmd = match found.kind {
-        Kind::Exe => {
-            let mut c = Command::new(&found.path);
-            c.args(args);
-            c
-        }
+        Kind::Exe => Command::new(&found.path),
         Kind::MacApp => {
             let mut c = Command::new("open");
             c.arg(&found.path);
-            if !args.is_empty() {
-                c.arg("--args").args(args);
-            }
             c
         }
     };
@@ -346,12 +358,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn help_is_asked_only_by_the_first_argument() {
+    fn only_help_is_accepted_and_anything_else_is_refused() {
         let v = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
-        assert!(wants_help(&v(&["--help"])));
-        assert!(wants_help(&v(&["-h"])));
-        assert!(!wants_help(&v(&[])));
-        assert!(!wants_help(&v(&["--x", "--help"])));
+        assert_eq!(parse(&v(&[])), Ok(Ask::Start));
+        assert_eq!(parse(&v(&["--help"])), Ok(Ask::Help));
+        assert_eq!(parse(&v(&["-h"])), Ok(Ask::Help));
+        for bad in [&["--x"][..], &["--x", "--help"], &["--help", "--x"], &["foo"], &["-"], &["--"]] {
+            let err = parse(&v(bad)).unwrap_err();
+            assert!(err.starts_with("unknown argument: "), "{bad:?}: {err}");
+        }
     }
 
     fn env() -> Env {

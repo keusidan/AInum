@@ -32,13 +32,36 @@ pub fn section(text: &str, color: bool) -> String {
 
 /// The commands this launcher handles itself (they are not in arce's own list).
 pub const LAUNCHER_COMMANDS: &str = "Launcher commands:
-  gui     Start the installed GUI app
+  gui     Start the installed GUI app (`gui update` updates only the app)
+  cli     `cli update` updates only this program
   web     Serve the browser version of the app on this computer
-  update  Replace this program with the latest release (--check only checks)
+  update  Update this program and the GUI app to the latest release (--check only checks)
   path    Show this program's folder and whether it is on PATH (--add adds it)
   relay   Run the collaboration relay
 Each of them takes --help.
 ";
+
+const CLI_USAGE: &str = "Usage: ainum cli update [--check] [--version X.Y.Z] [--force]
+
+  Updates only this program (the command line). `ainum update` updates it and the GUI app together.";
+
+/// `ainum cli ...` other than `cli update`: its usage, or an error for anything unknown.
+pub fn cli(args: &[OsString]) -> i32 {
+    match args {
+        [a] if a == "--help" || a == "-h" => {
+            println!("{CLI_USAGE}");
+            0
+        }
+        [] => {
+            eprintln!("ainum cli needs a subcommand\n{CLI_USAGE}");
+            2
+        }
+        [a, ..] => {
+            eprintln!("unknown argument: {}\n{CLI_USAGE}", a.to_string_lossy());
+            2
+        }
+    }
+}
 
 /// Runs `ainum <arg>` as arce and prints its output followed by the section. Returns the exit code
 /// or `None` when the second run could not be started.
@@ -80,7 +103,7 @@ mod tests {
 
     #[test]
     fn launcher_commands_are_all_listed() {
-        for c in ["gui", "web", "update", "path", "relay"] {
+        for c in ["gui", "cli", "web", "update", "path", "relay"] {
             assert!(LAUNCHER_COMMANDS.lines().any(|l| l.trim_start().starts_with(c)), "{c}");
         }
     }

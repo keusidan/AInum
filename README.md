@@ -34,7 +34,7 @@ Windows・macOS・Linux の GUI アプリのリリースには、どれにも CL
 <アプリのフォルダ>/bin/ainum path          # 足す行を表示するだけ（自分で足すとき）
 ```
 
-`ainum --help` の最後にも、このインストールでの足し方が出ます。足したあとは新しいターミナルを開いてください。同梱の CLI はアプリといっしょに更新されるので、`ainum update` は自分を置き換えず、アプリの更新を案内します。`ainum gui` はまず隣のアプリを起動します。
+`ainum --help` の最後にも、このインストールでの足し方が出ます。足したあとは新しいターミナルを開いてください。同梱の CLI はアプリといっしょに更新されるので、`ainum update` は自分だけを置き換えず、アプリごと（中の CLI も含めて）更新します。`ainum gui` はまず隣のアプリを起動します。
 
 Android では、アプリの Linux 環境に `ainum` と `arce` が最初から入っていて、PATH も通っています。
 
@@ -78,8 +78,9 @@ git diff | ainum -p "この差分をレビューして"
 
 | コマンド | 働き |
 |---|---|
-| `ainum gui` | インストール済みの GUI アプリを探して起動（PATH の `ainum-gui`、各 OS の標準の場所、環境変数 `AINUM_GUI`）。無ければダウンロード先を表示 |
-| `ainum update [--check]` | このリポジトリの最新の `ainum-v*` リリースに更新。SHA-256 を照合してから置き換える。`--check` は確かめるだけ |
+| `ainum gui` | インストール済みの GUI アプリを探して起動（PATH の `ainum-gui`、各 OS の標準の場所、環境変数 `AINUM_GUI`）。無ければダウンロード先を表示。`--help` 以外の引数はエラーで止まる |
+| `ainum update [--check]` | `ainum` とインストール済みの GUI アプリを、最新の `ainum-v*` と同じバージョンにそろえて更新。SHA-256 を照合してから置き換える。`--check` は確かめるだけ |
+| `ainum cli update` / `ainum gui update` | CLI だけ、または GUI アプリだけを更新（オプションは `ainum update` と同じ） |
 | `ainum path [--add]` | このプログラムのフォルダと、PATH に入っているかを表示し、足すコマンドを示す。`--add` で実際に足す（ユーザーの設定だけ。何度実行しても同じ） |
 | `ainum doctor` | 版、設定の場所、`arce` / GUI / relay があるか、端末の機能を表示してから、`arce doctor` を実行 |
 | `ainum relay [引数]` | 共同利用の relay を起動（relay は `ainum` に内蔵。`--listen` などの引数と `AINUM_RELAY_*` 環境変数が使える） |
@@ -100,7 +101,7 @@ OS ごとの [GitHub Releases](https://github.com/keusidan/AInum/releases) か�
 | macOS | `macos-vX.Y.Z` | `AInum-vX.Y.Z-macos.zip` |
 | Linux | `linux-vX.Y.Z` | `AInum-vX.Y.Z-linux-x64.tar.gz` |
 
-GUI の更新は、アプリの中の「アップデート」から行います（`ainum update` が更新するのは `ainum` と `arce` だけです）。CLI の `ainum-v*` リリースと、GUI の OS ごとのリリースは、別々に出ます。
+GUI は、アプリの中の「アップデート」か `ainum update`（GUI だけなら `ainum gui update`）で更新します。CLI の `ainum-v*` リリースと、GUI の OS ごとのリリース（`linux-v*`・`windows-v*`・`macos-v*`）は同じバージョンで出るので、`ainum update` は両方を同じバージョンにそろえます。GUI の Linux と Windows 版は x64 だけです。
 
 ## ビルドとテスト
 
