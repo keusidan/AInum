@@ -230,7 +230,11 @@ impl SecretStore {
         }
         if self.keys.is_some() {
             // the key store answers and has no value for it: it was removed there
-            return Some("the secrets file lists it, but the OS key store has no value for it".to_string());
+            return Some(format!(
+                "the secrets file lists it, but the OS key store has no value for it (if the key store app changed, \
+                 for example to KeePassXC, an entry moved there is often not shared with other apps: set it again \
+                 with `ainum secrets set {id}`)"
+            ));
         }
         Some(format!("its value is kept in the OS key store, which this process does not use: {}", no_key_store_reason()))
     }
@@ -620,6 +624,7 @@ mod tests {
         assert_eq!(store.missing_reason("unknown"), None);
         // a key store that answers but has nothing for it
         let store = SecretStore::load_with(path, Some(mock()));
-        assert!(store.missing_reason("heabsy").unwrap().contains("has no value"));
+        let why = store.missing_reason("heabsy").unwrap();
+        assert!(why.contains("has no value") && why.contains("ainum secrets set heabsy"), "{why}");
     }
 }
