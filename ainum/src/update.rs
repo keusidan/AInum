@@ -430,19 +430,98 @@ pub(crate) async fn get_bytes(client: &reqwest::Client, url: &str, limit: usize,
 
 /// The releases of `repo`, newest created first, read page by page until `ainum-v*` ones are found.
 /// The app releases (`linux-v*`, ...) published with them are kept too.
+///
+/// GitHub answers at most 60 questions an hour from one address without a sign-in. When it refuses one
+/// for that (403 or 429), the list is asked for again with the token of the `gh` command line, when
+/// `gh` is installed and signed in to github.com. The token only ever goes to api.github.com.
 async fn fetch_releases(client: &reqwest::Client, repo: &str) -> Result<Vec<Release>> {
+    fetch_releases_at(client, "https://api.github.com", repo, gh_token).await
+}
+
+async fn fetch_releases_at(client: &reqwest::Client, api: &str, repo: &str, token: impl Fn() -> Option<String>) -> Result<Vec<Release>> {
+    let mut auth: Option<String> = None;
     let mut found: Vec<Release> = Vec::new();
-    for page in 1..=MAX_PAGES {
-        let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100&page={page}");
-        let body = get_bytes(client, &url, 8 * 1024 * 1024, "application/vnd.github+json").await?;
+    let mut page = 1;
+    while page <= MAX_PAGES {
+        let url = format!("{api}/repos/{repo}/releases?per_page=100&page={page}");
+        let body = match api_get(client, &url, auth.as_deref()).await? {
+            ApiAnswer::Body(b) => b,
+            ApiAnswer::Limited(status) => {
+                if auth.is_some() {
+                    bail!("GET {url}: {status} (GitHub refused it even with the gh sign-in)");
+                }
+                let Some(t) = token() else {
+                    bail!(
+                        "GET {url}: {status}\n  GitHub allows 60 questions an hour without a sign-in, and this address has used them. \
+                         Try again later, or sign in with `gh auth login` and ainum update will use that sign-in."
+                    );
+                };
+                println!("GitHub's limit without a sign-in was reached; asking again with the gh sign-in");
+                auth = Some(t);
+                continue;
+            }
+        };
         let batch: Vec<Release> = serde_json::from_slice(&body).context("the release list is not what GitHub sends")?;
         let n = batch.len();
         found.extend(batch);
         if n < 100 || found.iter().any(|r| r.tag_name.starts_with(TAG_PREFIX)) {
             break;
         }
+        page += 1;
     }
     Ok(found)
+}
+
+/// What api.github.com answered: the body, or a refusal that a sign-in may lift.
+enum ApiAnswer {
+    Body(Vec<u8>),
+    Limited(reqwest::StatusCode),
+}
+
+async fn api_get(client: &reqwest::Client, url: &str, token: Option<&str>) -> Result<ApiAnswer> {
+    let mut req = client.get(url).header(reqwest::header::ACCEPT, "application/vnd.github+json");
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let resp = req.send().await.with_context(|| format!("GET {url}"))?;
+    let status = resp.status();
+    if is_limited(status) {
+        return Ok(ApiAnswer::Limited(status));
+    }
+    if !status.is_success() {
+        bail!("GET {url}: {status}");
+    }
+    let body = resp.bytes().await.with_context(|| format!("reading {url}"))?;
+    if body.len() > 8 * 1024 * 1024 {
+        bail!("{url} is larger than {} bytes", 8 * 1024 * 1024);
+    }
+    Ok(ApiAnswer::Body(body.to_vec()))
+}
+
+/// A refusal of api.github.com that its limit for questions without a sign-in explains.
+fn is_limited(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+}
+
+/// The token of the `gh` command line for github.com, when it is installed and signed in. Never printed.
+fn gh_token() -> Option<String> {
+    let out = std::process::Command::new("gh")
+        .args(["auth", "token", "--hostname", "github.com"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    parse_gh_token(out.status.success(), &out.stdout)
+}
+
+/// The token in what `gh auth token` printed: one line of visible characters, else none.
+fn parse_gh_token(ok: bool, stdout: &[u8]) -> Option<String> {
+    if !ok {
+        return None;
+    }
+    let text = String::from_utf8(stdout.to_vec()).ok()?;
+    let t = text.trim();
+    (!t.is_empty() && t.chars().all(|c| c.is_ascii_graphic())).then(|| t.to_string())
 }
 
 pub(crate) fn download_url(repo: &str, tag: &str, asset: &str) -> String {
@@ -658,6 +737,64 @@ mod tests {
         assert_eq!(tag_version("ainum-v0.2"), None);
         assert_eq!(tag_version("ainum-v0.2.0-rc1"), None);
         assert_eq!(tag_version("ainum-0.2.0"), None);
+    }
+
+    /// A server that refuses a request without `Authorization: Bearer secret` with 403 and gives the
+    /// release list to one with it; it counts the requests that carried the token.
+    async fn limited_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let with_token = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = with_token.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let reply = if req.contains("authorization: bearer secret") {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = r#"[{"tag_name":"ainum-v9.9.9","assets":[]}]"#;
+                    format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+                } else {
+                    "HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string()
+                };
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (format!("http://{addr}"), with_token)
+    }
+
+    #[tokio::test]
+    async fn a_refusal_for_the_limit_is_asked_again_with_the_gh_sign_in() {
+        let (api, with_token) = limited_server().await;
+        let client = reqwest::Client::new();
+        let list = fetch_releases_at(&client, &api, "o/r", || Some("secret".to_string())).await.unwrap();
+        assert_eq!(list[0].tag_name, "ainum-v9.9.9");
+        assert_eq!(with_token.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // without a gh sign-in, the error says what the limit is and how to lift it
+        let e = fetch_releases_at(&client, &api, "o/r", || None).await.unwrap_err().to_string();
+        assert!(e.contains("403") && e.contains("gh auth login"), "{e}");
+        // a token that GitHub refuses too is not tried again and again
+        let e = fetch_releases_at(&client, &api, "o/r", || Some("wrong".to_string())).await.unwrap_err().to_string();
+        assert!(e.contains("even with the gh sign-in"), "{e}");
+    }
+
+    #[test]
+    fn the_gh_token_is_one_line_of_visible_characters() {
+        assert_eq!(parse_gh_token(true, b"gho_abc123\n"), Some("gho_abc123".to_string()));
+        assert_eq!(parse_gh_token(false, b"gho_abc123\n"), None);
+        assert_eq!(parse_gh_token(true, b"\n"), None);
+        assert_eq!(parse_gh_token(true, b"two words\n"), None);
+    }
+
+    #[test]
+    fn only_403_and_429_are_the_limit() {
+        assert!(is_limited(reqwest::StatusCode::FORBIDDEN));
+        assert!(is_limited(reqwest::StatusCode::TOO_MANY_REQUESTS));
+        assert!(!is_limited(reqwest::StatusCode::NOT_FOUND));
+        assert!(!is_limited(reqwest::StatusCode::OK));
     }
 
     fn release(tag: &str, draft: bool, prerelease: bool) -> Release {
