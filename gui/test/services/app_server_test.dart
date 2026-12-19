@@ -92,13 +92,27 @@ class FakeServer implements AppServerLink {
 }
 
 void main() {
+  group('startFailure', () {
+    test('keeps the app\'s reason when the program only ended because the app closed it', () {
+      expect(AppServerClient.startFailure(AppServerException('the command line did not answer initialize'), '(exit 0)'),
+          'the command line did not answer initialize');
+    });
+    test('adds what the program said when it failed on its own', () {
+      expect(AppServerClient.startFailure(AppServerException('the command line is not running'), 'boom (exit 1)'),
+          'the command line is not running / boom (exit 1)');
+    });
+    test('uses what the program said when the app has no reason', () {
+      expect(AppServerClient.startFailure('', '(exit 2)'), '(exit 2)');
+    });
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
   });
 
   test('a command line that speaks another version of the messages is refused', () async {
-    await expectLater(AppServerClient.open(FakeServer(protocol: 99)), throwsA(isA<AppServerException>()));
+    await expectLater(AppServerClient.open(FakeServer(protocol: 99)), throwsA(isA<AppServerMismatch>().having((e) => e.theirs, "theirs", 99)));
   });
 
   test('settings are read and written with their revision; a stale write is a conflict', () async {

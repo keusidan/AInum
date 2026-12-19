@@ -114,17 +114,21 @@ pub fn parse_cli_version(out: &str) -> Option<Version> {
     Version::parse(out.trim().strip_prefix("ainum ")?)
 }
 
-/// The installed app's version: what its command line says, else its `version.json`.
+/// The installed app's version: its own `version.json`, else what its command line says. The command
+/// line in the app's folder may be a link to another install (one put on PATH, updated on its own), so
+/// what it says is the app's version only when the app does not say it itself.
 pub fn installed_version(install: &Install) -> Option<Version> {
+    if let Some(v) = std::fs::read_to_string(install.version_json()).ok().and_then(|t| parse_version_json(&t)) {
+        return Some(v);
+    }
     let cli = install.cli();
     if cli.is_file()
         && let Ok(out) = std::process::Command::new(&cli).arg("--version").output()
         && out.status.success()
-        && let Some(v) = parse_cli_version(&String::from_utf8_lossy(&out.stdout))
     {
-        return Some(v);
+        return parse_cli_version(&String::from_utf8_lossy(&out.stdout));
     }
-    parse_version_json(&std::fs::read_to_string(install.version_json()).ok()?)
+    None
 }
 
 // ---------------------------------------------------------------- unpacking
@@ -448,6 +452,23 @@ mod tests {
         std::os::unix::fs::symlink(root.join("ainum-gui"), &link).unwrap();
         let install = install_of(&Found { path: link, kind: Kind::Exe }, Os::Linux).unwrap();
         assert_eq!(install.root, std::fs::canonicalize(&root).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_app_says_its_version_even_when_its_command_line_is_a_link_to_a_newer_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("AInum");
+        fake_app(&root, "2.2.0");
+        // a command line installed on its own, already at a newer version, linked into the app's folder
+        let other = tmp.path().join("local-bin-ainum");
+        std::fs::write(&other, "#!/bin/sh\necho ainum 2.3.1\n").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&other, root.join("bin/ainum")).unwrap();
+        let install = Install { root: root.clone(), os: Os::Linux };
+        assert_eq!(installed_version(&install), Some(v("2.2.0")));
     }
 
     #[test]

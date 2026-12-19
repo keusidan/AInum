@@ -44,6 +44,14 @@ class AppServerException implements Exception {
   String toString() => code == null ? message : '$message ($code)';
 }
 
+/// The command line answered `initialize` with another version of the messages than this app speaks.
+class AppServerMismatch extends AppServerException {
+  AppServerMismatch(this.theirs) : super('the command line speaks version ${theirs ?? '?'} of the messages, the app $appServerProtocol');
+
+  /// The version the command line said it speaks (null when it said none).
+  final Object? theirs;
+}
+
 /// Why the app could not start without its command line: shown in place of the app, with what to do.
 class AppServerStartError implements Exception {
   AppServerStartError(this.cause, this.fix, {this.path});
@@ -146,7 +154,7 @@ class AppServerClient {
     try {
       final info = await client.call('initialize', {'client': 'ainum-app'});
       if (info is! Map || info['protocolVersion'] != appServerProtocol) {
-        throw AppServerException('the command line speaks version ${info is Map ? info['protocolVersion'] : '?'} of the messages, the app $appServerProtocol');
+        throw AppServerMismatch(info is Map ? info['protocolVersion'] : null);
       }
       client.info = info.cast<String, dynamic>();
       return client;
@@ -430,17 +438,36 @@ class AppServerClient {
       return current = await open(link);
     } catch (e) {
       final said = await link.done.timeout(const Duration(milliseconds: 300), onTimeout: () => '');
+      if (e is AppServerMismatch) {
+        throw AppServerStartError(
+          '同梱のコマンドライン（ainum）とアプリの版が合わず、つなげません（やり取りの版: コマンドライン ${e.theirs ?? '不明'}、アプリ $appServerProtocol）。',
+          '`ainum gui update` でアプリと中のコマンドラインを同じ版にそろえるか、AInum を入れ直してください。',
+          path: path,
+        );
+      }
       final old = said.contains('app-server') || said.contains('unrecognized subcommand');
       throw AppServerStartError(
         old
             ? '同梱のコマンドライン（ainum）が古く、アプリとつなげません。'
-            : 'コマンドライン（ainum）がアプリに応答しませんでした: ${said.isNotEmpty ? said : e}',
+            : 'コマンドライン（ainum）がアプリに応答しませんでした: ${startFailure(e, said)}',
         old
             ? 'AInum を最新版に更新するか、入れ直してください。'
             : '設定ファイル（settings.toml）が壊れていないか、`ainum doctor` で確かめてください。直らなければ AInum を入れ直してください。',
         path: path,
       );
     }
+  }
+
+  /// Why the first exchange with the command line failed: what went wrong on the app's side ([error], such
+  /// as no answer in time), then what the program said as it ended ([said]: its error output and exit code).
+  /// A program that only ended with code 0 and said nothing was closed by the app after the failure, so that
+  /// adds nothing and is left out.
+  static String startFailure(Object error, String said) {
+    final reason = '$error'.trim();
+    final ended = said.trim();
+    if (ended.isEmpty || ended == '(exit 0)') return reason;
+    if (reason.isEmpty) return ended;
+    return '$reason / $ended';
   }
 
   /// Connects to `ainum web`'s server at [origin] with the page's [token].
