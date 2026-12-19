@@ -220,6 +220,8 @@ class ProviderConfig {
     this.promptCacheField = defaultPromptCacheField,
     this.api = ProviderApi.chatCompletions,
     this.background = false,
+    this.keyFrom = '',
+    this.splitPrefix = '',
   });
 
   /// The request field OpenAI documents for routing the requests of one conversation to the same cache.
@@ -273,6 +275,21 @@ class ProviderConfig {
   /// When using [ProviderApi.responses], send `background: true` and poll `GET /responses/{id}`
   /// instead of waiting synchronously on a single HTTP connection.
   final bool background;
+
+  /// For a provider made when the settings are loaded (one upstream of a Cloudflare AI Gateway provider, see
+  /// `CloudflareGateway.split`): the id of the stored provider whose key it uses; empty for a stored provider.
+  /// Never written to the settings.
+  final String keyFrom;
+
+  /// For such a provider, the model-name prefix of its upstream (`openai/`, `@cf/`): a model added to it gets
+  /// this prefix when it lacks it, and is stored in the provider [keyFrom] names. Never written to the settings.
+  final String splitPrefix;
+
+  /// Whether this provider was made from another one when the settings were loaded (it is not stored itself).
+  bool get isDerived => keyFrom.isNotEmpty;
+
+  /// The id of the stored provider this one belongs to: [keyFrom] for a derived provider, else its own id.
+  String get ownerId => keyFrom.isEmpty ? id : keyFrom;
 
   /// The ids the user can pick: the chosen models first, then what the catalog adds.
   List<String> get knownIds {
@@ -338,6 +355,8 @@ class ProviderConfig {
     String? promptCacheField,
     ProviderApi? api,
     bool? background,
+    String? keyFrom,
+    String? splitPrefix,
   }) => ProviderConfig(
     id: id,
     label: label ?? this.label,
@@ -353,6 +372,28 @@ class ProviderConfig {
     promptCacheField: promptCacheField ?? this.promptCacheField,
     api: api ?? this.api,
     background: background ?? this.background,
+    keyFrom: keyFrom ?? this.keyFrom,
+    splitPrefix: splitPrefix ?? this.splitPrefix,
+  );
+
+  /// The same provider under the id [id] (copyWith keeps the id).
+  ProviderConfig withId(String id) => ProviderConfig(
+    id: id,
+    label: label,
+    baseUrl: baseUrl,
+    models: models,
+    headers: headers,
+    body: body,
+    supportsTools: supportsTools,
+    catalog: catalog,
+    catalogAt: catalogAt,
+    autoFetchModels: autoFetchModels,
+    promptCache: promptCache,
+    promptCacheField: promptCacheField,
+    api: api,
+    background: background,
+    keyFrom: keyFrom,
+    splitPrefix: splitPrefix,
   );
 
   Map<String, Object?> toJson() => {

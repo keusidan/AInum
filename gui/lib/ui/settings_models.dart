@@ -107,7 +107,7 @@ class _ModelsSettingsState extends State<ModelsSettings> {
             final rows = SettingsRows(s, (f) => unawaited(app.settings.update(f)));
             // a provider that was deleted while its pane was open
             var pane = _pane;
-            if (pane != null && pane.startsWith('p:') && app.providers.byId(pane.substring(2)) == null) pane = null;
+            if (pane != null && pane.startsWith('p:') && app.providers.storedById(pane.substring(2)) == null) pane = null;
             if (Host.web && pane == 'local') pane = null;
             if (wide && pane == null) pane = Host.web ? 'common' : 'local';
             final list = _ModelList(app: app, rows: rows, selected: pane, checks: _checks, onOpen: _open, wide: wide);
@@ -183,7 +183,7 @@ class _ModelList extends StatelessWidget {
     final store = app.providers;
     final coding = s.coding;
     final providers = store.providers;
-    final active = store.isCloud ? '${store.active?.label ?? store.activeId} · ${store.activeModelId}' : app.localModelLabel;
+    final active = store.isCloud ? '${store.active?.label ?? store.activeId} · ${store.modelNameOf(store.activeId, store.activeModelId)}' : app.localModelLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -260,7 +260,7 @@ class _ModelList extends StatelessWidget {
                       title: providers[i].label.isEmpty ? providers[i].id : providers[i].label,
                       detail: store.modelOf(providers[i].id)?.id ?? 'モデル未追加',
                       dot: _dot(context, providers[i]),
-                      inUse: store.activeId == providers[i].id,
+                      inUse: store.ownerOf(store.activeId) == providers[i].id,
                       shared: isSharedProviderId(providers[i].id),
                       off: !providerEnabled(s, providers[i].id),
                       selected: selected == 'p:${providers[i].id}',
@@ -477,7 +477,8 @@ class _Pane extends StatelessWidget {
   Widget build(BuildContext context) {
     if (pane == 'common') return _CommonPane(app: app, rows: rows);
     if (pane.startsWith('p:')) {
-      final config = app.providers.byId(pane.substring(2));
+      // only a stored provider is edited: one derived from a gateway has no key, address or models of its own
+      final config = app.providers.storedById(pane.substring(2));
       if (config != null) return _ProviderPane(app: app, rows: rows, config: config, checks: checks, onChecked: onChecked, onGone: onGone);
     }
     if (Host.web) return _CommonPane(app: app, rows: rows);
@@ -855,7 +856,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
   }
 
   Future<void> _setProviderOn(bool on) async {
-    if (!on && app.providers.activeId == config.id) {
+    if (!on && app.providers.ownerOf(app.providers.activeId) == config.id) {
       setState(() => _note = '使用中のプロバイダは切れません。先に別のモデルを選んでください');
       return;
     }
@@ -985,7 +986,6 @@ class _ProviderPaneState extends State<_ProviderPane> {
     final reading = app.isReadingModelList(config.id);
     final all = config.knownIds;
     final query = _query.text.trim().toLowerCase();
-    final selected = app.providers.modelOf(config.id)?.id;
     var ids = [
       for (final id in all)
         if ((query.isEmpty || id.toLowerCase().contains(query)) && (!_onlyOn || modelEnabled(s, config.id, id))) id,
@@ -1056,7 +1056,8 @@ class _ProviderPaneState extends State<_ProviderPane> {
               config: config,
               id: ids[i],
               on: modelEnabled(s, config.id, ids[i]),
-              inUse: selected == ids[i] && app.providers.activeId == config.id,
+              // a model of an upstream of a gateway answers through the provider derived from this one
+              inUse: app.providers.isCloud && app.providers.ownerOf(app.providers.activeId) == config.id && app.providers.activeModelId == ids[i],
               last: i == ids.length - 1 && !more,
               onSwitch: (v) => _setModelOn(ids[i], v),
               onPick: () async {

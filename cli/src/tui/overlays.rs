@@ -377,39 +377,45 @@ pub fn tokens(n: u64) -> String {
 pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
     struct M {
         r: String,
-        provider: String,
-        model: String,
         context: u64,
         local: bool,
         has_key: bool,
         fetched: bool,
+        /// whose key a missing one is set for
         pid: String,
+        /// what the row says
+        label: String,
     }
     let mut all: Vec<M> = vec![];
     for p in &ctx.snap.providers {
         for m in &p.models {
             all.push(M {
                 r: format!("{}|{}", p.id, m.id),
-                provider: p.id.clone(),
-                model: m.id.clone(),
+
                 context: m.context as u64,
                 local: p.local,
                 has_key: p.has_key,
                 fetched: false,
-                pid: p.id.clone(),
+                pid: p.key_id.clone(),
+                // a provider split from a gateway: its name and the model's short name
+                label: if p.derived {
+                    format!("{}/{}", p.label, if m.name.is_empty() { &m.id } else { &m.name })
+                } else {
+                    format!("{}/{}", p.id, m.id)
+                },
             });
         }
         for (id, c, _) in ctx.remote.get(&p.id).into_iter().flatten() {
             if !p.models.iter().any(|m| m.id == *id) {
                 all.push(M {
                     r: format!("{}|{}", p.id, id),
-                    provider: p.id.clone(),
-                    model: id.clone(),
+
                     context: c.unwrap_or(0),
                     local: p.local,
                     has_key: p.has_key,
                     fetched: true,
-                    pid: p.id.clone(),
+                    pid: p.key_id.clone(),
+                    label: format!("{}/{}", if p.derived { &p.label } else { &p.id }, id),
                 });
             }
         }
@@ -423,7 +429,7 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
         let m = &all[i];
         let current = m.r == ctx.snap.model;
         let recent = rank(&m.r) != usize::MAX;
-        let label = format!("{}/{}", m.provider, m.model);
+        let label = m.label.clone();
         let mut it =
             Item::new(if m.has_key { ModelRow::Ref(m.r.clone()) } else { ModelRow::Setup(m.pid.clone()) }, label).search(m.r.clone());
         if current {
@@ -623,6 +629,8 @@ mod tests {
                 ProviderInfo {
                     id: "local".into(),
                     label: "Ollama".into(),
+                    key_id: "local".into(),
+                    derived: false,
                     base_url: "http://127.0.0.1:11434/v1".into(),
                     has_key: true,
                     local: true,
@@ -632,6 +640,8 @@ mod tests {
                 ProviderInfo {
                     id: "or".into(),
                     label: "OpenRouter".into(),
+                    key_id: "or".into(),
+                    derived: false,
                     base_url: "https://openrouter.ai/api/v1".into(),
                     has_key: false,
                     local: false,
@@ -641,6 +651,8 @@ mod tests {
                 ProviderInfo {
                     id: "demo".into(),
                     label: "Demo".into(),
+                    key_id: "demo".into(),
+                    derived: false,
                     base_url: String::new(),
                     has_key: true,
                     local: true,

@@ -73,6 +73,13 @@ pub struct ProviderConfig {
     /// keeping one connection open for the whole answer.
     #[serde(skip_serializing_if = "is_false")]
     pub background: bool,
+    /// A provider made when the settings are loaded (see [`crate::cloudflare::split`]): the provider whose
+    /// key it uses. Never read from or written to a file.
+    #[serde(skip)]
+    pub key_from: String,
+    /// With [`Self::key_from`]: the part in front of its models' names (`openai/`), put on a model added to it.
+    #[serde(skip)]
+    pub split_prefix: String,
 }
 
 impl Default for ProviderConfig {
@@ -92,11 +99,23 @@ impl Default for ProviderConfig {
             stream_usage: true,
             api: ProviderApi::ChatCompletions,
             background: false,
+            key_from: String::new(),
+            split_prefix: String::new(),
         }
     }
 }
 
 impl ProviderConfig {
+    /// Whether this provider was made from another when the settings were loaded.
+    pub fn is_derived(&self) -> bool {
+        !self.key_from.is_empty()
+    }
+
+    /// The id whose key this provider uses: its own, or the provider it was made from.
+    pub fn key_id(&self) -> &str {
+        if self.key_from.is_empty() { &self.id } else { &self.key_from }
+    }
+
     pub fn label(&self) -> &str {
         if self.name.is_empty() { &self.id } else { &self.name }
     }

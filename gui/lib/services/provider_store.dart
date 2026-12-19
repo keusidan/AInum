@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/cloudflare_gateway.dart';
 import '../ai/fallback.dart';
 import '../ai/model_info.dart';
 import '../ai/openai_compatible.dart';
@@ -89,7 +90,24 @@ class ProviderStore extends ChangeNotifier {
   List<FallbackRule> _fallback = const [];
   List<String> _recent = const [];
 
+  /// The providers as they are stored: what the screens that edit a provider (its key, address, models,
+  /// deletion) show. A Cloudflare AI Gateway provider is one entry here, with all its models.
   List<ProviderConfig> get providers => List.unmodifiable(_providers);
+
+  /// [providers] with each Cloudflare AI Gateway provider split into one provider per upstream
+  /// ([CloudflareGateway.split]): what the model pickers offer and what answers. A derived provider has no key
+  /// of its own ([keyOf] gives its gateway's) and is never stored; the gateway provider keeps the models that
+  /// have no upstream prefix. Made again whenever the stored list changes.
+  List<ProviderConfig> get expandedProviders {
+    if (!identical(_expandedOf, _providers)) {
+      _expandedOf = _providers;
+      _expanded = List.unmodifiable(CloudflareGateway.split(_providers));
+    }
+    return _expanded;
+  }
+
+  List<ProviderConfig>? _expandedOf;
+  List<ProviderConfig> _expanded = const [];
 
   /// `local` for the device model, otherwise the id of a provider the user added.
   String get activeId => _active;
@@ -116,11 +134,34 @@ class ProviderStore extends ChangeNotifier {
 
   String get activeModelId => activeModel?.id ?? '';
 
-  ProviderConfig? byId(String id) {
+  /// The provider [id] to use: a stored one (a gateway provider with all its models), or one derived from a
+  /// gateway provider ([expandedProviders]).
+  ProviderConfig? byId(String id) => storedById(id) ?? _derivedById(id);
+
+  /// The stored provider [id] only, never a derived one: for the screens that edit a provider.
+  ProviderConfig? storedById(String id) {
     for (final provider in _providers) {
       if (provider.id == id) return provider;
     }
     return null;
+  }
+
+  ProviderConfig? _derivedById(String id) {
+    for (final provider in expandedProviders) {
+      if (provider.isDerived && provider.id == id) return provider;
+    }
+    return null;
+  }
+
+  /// The stored provider [id] belongs to: the gateway provider of a derived one, else [id] itself.
+  String ownerOf(String id) => byId(id)?.ownerId ?? id;
+
+  /// What the screen calls model [modelId] of provider [providerId]: for a provider derived from a gateway, the
+  /// model's name there (the id without the upstream's prefix, unless the user named it); else the id.
+  String modelNameOf(String providerId, String modelId) {
+    final provider = byId(providerId);
+    if (provider == null || !provider.isDerived) return modelId;
+    return provider.modelById(modelId)?.name ?? modelId;
   }
 
   /// Why the command line's key store did not give or take a key the last time the app asked (never a key);
@@ -128,14 +169,15 @@ class ProviderStore extends ChangeNotifier {
   String? get keyProblem => _keyProblem;
   String? _keyProblem;
 
-  /// The key of [id]; empty when none is set, or when secure storage is unavailable here.
-  String keyOf(String id) => _keys[id] ?? '';
+  /// The key of [id]; empty when none is set, or when secure storage is unavailable here. A provider derived
+  /// from a gateway provider has its gateway's key.
+  String keyOf(String id) => _keys[ownerOf(id)] ?? '';
 
   /// The providers whose key only the command line behind `ainum web` holds: the browser never sees
   /// it, and the server adds it to each request for that provider.
   Set<String> serverKeyIds = const {};
 
-  bool hasKey(String id) => keyOf(id).trim().isNotEmpty || serverKeyIds.contains(id);
+  bool hasKey(String id) => keyOf(id).trim().isNotEmpty || serverKeyIds.contains(ownerOf(id));
 
   /// [cliSettings] and [cliKeys] share the settings and the keys with the command line (see the
   /// class); without them the app keeps everything itself.
@@ -177,6 +219,7 @@ class ProviderStore extends ChangeNotifier {
     final catalog = store._prefs.getString(_thinkingCatalogKey);
     if (catalog != null) store._thinkingCatalog = ModelsDevCatalog.parse(catalog);
     await store._syncFromCli(force: true);
+    store._routeActive();
     // a provider that was removed must not stay selected
     if (store.byId(store._active) == null) store._active = ProviderList.localId;
     // a model that was removed from its provider is not chosen any more
@@ -353,6 +396,7 @@ class ProviderStore extends ChangeNotifier {
       if (provider != null && !keepDevice) {
         _active = provider.id;
         if (provider.modelById(modelId) != null) _chosen[provider.id] = modelId;
+        _routeActive();
       }
       await _prefs.setString(_cliModelKey, ref);
     }
@@ -367,6 +411,19 @@ class ProviderStore extends ChangeNotifier {
     final enabled = doc.fallbackEnabled;
     if (enabled != null) onCliFallbackEnabled?.call(enabled);
     notifyListeners();
+  }
+
+  /// When the model in use is a model of an upstream chosen in a gateway provider itself (a reference written
+  /// before the split, or its own settings list), the provider derived for that upstream is the one in use, as
+  /// the pickers show it. The same model answers, with the same key.
+  void _routeActive() {
+    final provider = storedById(_active);
+    final model = _chosen[_active];
+    if (provider == null || model == null || provider.modelById(model) == null) return;
+    final routed = CloudflareGateway.providerIdFor(provider, model);
+    if (routed == _active) return;
+    _active = routed;
+    _chosen[routed] = model;
   }
 
   /// `provider|model` of the cloud model in use; null for the device model.
@@ -487,30 +544,76 @@ class ProviderStore extends ChangeNotifier {
   Future<void> setCliProviderTable(Map<String, Object?> table) =>
       _writeCli((doc) => doc.upsertProviderTable(Map<String, dynamic>.of(table)));
 
-  /// Adds [config] or replaces the provider with the same id.
+  /// Adds [config] or replaces the provider with the same id. A provider derived from a gateway provider is not
+  /// stored itself: its models are written into its gateway provider ([_mergeDerived]).
   Future<void> save(ProviderConfig config) async {
+    if (config.isDerived) {
+      final parent = storedById(config.keyFrom);
+      if (parent == null) return;
+      return save(_mergeDerived(parent, config));
+    }
+    // the providers derived from it before the change (a model's upstream may have gone with the model)
+    final mine = {
+      config.id,
+      for (final p in expandedProviders)
+        if (p.ownerId == config.id) p.id,
+    };
     _providers = [
       for (final provider in _providers)
         if (provider.id != config.id) provider,
       config,
     ];
-    // only this provider's own choice can be affected: a model that is gone is no longer chosen
-    final lostChoice = _chosen[config.id] != null && config.modelById(_chosen[config.id]!) == null;
-    if (lostChoice) _chosen.remove(config.id);
+    // only this provider's own choice (and those of the providers derived from it) can be affected: a model
+    // that is gone is no longer chosen
+    final lost = {
+      for (final id in mine)
+        if (_chosen[id] != null && byId(id)?.modelById(_chosen[id]!) == null) id,
+    };
+    final lostChoice = lost.isNotEmpty;
+    _chosen.removeWhere((id, _) => lost.contains(id));
+    // a derived provider in use whose last model went: its gateway provider is the one in use
+    if (mine.contains(_active) && byId(_active) == null) _active = config.id;
     notifyListeners();
     await _persistList();
     await _writeCli((doc) => doc.upsertProvider(config));
     if (lostChoice) await _persistActive();
   }
 
+  /// [parent] with the models of [derived] (a provider [expandedProviders] made from it) written back: a model
+  /// it already has is replaced, keeping the parent's name of it (the derived one shows a shorter name), and a
+  /// new one is added with the upstream's prefix ([CloudflareGateway.withPrefix]). Nothing else of [derived] is
+  /// kept, and no model is removed from [parent].
+  static ProviderConfig _mergeDerived(ProviderConfig parent, ProviderConfig derived) {
+    final changed = {for (final m in derived.models) m.id: m};
+    final models = <ModelConfig>[
+      for (final m in parent.models)
+        if (changed.remove(m.id) case final c?) c.copyWith(name: m.name) else m,
+    ];
+    for (final m in changed.values) {
+      final id = CloudflareGateway.withPrefix(derived, m.id);
+      if (models.any((kept) => kept.id == id)) continue;
+      // a name that only repeats the id (with or without the prefix) is the id again
+      final named = m.name.trim().isNotEmpty && m.name != m.id && id != '${derived.splitPrefix}${m.name}';
+      models.add(ModelConfig.fromJson({...m.toJson(), 'id': id, 'name': named ? m.name : id}));
+    }
+    return parent.copyWith(models: models);
+  }
+
   Future<void> remove(String id) async {
+    // the providers derived from it go with it
+    final gone = {
+      id,
+      for (final p in expandedProviders)
+        if (p.ownerId == id) p.id,
+    };
+    final wasActive = gone.contains(_active);
     _providers = [
       for (final provider in _providers)
         if (provider.id != id) provider,
     ];
     _keys.remove(id);
-    _chosen.remove(id);
-    if (_active == id) _active = ProviderList.localId;
+    _chosen.removeWhere((key, _) => gone.contains(key));
+    if (wasActive) _active = ProviderList.localId;
     notifyListeners();
     await _persistList();
     await _writeCli((doc) => doc.removeProvider(id));
@@ -535,12 +638,14 @@ class ProviderStore extends ChangeNotifier {
     await _persistActive();
   }
 
-  /// Chooses the model [id] of [providerId], and makes that provider the one in use.
+  /// Chooses the model [id] of [providerId], and makes that provider the one in use. A model of an upstream
+  /// chosen in a gateway provider itself is used through the provider derived for it.
   Future<void> setActiveModel(String providerId, String id) async {
     final provider = byId(providerId);
     if (provider == null || provider.modelById(id) == null) return;
-    _active = providerId;
-    _chosen[providerId] = id;
+    final routed = CloudflareGateway.providerIdFor(provider, id);
+    _active = routed;
+    _chosen[routed] = id;
     notifyListeners();
     await _persistActive();
   }
@@ -551,6 +656,17 @@ class ProviderStore extends ChangeNotifier {
   Future<bool> selectModel(String providerId, String modelId) async {
     final provider = byId(providerId);
     if (provider == null) return false;
+    if (provider.isDerived && provider.modelById(modelId) == null) {
+      // a derived provider stores a new model in its gateway provider, with the upstream's prefix
+      final stored = CloudflareGateway.withPrefix(provider, modelId);
+      if (provider.modelById(stored) == null) {
+        final made = provider.resolveModel(modelId);
+        if (made == null) return false;
+        await save(provider.copyWith(models: [...provider.models, made]));
+      }
+      await setActiveModel(providerId, stored);
+      return true;
+    }
     if (provider.modelById(modelId) == null) {
       final made = provider.resolveModel(modelId);
       if (made == null) return false;
@@ -639,6 +755,8 @@ class ProviderStore extends ChangeNotifier {
   }
 
   Future<void> setKey(String id, String key) async {
+    // a derived provider has no key of its own: the key is its gateway provider's
+    id = ownerOf(id);
     final before = _keys[id] ?? '';
     _keys[id] = key.trim();
     notifyListeners();
@@ -752,6 +870,7 @@ class ProviderStore extends ChangeNotifier {
   /// Sets the prompt-cache switch of provider [id] without moving it in the list (a [save] puts the
   /// provider last). A provider that is not there is left alone.
   Future<void> setPromptCache(String id, bool on) async {
+    id = ownerOf(id);
     final at = _providers.indexWhere((p) => p.id == id);
     if (at < 0 || _providers[at].promptCache == on) return;
     _providers = [..._providers]..[at] = _providers[at].copyWith(promptCache: on);
@@ -767,7 +886,8 @@ class ProviderStore extends ChangeNotifier {
     return build(config, model: activeModel, client: client);
   }
 
-  /// A provider built from [config] and its saved key; used by the connection check as well.
+  /// A provider built from [config] and its saved key (a derived provider's gateway key); used by the
+  /// connection check as well.
   AiProvider build(
     ProviderConfig config, {
     ModelConfig? model,
@@ -783,7 +903,7 @@ class ProviderStore extends ChangeNotifier {
             : requestTimeout;
     final resolvedClient = client ?? clientFactory?.call();
     void handleCacheRefused(String reason) {
-      unawaited(setPromptCache(config.id, false));
+      unawaited(setPromptCache(config.ownerId, false));
       onNotice?.call('${config.label}: $reason');
     }
 
@@ -794,7 +914,7 @@ class ProviderStore extends ChangeNotifier {
         baseUrl: config.baseUrl,
         model: chosen?.id ?? '',
         modelConfig: chosen,
-        apiKey: keyOf(config.id),
+        apiKey: keyOf(config.ownerId),
         headers: config.headers,
         body: config.body,
         supportsTools: config.supportsTools,
@@ -814,7 +934,7 @@ class ProviderStore extends ChangeNotifier {
       baseUrl: config.baseUrl,
       model: chosen?.id ?? '',
       modelConfig: chosen,
-      apiKey: keyOf(config.id),
+      apiKey: keyOf(config.ownerId),
       headers: config.headers,
       body: config.body,
       supportsTools: config.supportsTools,

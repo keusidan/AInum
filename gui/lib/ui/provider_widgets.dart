@@ -83,7 +83,7 @@ Future<void> pickAnyModel(BuildContext context, AppController app) async {
   if (await app.chooseModel(picked)) {
     final bar = picked.indexOf('|');
     final provider = store.byId(picked.substring(0, bar));
-    app.showToast(provider == null ? 'ローカルモデルで答えます' : '${provider.label} · ${picked.substring(bar + 1)} で答えます');
+    app.showToast(provider == null ? 'ローカルモデルで答えます' : '${provider.label} · ${store.modelNameOf(provider.id, picked.substring(bar + 1))} で答えます');
   }
 }
 

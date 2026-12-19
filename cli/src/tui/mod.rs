@@ -265,7 +265,11 @@ fn start_probe(tx: UnboundedSender<AppEvent>, paths: &Paths, cwd: &std::path::Pa
         return;
     };
     let store = SecretStore::load(paths.secrets_file());
-    let key = if p.api_key_env.is_empty() { store.value(&p.id) } else { std::env::var(&p.api_key_env).ok().or_else(|| store.value(&p.id)) };
+    let key = if p.api_key_env.is_empty() {
+        store.value(p.key_id())
+    } else {
+        std::env::var(&p.api_key_env).ok().or_else(|| store.value(p.key_id()))
+    };
     bridge::probe_provider(tx, p, key);
 }
 

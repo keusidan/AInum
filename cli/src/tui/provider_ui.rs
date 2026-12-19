@@ -327,6 +327,8 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
     ctx.snap
         .providers
         .iter()
+        // a provider split from a gateway is set up through the gateway
+        .filter(|p| !p.derived)
         .map(|p| {
             let mut it = Item::new(p.id.clone(), format!("{}  {}", p.id, p.label)).detail(if p.demo {
                 "no network".into()
@@ -643,6 +645,8 @@ mod tests {
                 ProviderInfo {
                     id: "or".into(),
                     label: "OpenRouter".into(),
+                    key_id: "or".into(),
+                    derived: false,
                     base_url: "https://openrouter.ai/api/v1".into(),
                     has_key: false,
                     local: false,
@@ -652,6 +656,8 @@ mod tests {
                 ProviderInfo {
                     id: "demo".into(),
                     label: "Demo".into(),
+                    key_id: "demo".into(),
+                    derived: false,
                     base_url: String::new(),
                     has_key: true,
                     local: true,

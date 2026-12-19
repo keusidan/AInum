@@ -198,6 +198,8 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
         warnings.extend(p.problems());
     }
     settings.providers.retain(|p| p.problems().is_empty());
+    // a Cloudflare gateway shows as one provider per upstream, all with its key (never written back)
+    settings.providers = arce_base::cloudflare::split(std::mem::take(&mut settings.providers));
     for p in &settings.providers {
         if crate::provider::sends_secrets_in_the_clear(&p.base_url) {
             warnings.push(format!("{}: this address is not encrypted (the key could be read by others)", p.id));
@@ -779,6 +781,24 @@ mod tests {
         let g = gui_choices(&paths);
         assert_eq!(g, GuiChoices { auto_title: false, title_model: "oa|gpt-5".into(), ai_agent_selection: true, flex_timeout_secs: 60 });
         assert_eq!(GuiChoices::from_doc(&serde_json::json!({})), GuiChoices::default());
+    }
+
+    #[test]
+    fn a_cloudflare_gateway_is_loaded_as_one_provider_per_upstream_but_saved_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        let text = "[[providers]]\nid = \"cloudflare-ai-gateway\"\nbase_url = \"https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1\"\n\
+                    [[providers.models]]\nid = \"openai/gpt-4.1\"\n[[providers.models]]\nid = \"@cf/meta/llama-3.1-8b-instruct\"\n";
+        std::fs::write(paths.settings_file(), text).unwrap();
+        let loaded = load(&paths, dir.path()).unwrap();
+        let ids: Vec<&str> = loaded.settings.providers.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["cloudflare-ai-gateway", "cloudflare-ai-gateway--openai", "cloudflare-ai-gateway--workers-ai"]);
+        assert!(loaded.settings.providers[1..].iter().all(|p| p.key_id() == "cloudflare-ai-gateway"));
+        // the file still holds the gateway alone, with all its models
+        let stored = crate::cli::user_providers(&paths).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].models.len(), 2);
     }
 
     #[test]

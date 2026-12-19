@@ -101,6 +101,11 @@ abstract final class ModelTrees {
     return slash > 0 && slash < id.length - 1 ? id.substring(slash + 1) : id;
   }
 
+  /// The name a list shows for model [id] of [config]: for a provider split from a gateway, the model's name
+  /// (the id without its upstream's prefix, unless the user named it); else the id.
+  static String shownName(ProviderConfig config, String id) =>
+      config.isDerived ? (config.modelById(id)?.name ?? id) : id;
+
   static TreeLeaf _leaf(
     ProviderConfig config,
     String id, {
@@ -112,7 +117,7 @@ abstract final class ModelTrees {
     final info = config.catalogInfo(id);
     return TreeLeaf(
       key == null ? id : key(id),
-      title ?? titleOf(id),
+      title ?? (config.isDerived ? shownName(config, id) : titleOf(id)),
       subtitle: infoLine(
         context: saved?.contextTokens ?? info?.contextTokens,
         output: saved?.maxOutputTokens ?? info?.maxOutputTokens,
@@ -249,7 +254,7 @@ abstract final class ModelTrees {
           provider,
           model,
           key: (id) => '${provider.id}|$id',
-          title: '${provider.label} · $model',
+          title: '${provider.label} · ${shownName(provider, model)}',
           marks: marks,
         ),
       );
@@ -281,7 +286,7 @@ abstract final class ModelTrees {
                   provider,
                   id,
                   key: (m) => '${provider.id}|$m',
-                  title: id,
+                  title: shownName(provider, id),
                   marks: marks,
                 ),
             ],

@@ -1,3 +1,5 @@
+import 'provider_config.dart';
+
 /// Cloudflare AI Gateway: one OpenAI-compatible address in front of many model providers (OpenAI, Anthropic,
 /// Google, xAI, Workers AI ...), paid and logged through the user's Cloudflare account.
 ///
@@ -14,6 +16,10 @@
 ///   https://developers.cloudflare.com/fundamentals/api/get-started/create-token/
 ///
 /// The REST API documents no list of models, so none is read: the user writes the model names.
+///
+/// When the settings are loaded, a gateway provider is split into one provider per upstream ([split]), so the
+/// pickers show OpenAI, Anthropic, Workers AI ... apart. The command line splits it the same way, with the same
+/// ids, so a model reference like `cloudflare-ai-gateway--openai|openai/gpt-4.1` means the same model to both.
 abstract final class CloudflareGateway {
   static const label = 'Cloudflare AI Gateway';
 
@@ -82,4 +88,131 @@ abstract final class CloudflareGateway {
   /// Said when the model list is asked for: this API has none.
   static const noModelList =
       'Cloudflare AI Gateway はモデル一覧を返しません。プロバイダの「モデル」→「追加」で、openai/gpt-4.1 や @cf/moonshotai/kimi-k2.6 のように名前を書いてください';
+
+  /// The upstream of model [modelId] and its prefix as written: `@cf/...` is Workers AI (`workers-ai`, `@cf/`), and
+  /// `author/model` is `author` in lower case (prefix `author/` as written). Null for a name without `/`: such a
+  /// model stays in the gateway provider itself.
+  static (String, String)? groupOf(String modelId) {
+    if (modelId.startsWith(_workersPrefix)) return (_workersGroup, _workersPrefix);
+    final slash = modelId.indexOf('/');
+    if (slash < 0) return null;
+    final text = modelId.substring(0, slash);
+    return (text.toLowerCase(), '$text/');
+  }
+
+  static const _workersGroup = 'workers-ai';
+  static const _workersPrefix = '@cf/';
+
+  /// Joins the gateway provider's id and the slug of a group into the id of the derived provider.
+  static const idSeparator = '--';
+
+  /// [group] as a part of a provider id: `a`-`z`, `0`-`9`, `_`, `.` and `-` stay, any other character becomes `-`.
+  static String slug(String group) => String.fromCharCodes([
+    for (final rune in group.runes)
+      _slugKeeps(rune) ? rune : 0x2d,
+  ]);
+
+  static bool _slugKeeps(int c) =>
+      (c >= 0x61 && c <= 0x7a) ||
+      (c >= 0x30 && c <= 0x39) ||
+      c == 0x5f ||
+      c == 0x2e ||
+      c == 0x2d;
+
+  /// How a group is named on the screen; a group without a name of its own is shown as it is written.
+  static String pretty(String group) => _pretty[group] ?? group;
+
+  static const _pretty = {
+    'openai': 'OpenAI',
+    'anthropic': 'Anthropic',
+    'google': 'Google',
+    'google-ai-studio': 'Google AI Studio',
+    'google-vertex-ai': 'Google Vertex AI',
+    'xai': 'xAI',
+    'grok': 'xAI',
+    'workers-ai': 'Workers AI',
+    'mistral': 'Mistral',
+    'deepseek': 'DeepSeek',
+    'groq': 'Groq',
+    'perplexity': 'Perplexity',
+    'cohere': 'Cohere',
+    'cerebras': 'Cerebras',
+    'openrouter': 'OpenRouter',
+  };
+
+  /// The label of the provider derived for [group].
+  static String derivedLabel(String group) => '${pretty(group)} · Cloudflare';
+
+  /// Whether [config] is a gateway provider that [split] divides (a stored one, not one it made).
+  static bool splits(ProviderConfig config) =>
+      !config.isDerived && isGateway(config.baseUrl);
+
+  /// The id of the provider that holds model [modelId] of [config] after [split]: the derived provider's id for a
+  /// model of an upstream, else [config]'s own id.
+  static String providerIdFor(ProviderConfig config, String modelId) {
+    if (!splits(config)) return config.id;
+    final group = groupOf(modelId);
+    return group == null ? config.id : '${config.id}$idSeparator${slug(group.$1)}';
+  }
+
+  /// [providers] with every gateway provider split into one provider per upstream, for the pickers and for
+  /// sending; the stored list stays as it is. A derived provider comes right after its gateway provider, in the
+  /// order its first model appears there, with:
+  /// * the id `{gateway id}--{slug(group)}` and the label `{pretty(group)} · Cloudflare`;
+  /// * everything else copied from the gateway provider (address, headers, request fields, switches ...);
+  /// * the gateway's models of that group, with their ids unchanged and, as name, the model's own name when the
+  ///   user gave one, else the id without the prefix (`gpt-4.1`, `meta/llama-3.1-8b-instruct`);
+  /// * [ProviderConfig.keyFrom] set to the gateway's id (it has no key of its own) and
+  ///   [ProviderConfig.splitPrefix] set to the prefix of the group as its first model writes it.
+  ///
+  /// The gateway provider keeps only its models without a group. Any other provider is left as it is.
+  static List<ProviderConfig> split(List<ProviderConfig> providers) => [
+    for (final config in providers)
+      if (!splits(config)) config else ..._splitOne(config),
+  ];
+
+  static List<ProviderConfig> _splitOne(ProviderConfig config) {
+    final own = <ModelConfig>[];
+    // group -> (prefix of its first model, its models), in the order the groups first appear
+    final groups = <String, (String, List<ModelConfig>)>{};
+    for (final model in config.models) {
+      final group = groupOf(model.id);
+      if (group == null) {
+        own.add(model);
+        continue;
+      }
+      final (name, prefix) = group;
+      groups.putIfAbsent(name, () => (prefix, <ModelConfig>[])).$2.add(model);
+    }
+    if (groups.isEmpty) return [config];
+    return [
+      config.copyWith(models: own),
+      for (final MapEntry(key: group, value: (prefix, models)) in groups.entries)
+        config.copyWith(
+          models: [for (final model in models) _shown(model)],
+          keyFrom: config.id,
+          splitPrefix: prefix,
+          label: derivedLabel(group),
+        ).withId('${config.id}$idSeparator${slug(group)}'),
+    ];
+  }
+
+  /// [model] named for a derived provider: the user's own name, or the id without its prefix.
+  static ModelConfig _shown(ModelConfig model) {
+    final named = model.name.trim().isNotEmpty && model.name != model.id;
+    if (named) return model;
+    final group = groupOf(model.id);
+    return model.copyWith(
+      name: group == null ? model.id : model.id.substring(group.$2.length),
+    );
+  }
+
+  /// [modelId] as it is stored for a model added to the derived provider [config]: with the provider's prefix
+  /// in front when it lacks it. Any other provider takes the name as it is.
+  static String withPrefix(ProviderConfig config, String modelId) {
+    final prefix = config.splitPrefix;
+    if (prefix.isEmpty || modelId.toLowerCase().startsWith(prefix.toLowerCase())) return modelId;
+    return '$prefix$modelId';
+  }
 }
+

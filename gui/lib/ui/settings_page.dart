@@ -111,7 +111,8 @@ class _SettingsPageState extends State<SettingsPage> {
       case 'models.provider':
         final store = _app?.providers;
         if (store == null) return '';
-        final active = store.isCloud ? store.activeId : null;
+        // a provider derived from a gateway is edited as its gateway provider
+        final active = store.isCloud ? store.ownerOf(store.activeId) : null;
         final id = active ?? (store.providers.isEmpty ? null : store.providers.first.id);
         return id == null ? '' : 'p:$id';
       default:

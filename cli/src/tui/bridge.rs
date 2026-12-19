@@ -230,10 +230,14 @@ pub struct ModelInfo {
     pub max_output: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ProviderInfo {
     pub id: String,
     pub label: String,
+    /// The provider whose key this one uses: its own id, or the gateway it was split from.
+    pub key_id: String,
+    /// Split from a gateway when the settings were loaded: picked from, never edited.
+    pub derived: bool,
     pub base_url: String,
     pub has_key: bool,
     pub local: bool,
@@ -358,6 +362,8 @@ impl Snapshot {
             .map(|p| ProviderInfo {
                 id: p.id.clone(),
                 label: p.label().to_string(),
+                key_id: p.key_id().to_string(),
+                derived: p.is_derived(),
                 base_url: p.base_url.clone(),
                 has_key: p.id == "demo" || c.api_key(p).is_some(),
                 local: p.id == "demo" || is_local(&p.base_url),

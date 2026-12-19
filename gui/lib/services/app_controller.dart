@@ -1330,7 +1330,8 @@ class AppController extends ChangeNotifier {
   void _syncAvailability() {
     // a provider was saved, changed or removed: what its key could see may have changed too
     _keyModels.clear();
-    unawaited(availability.keepOnly({for (final p in providers.providers) p.id}));
+    // what was found out about the models of a provider derived from a gateway is kept under its own id
+    unawaited(availability.keepOnly({for (final p in providers.expandedProviders) p.id}));
   }
 
   /// Providers whose models are being asked now (a second question at the same time is refused).
@@ -1660,7 +1661,7 @@ class AppController extends ChangeNotifier {
   String get engineLabel {
     final config = providers.active;
     if (config != null) {
-      return '${config.label} · ${providers.activeModelId}（外部送信）';
+      return '${config.label} · ${providers.modelNameOf(config.id, providers.activeModelId)}（外部送信）';
     }
     if (providers.isCloud) return 'プロバイダの設定が未完了です';
     if (Host.web) return 'モデル未設定 · デモ応答のみ';
@@ -2010,11 +2011,11 @@ class AppController extends ChangeNotifier {
       final parsed = CodingSettings.parseRef(ref);
       if (parsed != null) {
         final (providerId, modelId) = parsed;
-        return providerId == CodingSettings.localProvider ? localModelLabel : modelId;
+        return providerId == CodingSettings.localProvider ? localModelLabel : providers.modelNameOf(providerId, modelId);
       }
       return ref;
     }
-    if (providers.active != null) return providers.activeModelId;
+    if (providers.active != null) return providers.modelNameOf(providers.activeId, providers.activeModelId);
     return providers.isCloud ? '未設定' : localModelLabel;
   }
 
@@ -2026,12 +2027,12 @@ class AppController extends ChangeNotifier {
         final (providerId, modelId) = parsed;
         if (providerId == CodingSettings.localProvider) return localModelLabel;
         final config = providers.byId(providerId);
-        return '${config == null ? providerId : (config.label.isEmpty ? config.id : config.label)} · $modelId';
+        return '${config == null ? providerId : (config.label.isEmpty ? config.id : config.label)} · ${providers.modelNameOf(providerId, modelId)}';
       }
       return ref;
     }
     final config = providers.active;
-    if (config != null) return '${config.label.isEmpty ? config.id : config.label} · ${providers.activeModelId}';
+    if (config != null) return '${config.label.isEmpty ? config.id : config.label} · ${providers.modelNameOf(config.id, providers.activeModelId)}';
     return providers.isCloud ? 'プロバイダの設定が未完了' : localModelLabel;
   }
 

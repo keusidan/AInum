@@ -194,7 +194,7 @@ impl Controller {
         {
             return Some(v);
         }
-        self.store.value(&p.id)
+        self.store.value(p.key_id())
     }
 
     /// The secrets the tools may use, with the hosts each may go to.
@@ -202,7 +202,8 @@ impl Controller {
         let mut book = Book::default();
         let off: HashSet<&str> = self.settings.secrets_off_for_model.iter().map(String::as_str).collect();
         let mut extra = BTreeMap::new();
-        for p in &self.settings.providers {
+        // a provider split from a gateway uses the gateway's key, which the gateway itself names
+        for p in self.settings.providers.iter().filter(|p| !p.is_derived()) {
             if let Some(v) = self.api_key(p) {
                 extra.insert(p.id.clone(), v.clone());
                 let host = reqwest::Url::parse(&p.base_url).ok().and_then(|u| u.host_str().map(str::to_string)).into_iter().collect();
@@ -378,9 +379,9 @@ impl Controller {
                 message: format!(
                     "no API key for {} (set it with `ainum secrets set {}` or in the environment variable {}){}",
                     p.label(),
-                    p.id,
-                    if p.api_key_env.is_empty() { crate::secrets::env_name(&p.id) } else { p.api_key_env.clone() },
-                    self.store.missing_reason(&p.id).map(|why| format!(": {why}")).unwrap_or_default()
+                    p.key_id(),
+                    if p.api_key_env.is_empty() { crate::secrets::env_name(p.key_id()) } else { p.api_key_env.clone() },
+                    self.store.missing_reason(p.key_id()).map(|why| format!(": {why}")).unwrap_or_default()
                 ),
                 before_output: true,
                 aborted: false,

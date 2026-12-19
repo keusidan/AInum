@@ -501,7 +501,7 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 println!("{}", muted("No providers (try ainum providers add --preset openrouter)"));
             }
             for p in list {
-                let key = if !p.api_key_env.is_empty() && std::env::var(&p.api_key_env).is_ok() || store.value(&p.id).is_some() {
+                let key = if !p.api_key_env.is_empty() && std::env::var(&p.api_key_env).is_ok() || store.value(p.key_id()).is_some() {
                     green("key set")
                 } else {
                     red("no key")
@@ -602,9 +602,9 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             let p = list.iter().find(|p| p.id == *id).with_context(|| format!("no provider {id}"))?;
             let store = SecretStore::load(paths.secrets_file());
             let key = if p.api_key_env.is_empty() {
-                store.value(&p.id)
+                store.value(p.key_id())
             } else {
-                std::env::var(&p.api_key_env).ok().or_else(|| store.value(&p.id))
+                std::env::var(&p.api_key_env).ok().or_else(|| store.value(p.key_id()))
             };
             let models = fetch_models(p, key).await?;
             for (id, ctx, out) in models {
@@ -763,7 +763,7 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
     }
     println!("{} {}", muted("Model"), loaded.settings.model);
     for p in &loaded.settings.providers {
-        let key = if !p.api_key_env.is_empty() { std::env::var(&p.api_key_env).ok() } else { None }.or_else(|| store.value(&p.id));
+        let key = if !p.api_key_env.is_empty() { std::env::var(&p.api_key_env).ok() } else { None }.or_else(|| store.value(p.key_id()));
         if key.is_some() {
             ok(&format!("{}: key set", p.id))
         } else {

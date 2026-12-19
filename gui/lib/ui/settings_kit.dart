@@ -708,7 +708,7 @@ class ModelRefField extends StatelessWidget {
     final (providerId, model) = parsed;
     if (providerId == CodingSettings.localProvider) return app.localModelLabel;
     final provider = app.providers.byId(providerId);
-    return '${provider == null ? providerId : (provider.label.isEmpty ? provider.id : provider.label)} · $model';
+    return '${provider == null ? providerId : (provider.label.isEmpty ? provider.id : provider.label)} · ${app.providers.modelNameOf(providerId, model)}';
   }
 
   Future<void> _open(BuildContext context) async {

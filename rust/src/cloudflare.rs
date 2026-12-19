@@ -12,6 +12,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::provider::{ModelConfig, ProviderConfig};
+
 pub const LABEL: &str = "Cloudflare AI Gateway";
 
 /// The header that names the gateway, and the gateway Cloudflare creates by itself.
@@ -84,9 +86,159 @@ pub fn refused_hint(status: u16) -> &'static str {
 pub const NO_MODEL_LIST: &str =
     "Cloudflare AI Gateway returns no model list. Add the model names by hand, such as openai/gpt-4.1 or @cf/moonshotai/kimi-k2.6";
 
+/// Between a gateway's id and the group of a provider made from it (`cloudflare-ai-gateway--openai`).
+pub const ID_SEPARATOR: &str = "--";
+
+/// The group of a model of the gateway and the part in front of its name as written: `@cf/...` is
+/// `workers-ai` with `@cf/`, `author/model` is `author` (lower-cased) with `author/`, a name without `/` has none.
+pub fn group_of(model: &str) -> Option<(String, String)> {
+    if model.starts_with("@cf/") {
+        return Some(("workers-ai".into(), "@cf/".into()));
+    }
+    let (author, _) = model.split_once('/')?;
+    Some((author.to_lowercase(), format!("{author}/")))
+}
+
+/// The id part of a group: letters, digits and `_ . -` kept, anything else turned into `-`.
+pub fn slug(group: &str) -> String {
+    group.chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-') { c } else { '-' }).collect()
+}
+
+/// How a group is named on the screen.
+pub fn pretty(group: &str) -> String {
+    match group {
+        "openai" => "OpenAI",
+        "anthropic" => "Anthropic",
+        "google" => "Google",
+        "google-ai-studio" => "Google AI Studio",
+        "google-vertex-ai" => "Google Vertex AI",
+        "xai" | "grok" => "xAI",
+        "workers-ai" => "Workers AI",
+        "mistral" => "Mistral",
+        "deepseek" => "DeepSeek",
+        "groq" => "Groq",
+        "perplexity" => "Perplexity",
+        "cohere" => "Cohere",
+        "cerebras" => "Cerebras",
+        "openrouter" => "OpenRouter",
+        other => other,
+    }
+    .to_string()
+}
+
+/// The providers with each Cloudflare gateway split into one provider per upstream, as the settings are
+/// loaded (never written back): for every group of the gateway's models ([`group_of`]), in the order the
+/// groups first appear, a provider `{gateway}--{slug}` named `{pretty} · Cloudflare` comes right after the
+/// gateway. It has everything else of the gateway, the gateway's models of that group with their ids
+/// unchanged (shown without the part in front unless they have a name of their own), and the gateway's key
+/// ([`ProviderConfig::key_from`]). The gateway keeps only its models of no group.
+pub fn split(providers: Vec<ProviderConfig>) -> Vec<ProviderConfig> {
+    let mut out = Vec::with_capacity(providers.len());
+    for mut p in providers {
+        if p.is_derived() || !p.is_cloudflare_gateway() {
+            out.push(p);
+            continue;
+        }
+        let mut groups: Vec<(String, String, Vec<ModelConfig>)> = Vec::new();
+        let mut own = Vec::new();
+        for m in std::mem::take(&mut p.models) {
+            let Some((group, prefix)) = group_of(&m.id) else {
+                own.push(m);
+                continue;
+            };
+            let mut m = m;
+            if m.name.is_empty() || m.name == m.id {
+                m.name = m.id.strip_prefix(prefix.as_str()).unwrap_or(&m.id).to_string();
+            }
+            match groups.iter_mut().find(|(g, _, _)| *g == group) {
+                Some((_, _, list)) => list.push(m),
+                None => groups.push((group, prefix, vec![m])),
+            }
+        }
+        p.models = own;
+        let derived: Vec<ProviderConfig> = groups
+            .into_iter()
+            .map(|(group, prefix, models)| ProviderConfig {
+                id: format!("{}{ID_SEPARATOR}{}", p.id, slug(&group)),
+                name: format!("{} · Cloudflare", pretty(&group)),
+                models,
+                key_from: p.id.clone(),
+                split_prefix: prefix,
+                ..p.clone()
+            })
+            .collect();
+        out.push(p);
+        out.extend(derived);
+    }
+    out
+}
+
+/// [model] as it is kept in the gateway for the provider [derived]: with the part in front of its name.
+pub fn with_prefix(derived: &ProviderConfig, model: &str) -> String {
+    if derived.split_prefix.is_empty() || model.to_lowercase().starts_with(&derived.split_prefix.to_lowercase()) {
+        model.to_string()
+    } else {
+        format!("{}{model}", derived.split_prefix)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gateway(models: &[&str]) -> ProviderConfig {
+        ProviderConfig {
+            id: "cloudflare-ai-gateway".into(),
+            name: LABEL.into(),
+            base_url: base_url("abc123"),
+            models: models.iter().map(|m| ModelConfig { id: (*m).into(), ..Default::default() }).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_gateway_is_split_by_the_part_in_front_of_its_model_names() {
+        let other = ProviderConfig { id: "openai".into(), base_url: "https://api.openai.com/v1".into(), ..Default::default() };
+        let mut gw = gateway(&["openai/gpt-4.1", "@cf/meta/llama-3.1-8b-instruct", "plain", "anthropic/claude-sonnet-4", "OpenAI/gpt-5"]);
+        gw.models[3].name = "Sonnet".into();
+        let list = split(vec![other.clone(), gw]);
+        let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "openai",
+                "cloudflare-ai-gateway",
+                "cloudflare-ai-gateway--openai",
+                "cloudflare-ai-gateway--workers-ai",
+                "cloudflare-ai-gateway--anthropic"
+            ]
+        );
+        assert_eq!(list[0], other, "another provider is left as it is");
+        let parent = &list[1];
+        assert_eq!(parent.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["plain"]);
+        assert!(!parent.is_derived());
+        let openai = &list[2];
+        assert_eq!(openai.name, "OpenAI · Cloudflare");
+        assert_eq!(openai.key_from, "cloudflare-ai-gateway");
+        assert_eq!(openai.key_id(), "cloudflare-ai-gateway");
+        assert_eq!(openai.split_prefix, "openai/");
+        assert_eq!(openai.base_url, parent.base_url);
+        let shown: Vec<(&str, &str)> = openai.models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect();
+        assert_eq!(shown, [("openai/gpt-4.1", "gpt-4.1"), ("OpenAI/gpt-5", "gpt-5")]);
+        assert_eq!(list[3].name, "Workers AI · Cloudflare");
+        assert_eq!(list[3].models[0].name, "meta/llama-3.1-8b-instruct");
+        assert_eq!(list[4].models[0].name, "Sonnet", "a name of its own is kept");
+        // splitting again changes nothing
+        assert_eq!(split(list.clone()), list);
+    }
+
+    #[test]
+    fn a_model_added_to_a_split_provider_gets_the_part_in_front() {
+        let list = split(vec![gateway(&["openai/gpt-4.1"])]);
+        assert_eq!(with_prefix(&list[1], "gpt-5"), "openai/gpt-5");
+        assert_eq!(with_prefix(&list[1], "openai/gpt-5"), "openai/gpt-5");
+        assert_eq!(slug("a b/C"), "a-b--");
+    }
 
     #[test]
     fn the_address_names_the_account() {

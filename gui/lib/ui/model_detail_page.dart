@@ -72,7 +72,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
     final name = provider == null ? providerId : (provider.label.isEmpty ? provider.id : provider.label);
     if (model == '*') return '$name のすべてのモデル';
     if (model.isEmpty) return '$name の最初のモデル';
-    return '$name · $model';
+    return '$name · ${app.providers.modelNameOf(providerId, model)}';
   }
 
   Future<void> _read(ProviderConfig config) async {
@@ -350,7 +350,8 @@ class _RuleEditorState extends State<_RuleEditor> {
 
   static const _statusChoices = [401, 403, 404, 408, 429];
 
-  List<ProviderConfig> get _providers => widget.app.providers.providers;
+  // the models a rule names are the ones that answer: a gateway provider split per upstream
+  List<ProviderConfig> get _providers => widget.app.providers.expandedProviders;
 
   /// The "any model" choices placed above the tree when the covered model is chosen.
   List<TreeLeaf> get _fromRoots => [
