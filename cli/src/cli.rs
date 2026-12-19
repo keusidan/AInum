@@ -624,6 +624,9 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
 /// The provider's `/models`: id, context, largest reply when it says them.
 pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
     let client = crate::llm::http_client(Duration::from_secs(15), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
+    if p.is_cloudflare_gateway() {
+        return check_cloudflare_token(&client, p, key).await;
+    }
     let url = format!("{}/models", p.base_url.trim_end_matches('/'));
     let mut req = client.get(&url).timeout(Duration::from_secs(30));
     if let Some(k) = key {
@@ -654,6 +657,45 @@ pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Res
         .collect();
     out.sort();
     Ok(out)
+}
+
+/// Cloudflare's gateway has no model list: its token is checked instead, and the models are the ones the
+/// settings name.
+async fn check_cloudflare_token(
+    client: &reqwest::Client,
+    p: &ProviderConfig,
+    key: Option<String>,
+) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
+    let key = key.with_context(|| format!("no API key (ainum secrets set {})", p.key_id()))?;
+    let resp = client
+        .get(arce_base::cloudflare::VERIFY_URL)
+        .timeout(Duration::from_secs(30))
+        .bearer_auth(key)
+        .send()
+        .await
+        .context("could not connect")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !cloudflare_token_active(status.is_success(), &text) {
+        bail!("the Cloudflare API token was refused (HTTP {})", status.as_u16());
+    }
+    let mut out: Vec<(String, Option<u64>, Option<u64>)> = p
+        .models
+        .iter()
+        .map(|m| {
+            let n = |v: u32| (v > 0).then_some(v as u64);
+            (m.id.clone(), n(m.context_tokens), n(m.max_output_tokens))
+        })
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+/// Whether Cloudflare's token check says the token is active (`{"success":true,"result":{"status":"active"}}`).
+fn cloudflare_token_active(ok: bool, body: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return false };
+    ok && v.get("success").and_then(Value::as_bool) == Some(true)
+        && v.get("result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("active")
 }
 
 fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
@@ -782,4 +824,17 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
     let sessions = session::list(&paths.sessions_dir());
     println!("{} {} ({})", muted("Sessions"), sessions.len(), paths.sessions_dir().display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cloudflare_token_counts_only_when_the_check_says_active() {
+        assert!(cloudflare_token_active(true, r#"{"success":true,"result":{"id":"x","status":"active"}}"#));
+        assert!(!cloudflare_token_active(true, r#"{"success":true,"result":{"status":"disabled"}}"#));
+        assert!(!cloudflare_token_active(false, r#"{"success":false,"errors":[{"code":1000}]}"#));
+        assert!(!cloudflare_token_active(true, "not json"));
+    }
 }
