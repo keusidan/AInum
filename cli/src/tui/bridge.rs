@@ -238,6 +238,8 @@ pub struct ProviderInfo {
     pub key_id: String,
     /// Split from a gateway when the settings were loaded: picked from, never edited.
     pub derived: bool,
+    /// With [Self::derived]: the part in front of its models' names (`openai/`, `@cf/`).
+    pub split_prefix: String,
     pub base_url: String,
     pub has_key: bool,
     pub local: bool,
@@ -364,6 +366,7 @@ impl Snapshot {
                 label: p.label().to_string(),
                 key_id: p.key_id().to_string(),
                 derived: p.is_derived(),
+                split_prefix: p.split_prefix.clone(),
                 base_url: p.base_url.clone(),
                 has_key: p.id == "demo" || c.api_key(p).is_some(),
                 local: p.id == "demo" || is_local(&p.base_url),

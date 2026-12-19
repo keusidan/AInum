@@ -709,11 +709,29 @@ impl App {
         let fx = match &o {
             Overlay::Sessions(_) => vec![Effect::LoadSessions],
             Overlay::Share(_) => vec![Effect::ShareRefresh],
+            Overlay::Model(_) => self.fetch_model_lists(),
             _ => vec![],
         };
         self.overlay = Some(o);
         self.refresh_overlay();
         fx
+    }
+
+    /// The model lists not read yet in this run, of every provider that has a key and a network address,
+    /// so models never picked before show too. Each is asked for once per run (the provider screen's `r`
+    /// asks again).
+    fn fetch_model_lists(&mut self) -> Vec<Effect> {
+        let ids: Vec<String> = self
+            .snap
+            .providers
+            .iter()
+            .filter(|p| p.has_key && !p.local && !p.demo && !p.derived && !self.probes.contains_key(&p.id))
+            .map(|p| p.id.clone())
+            .collect();
+        for id in &ids {
+            self.probes.insert(id.clone(), ProbeState::Pending);
+        }
+        ids.into_iter().map(Effect::Probe).collect()
     }
 
     pub fn open_named(&mut self, name: &str) -> Vec<Effect> {
@@ -1297,6 +1315,34 @@ mod tests {
 
     fn k(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn opening_the_model_list_reads_each_keyed_list_once() {
+        use crate::tui::bridge::{ProviderInfo, Snapshot};
+        let mut a = App::new(Styles::new(Theme::plain()), false);
+        let p = |id: &str, has_key: bool, local: bool, derived: bool| ProviderInfo {
+            id: id.into(),
+            key_id: if derived { "cf".into() } else { id.into() },
+            has_key,
+            local,
+            derived,
+            ..ProviderInfo::default()
+        };
+        let snap = Snapshot {
+            providers: vec![
+                p("cf", true, false, false),
+                p("cf--openai", true, false, true),
+                p("nokey", false, false, false),
+                p("ollama", true, true, false),
+            ],
+            ..Snapshot::default()
+        };
+        a.on_event(AppEvent::Snapshot(Box::new(snap)));
+        let fx = a.open_named("model");
+        assert_eq!(fx, vec![Effect::Probe("cf".into())]);
+        a.overlay = None;
+        assert!(a.open_named("model").is_empty(), "read once per run");
     }
 
     fn ch(c: char) -> KeyEvent {

@@ -670,7 +670,7 @@ async fn check_cloudflare_token(
     let resp = client
         .get(arce_base::cloudflare::VERIFY_URL)
         .timeout(Duration::from_secs(30))
-        .bearer_auth(key)
+        .bearer_auth(&key)
         .send()
         .await
         .context("could not connect")?;
@@ -687,8 +687,39 @@ async fn check_cloudflare_token(
             (m.id.clone(), n(m.context_tokens), n(m.max_output_tokens))
         })
         .collect();
+    // the models Cloudflare runs itself (Workers AI); other companies' models are not listed by Cloudflare,
+    // so those are the ones the settings name. A search that fails leaves just those.
+    if let Some(account) = arce_base::cloudflare::account_of(&p.base_url) {
+        let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search?per_page=1000&format=openrouter");
+        if let Ok(resp) = client.get(&url).timeout(Duration::from_secs(30)).bearer_auth(&key).send().await
+            && resp.status().is_success()
+            && let Ok(text) = resp.text().await
+        {
+            for found in cloudflare_search_models(&text) {
+                if !out.iter().any(|(id, _, _)| *id == found.0) {
+                    out.push(found);
+                }
+            }
+        }
+    }
     out.sort();
     Ok(out)
+}
+
+/// The models of Cloudflare's model search in its `openrouter` form (`{"data":[{"id":"@cf/...","context_length":...}]}`).
+fn cloudflare_search_models(body: &str) -> Vec<(String, Option<u64>, Option<u64>)> {
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return vec![] };
+    v.get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = m.get("id").and_then(Value::as_str)?.to_string();
+            let ctx = m.get("context_length").and_then(Value::as_u64);
+            let out = m.get("top_provider").and_then(|t| t.get("max_completion_tokens")).and_then(Value::as_u64);
+            Some((id, ctx, out))
+        })
+        .collect()
 }
 
 /// Whether Cloudflare's token check says the token is active (`{"success":true,"result":{"status":"active"}}`).
@@ -829,6 +860,13 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloudflare_search_gives_ids_and_lengths() {
+        let body = r#"{"data":[{"id":"@cf/openai/gpt-oss-120b","context_length":131072,"top_provider":{"max_completion_tokens":8192}},{"name":"no id"}]}"#;
+        assert_eq!(cloudflare_search_models(body), vec![("@cf/openai/gpt-oss-120b".to_string(), Some(131072), Some(8192))]);
+        assert!(cloudflare_search_models("{}").is_empty());
+    }
 
     #[test]
     fn a_cloudflare_token_counts_only_when_the_check_says_active() {

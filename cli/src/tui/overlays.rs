@@ -405,7 +405,16 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
                 },
             });
         }
-        for (id, c, _) in ctx.remote.get(&p.id).into_iter().flatten() {
+        // a provider split from a gateway takes the gateway's list, its own models from it; the gateway keeps
+        // the ones of no group
+        let list = ctx.remote.get(if p.derived { &p.key_id } else { &p.id }).into_iter().flatten().filter(|(id, _, _)| {
+            if p.derived {
+                id.to_lowercase().starts_with(&p.split_prefix.to_lowercase())
+            } else {
+                !(is_split_gateway(ctx, &p.id) && arce_base::cloudflare::group_of(id).is_some())
+            }
+        });
+        for (id, c, _) in list {
             if !p.models.iter().any(|m| m.id == *id) {
                 all.push(M {
                     r: format!("{}|{}", p.id, id),
@@ -415,7 +424,11 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
                     has_key: p.has_key,
                     fetched: true,
                     pid: p.key_id.clone(),
-                    label: format!("{}/{}", if p.derived { &p.label } else { &p.id }, id),
+                    label: if p.derived {
+                        format!("{}/{}", p.label, id.get(p.split_prefix.len()..).unwrap_or(id))
+                    } else {
+                        format!("{}/{}", p.id, id)
+                    },
                 });
             }
         }
@@ -451,6 +464,11 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
     }
     items.push(Item::new(ModelRow::AddProvider, "+ Add a provider…").dim(true));
     items
+}
+
+/// Whether [id] is a gateway that providers were split from.
+fn is_split_gateway(ctx: &Ctx, id: &str) -> bool {
+    ctx.snap.providers.iter().any(|p| p.derived && p.key_id == id)
 }
 
 impl ModelOverlay {
@@ -631,6 +649,7 @@ mod tests {
                     label: "Ollama".into(),
                     key_id: "local".into(),
                     derived: false,
+                    split_prefix: String::new(),
                     base_url: "http://127.0.0.1:11434/v1".into(),
                     has_key: true,
                     local: true,
@@ -642,6 +661,7 @@ mod tests {
                     label: "OpenRouter".into(),
                     key_id: "or".into(),
                     derived: false,
+                    split_prefix: String::new(),
                     base_url: "https://openrouter.ai/api/v1".into(),
                     has_key: false,
                     local: false,
@@ -653,6 +673,7 @@ mod tests {
                     label: "Demo".into(),
                     key_id: "demo".into(),
                     derived: false,
+                    split_prefix: String::new(),
                     base_url: String::new(),
                     has_key: true,
                     local: true,
@@ -690,6 +711,39 @@ mod tests {
         assert!(or.dim && or.badges.iter().any(|(b, _)| b.contains("no key")));
         assert_eq!(or.value, ModelRow::Setup("or".into()));
         assert!(rows[0].badges.iter().any(|(b, _)| b == "recent"));
+    }
+
+    #[test]
+    fn a_gateway_list_shows_its_models_under_the_split_providers() {
+        let gw = ProviderInfo {
+            id: "cf".into(),
+            label: "Cloudflare AI Gateway".into(),
+            key_id: "cf".into(),
+            has_key: true,
+            ..ProviderInfo::default()
+        };
+        let workers = ProviderInfo {
+            id: "cf--workers-ai".into(),
+            label: "Workers AI · Cloudflare".into(),
+            key_id: "cf".into(),
+            derived: true,
+            split_prefix: "@cf/".into(),
+            has_key: true,
+            models: vec![ModelInfo { id: "@cf/zai-org/glm-5.3".into(), name: "zai-org/glm-5.3".into(), context: 0, max_output: 0 }],
+            ..ProviderInfo::default()
+        };
+        let s = Snapshot { model: "cf--workers-ai|@cf/zai-org/glm-5.3".into(), providers: vec![gw, workers], ..Snapshot::default() };
+        let probes = HashMap::new();
+        let mut remote = RemoteModels::new();
+        // the gateway's list: one model already in the settings, one never picked
+        remote
+            .insert("cf".into(), vec![("@cf/zai-org/glm-5.3".into(), None, None), ("@cf/openai/gpt-oss-120b".into(), Some(131072), None)]);
+        let share = NotConnected.state();
+        let ctx = Ctx { snap: &s, busy: false, probes: &probes, remote: &remote, sessions: None, share: &share };
+        let rows = model_rows(&ctx);
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Workers AI · Cloudflare/zai-org/glm-5.3", "Workers AI · Cloudflare/openai/gpt-oss-120b", "+ Add a provider…"]);
+        assert_eq!(rows[1].value, ModelRow::Ref("cf--workers-ai|@cf/openai/gpt-oss-120b".into()));
     }
 
     #[test]
