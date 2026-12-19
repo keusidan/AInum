@@ -187,7 +187,7 @@ pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
         }
         send(&mut c, &text).await;
     }
-    println!("{}", faint(&format!("Session {} (continue with arce -r {})", c.session.id, c.session.id)));
+    println!("{}", faint(&format!("Session {} (continue with ainum -r {})", c.session.id, c.session.id)));
     Ok(())
 }
 

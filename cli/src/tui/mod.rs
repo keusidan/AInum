@@ -225,6 +225,18 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
             }
             Ok(format!("Updated provider {id}"))
         }
+        Effect::RemoveProvider(id) => {
+            let mut list = crate::cli::user_providers(paths)?;
+            let before = list.len();
+            list.retain(|p| p.id != id);
+            if list.len() == before {
+                anyhow::bail!("{id} is not in the user settings file (only providers there can be deleted)");
+            }
+            crate::cli::save_providers(paths, &list)?;
+            let mut store = SecretStore::load(paths.secrets_file());
+            let key = store.remove(&id)?;
+            Ok(if key { format!("Deleted provider {id} and its key") } else { format!("Deleted provider {id}") })
+        }
         Effect::AddModel { provider: pid, model, context, max_output } => {
             let mut list = crate::cli::user_providers(paths)?;
             let p = list.iter_mut().find(|p| p.id == pid).with_context(|| format!("{pid} is not in the user settings file"))?;
@@ -318,7 +330,7 @@ impl Runner {
             }
             Effect::Quit => {}
             Effect::Probe(id) => start_probe(self.tx.clone(), &self.paths, &cwd, &id),
-            e @ (Effect::AddProvider { .. } | Effect::EditProvider { .. } | Effect::AddModel { .. }) => {
+            e @ (Effect::AddProvider { .. } | Effect::EditProvider { .. } | Effect::RemoveProvider(_) | Effect::AddModel { .. }) => {
                 let paths = self.paths.clone();
                 let tx = self.tx.clone();
                 let jobs = self.jobs.clone();
@@ -529,7 +541,7 @@ pub async fn run(
     if app.snap.history_len > 0 || !app.snap.session_id.is_empty() {
         let id = &app.snap.session_id;
         if !id.is_empty() {
-            println!("{}", crate::theme::faint(&format!("Session {id} (continue with arce -r {id})")));
+            println!("{}", crate::theme::faint(&format!("Session {id} (continue with ainum -r {id})")));
         }
     }
     match failure {
@@ -541,6 +553,27 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_added_in_the_screen_can_be_deleted_with_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
+        let add = Effect::AddProvider {
+            preset: None,
+            id: "mine".into(),
+            url: "https://x.test/v1".into(),
+            key: crate::tui::effect::Secret::new("sk-test-1"),
+        };
+        provider_change(&paths, add).unwrap();
+        assert!(crate::cli::user_providers(&paths).unwrap().iter().any(|p| p.id == "mine"));
+        assert!(crate::secrets::SecretStore::load(paths.secrets_file()).items.contains_key("mine"));
+        let said = provider_change(&paths, Effect::RemoveProvider("mine".into())).unwrap();
+        assert_eq!(said, "Deleted provider mine and its key");
+        assert!(!crate::cli::user_providers(&paths).unwrap().iter().any(|p| p.id == "mine"));
+        assert!(!crate::secrets::SecretStore::load(paths.secrets_file()).items.contains_key("mine"));
+        // one that is not in the user's file is refused
+        assert!(provider_change(&paths, Effect::RemoveProvider("mine".into())).is_err());
+    }
 
     #[test]
     fn the_full_screen_needs_a_terminal_and_the_setting() {

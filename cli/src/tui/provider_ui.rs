@@ -315,6 +315,8 @@ pub struct ProviderOverlay {
     message: Option<(String, bool)>,
     /// after the next successful test, show this provider's models
     open_models: Option<String>,
+    /// the provider that a second `d` deletes (the first only asks)
+    pending_delete: Option<String>,
 }
 
 fn host(url: &str) -> String {
@@ -350,7 +352,7 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
 
 fn list_picker(ctx: &Ctx) -> ListPicker<String> {
     let mut p = ListPicker::new("Providers", FilterMode::OnSlash, provider_rows(ctx))
-        .hint("t test · r model list · k key · e URL · a add · Enter models · Esc");
+        .hint("t test · r model list · k key · e URL · a add · d delete · Enter models · Esc");
     p.empty = "No providers (a to add)".into();
     p
 }
@@ -391,7 +393,7 @@ fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
 
 impl ProviderOverlay {
     pub fn new(ctx: &Ctx) -> ProviderOverlay {
-        ProviderOverlay { mode: PMode::List(list_picker(ctx)), message: None, open_models: None }
+        ProviderOverlay { mode: PMode::List(list_picker(ctx)), message: None, open_models: None, pending_delete: None }
     }
 
     /// Straight to adding a provider (the preset list).
@@ -519,6 +521,8 @@ impl ProviderOverlay {
             PMode::List(p) => {
                 let sel = p.selected().map(|i| i.value.clone());
                 let is_demo = sel.as_deref() == Some("demo");
+                // a delete is asked for again with any other key in between
+                let pending = self.pending_delete.take();
                 match p.handle_key(key) {
                     PickerKey::Close => Out::close(),
                     PickerKey::Select => {
@@ -534,6 +538,22 @@ impl ProviderOverlay {
                         }
                         (KeyCode::Char('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => {
                             Out::message("The demo provider cannot be configured")
+                        }
+                        (KeyCode::Char('d'), Some(_)) if is_demo => Out::message("The demo provider cannot be deleted"),
+                        (KeyCode::Char('d'), Some(id)) if crate::share::is_shared_provider(&id) => {
+                            Out::message("A shared provider is removed with ainum share leave")
+                        }
+                        (KeyCode::Char('d'), Some(id)) if ctx.snap.model.split('|').next() == Some(id.as_str()) => {
+                            Out::message(format!("{id} is in use: pick a model of another provider first"))
+                        }
+                        (KeyCode::Char('d'), Some(id)) if pending.as_deref() == Some(id.as_str()) => {
+                            self.message = Some((format!("Deleting {id}…"), false));
+                            Out::effect(Effect::RemoveProvider(id))
+                        }
+                        (KeyCode::Char('d'), Some(id)) => {
+                            self.message = Some((format!("Press d again to delete {id} and its key"), true));
+                            self.pending_delete = Some(id);
+                            Out::stay()
                         }
                         (KeyCode::Char('t'), Some(id)) => {
                             self.message = Some((format!("Checking {id}…"), false));
@@ -674,6 +694,39 @@ mod tests {
             assert!(o.in_form().is_none());
             o.handle_key(key(KeyCode::Char('a')), ctx);
             assert!(matches!(o.mode, PMode::Presets(_)));
+        });
+    }
+
+    #[test]
+    fn d_asks_once_and_deletes_on_the_second_press() {
+        let s = snap();
+        run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
+            let mut o = ProviderOverlay::new(ctx);
+            assert!(o.handle_key(key(KeyCode::Char('d')), ctx).effects.is_empty());
+            assert!(o.message.as_ref().is_some_and(|(m, _)| m.contains("Press d again")));
+            assert_eq!(o.handle_key(key(KeyCode::Char('d')), ctx).effects, vec![Effect::RemoveProvider("or".into())]);
+            // another key in between: asked again
+            let mut o = ProviderOverlay::new(ctx);
+            o.handle_key(key(KeyCode::Char('d')), ctx);
+            o.handle_key(key(KeyCode::Char('x')), ctx);
+            assert!(o.handle_key(key(KeyCode::Char('d')), ctx).effects.is_empty());
+            // the demo provider stays
+            let mut o = ProviderOverlay::new(ctx);
+            o.handle_key(key(KeyCode::Down), ctx);
+            for _ in 0..2 {
+                let out = o.handle_key(key(KeyCode::Char('d')), ctx);
+                assert!(out.effects.is_empty() && out.message.is_some());
+            }
+        });
+        // the provider of the model in use is not deleted
+        let mut s = snap();
+        s.model = "or|a/b".into();
+        run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
+            let mut o = ProviderOverlay::new(ctx);
+            for _ in 0..2 {
+                let out = o.handle_key(key(KeyCode::Char('d')), ctx);
+                assert!(out.effects.is_empty() && out.message.as_deref().is_some_and(|m| m.contains("in use")));
+            }
         });
     }
 

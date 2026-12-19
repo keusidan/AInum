@@ -66,6 +66,8 @@ pub enum Effect {
         url: String,
         key: Option<Secret>,
     },
+    /// remove a provider of the user's settings file, with its key
+    RemoveProvider(String),
     AddModel {
         provider: String,
         model: String,
