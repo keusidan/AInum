@@ -33,6 +33,9 @@ abstract interface class CliKeyStore {
 
   /// Removes the key of [id]; true also when there was none.
   Future<bool> remove(String id);
+
+  /// Why the last [getAll], [set] or [remove] did not do what was asked (never a key); null after one that did.
+  String? get lastError;
 }
 
 /// The API keys of a PC, kept in the system's key store by the command line the app carries.
@@ -47,6 +50,16 @@ class CliKeys implements CliKeyStore {
 
   final String executable;
   final CliRunner _run;
+
+  @override
+  String? lastError;
+
+  /// What the command line said when it failed: the end of its error output, which never holds a key.
+  static String _said(CliRunResult r) {
+    final text = (r.stderr.trim().isNotEmpty ? r.stderr : r.stdout).trim();
+    final tail = text.length > 300 ? text.substring(text.length - 300) : text;
+    return tail.isEmpty ? 'exit ${r.exitCode}' : tail;
+  }
 
   /// The ids the command line accepts for a secret.
   static final _validId = RegExp(r'^[a-z0-9][a-z0-9_.\-]{0,63}$');
@@ -116,7 +129,11 @@ class CliKeys implements CliKeyStore {
     if (asked.isEmpty) return const {};
     try {
       final result = await _run(executable, ['secrets', 'get', '--json', ...asked]);
-      if (!result.ok) return null;
+      if (!result.ok) {
+        lastError = _said(result);
+        return null;
+      }
+      lastError = null;
       // the object is the one line of the answer that is JSON
       for (final line in const LineSplitter().convert(result.stdout).reversed) {
         final trimmed = line.trim();
@@ -129,8 +146,10 @@ class CliKeys implements CliKeyStore {
               entry.key as String: entry.value as String,
         };
       }
+      lastError = 'the command line gave no list of keys';
       return null;
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       return null;
     }
   }
@@ -141,8 +160,10 @@ class CliKeys implements CliKeyStore {
     if (!validId(id) || value.trim().isEmpty) return false;
     try {
       final result = await _run(executable, ['secrets', 'set', id], stdin: value.trim());
+      lastError = result.ok ? null : _said(result);
       return result.ok;
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       return false;
     }
   }
@@ -153,10 +174,12 @@ class CliKeys implements CliKeyStore {
     if (!validId(id)) return false;
     try {
       final result = await _run(executable, ['secrets', 'rm', id]);
-      if (result.ok) return true;
       final said = '${result.stdout}\n${result.stderr}'.toLowerCase();
-      return said.contains('no secret') || said.contains('not found');
-    } catch (_) {
+      final done = result.ok || said.contains('no secret') || said.contains('not found');
+      lastError = done ? null : _said(result);
+      return done;
+    } catch (e) {
+      lastError = '$e';
       return false;
     }
   }

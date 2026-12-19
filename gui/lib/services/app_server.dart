@@ -579,18 +579,26 @@ class AppServerKeys implements CliKeyStore {
   final AppServerClient _client;
 
   @override
+  String? lastError;
+
+  @override
   Future<Map<String, String>?> getAll(Iterable<String> ids) async {
     final asked = [for (final id in ids) if (CliKeys.validId(id)) id];
     if (asked.isEmpty) return const {};
     try {
       final r = await _client.call('secrets/get', {'ids': asked});
       final values = r is Map ? r['values'] : null;
-      if (values is! Map) return null;
+      if (values is! Map) {
+        lastError = 'the command line gave no list of keys';
+        return null;
+      }
+      lastError = null;
       return {
         for (final e in values.entries)
           if (e.value is String && (e.value as String).isNotEmpty) '${e.key}': e.value as String,
       };
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       return null;
     }
   }
@@ -600,8 +608,10 @@ class AppServerKeys implements CliKeyStore {
     if (!CliKeys.validId(id) || value.trim().isEmpty) return false;
     try {
       await _client.call('secrets/set', {'id': id, 'value': value.trim()});
+      lastError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       return false;
     }
   }
@@ -611,8 +621,10 @@ class AppServerKeys implements CliKeyStore {
     if (!CliKeys.validId(id)) return false;
     try {
       await _client.call('secrets/remove', {'id': id});
+      lastError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       return false;
     }
   }

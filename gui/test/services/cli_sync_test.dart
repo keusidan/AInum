@@ -395,15 +395,28 @@ void main() {
       expect(cli.keys.containsKey('gui'), isFalse);
     });
 
-    test('when the command line fails, the key is kept in the app instead', () async {
+    test('when the command line fails, the app keeps no key of its own and says why', () async {
       final cli = FakeCli()..broken = true;
       FlutterSecureStorage.setMockInitialValues({'provider_key.cli': 'sk-test-app'});
       await file.write(_cliFile);
       _prefs({});
       final store = await load(keys: CliKeys('/x/ainum', runner: cli.run));
-      expect(store.keyOf('cli'), 'sk-test-app');
+      // a key only an older app kept is not used beside the command line, and not thrown away either
+      expect(store.keyOf('cli'), isEmpty);
+      expect(store.keyProblem, allOf(contains('コマンドライン'), contains('the key store is locked')));
+      expect(await const FlutterSecureStorage().read(key: 'provider_key.cli'), 'sk-test-app');
       await store.setKey('cli', 'sk-test-next');
-      expect(await const FlutterSecureStorage().read(key: 'provider_key.cli'), 'sk-test-next');
+      expect(store.keyOf('cli'), isEmpty, reason: 'not saved anywhere, so not shown as saved');
+      expect(store.keyProblem, startsWith('キーをコマンドライン（ainum）に保存できませんでした'));
+      expect(store.keyProblem, isNot(contains('sk-test')));
+      expect(await const FlutterSecureStorage().read(key: 'provider_key.cli'), 'sk-test-app', reason: 'the new key is not kept in the app');
+      // once the command line works again, the key the older app kept moves to it
+      cli.broken = false;
+      await store.reloadFromCli();
+      expect(cli.keys['cli'], 'sk-test-app');
+      expect(store.keyOf('cli'), 'sk-test-app');
+      expect(store.keyProblem, isNull);
+      expect(await const FlutterSecureStorage().read(key: 'provider_key.cli'), isNull);
     });
 
     test('a provider id the command line does not accept keeps its key in the app', () async {

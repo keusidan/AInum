@@ -123,6 +123,11 @@ class ProviderStore extends ChangeNotifier {
     return null;
   }
 
+  /// Why the command line's key store did not give or take a key the last time the app asked (never a key);
+  /// null when it did. The settings screen shows it, because the app no longer keeps such a key itself.
+  String? get keyProblem => _keyProblem;
+  String? _keyProblem;
+
   /// The key of [id]; empty when none is set, or when secure storage is unavailable here.
   String keyOf(String id) => _keys[id] ?? '';
 
@@ -193,6 +198,7 @@ class ProviderStore extends ChangeNotifier {
     final fromCli = bridge == null || providers.isEmpty
         ? null
         : await bridge.getAll([for (final p in providers) p.id]);
+    String? problem;
     for (final provider in providers) {
       var stored = '';
       try {
@@ -200,21 +206,36 @@ class ProviderStore extends ChangeNotifier {
       } catch (_) {
         // no secure storage here: the key was only kept in memory
       }
-      if (bridge == null || fromCli == null || !CliKeys.validId(provider.id)) {
+      if (bridge == null || !CliKeys.validId(provider.id)) {
         _keys[provider.id] = stored;
+        continue;
+      }
+      // the command line keeps the keys: the app never uses one of its own beside it, so a key that works
+      // in the app works in a terminal too
+      if (fromCli == null) {
+        _keys[provider.id] = '';
+        problem = 'コマンドライン（ainum）からキーを読めませんでした: ${bridge.lastError ?? '理由不明'}';
         continue;
       }
       final shared = fromCli[provider.id] ?? '';
       if (shared.isNotEmpty) {
         _keys[provider.id] = shared;
         if (stored.isNotEmpty) await _forgetStoredKey(provider.keyRef);
-      } else {
-        _keys[provider.id] = stored;
-        if (stored.isNotEmpty && await bridge.set(provider.id, stored)) {
+      } else if (stored.isNotEmpty) {
+        // a key an older version kept in the app: it moves to the command line, and stays where it was
+        // until the command line has it
+        if (await bridge.set(provider.id, stored)) {
+          _keys[provider.id] = stored;
           await _forgetStoredKey(provider.keyRef);
+        } else {
+          _keys[provider.id] = '';
+          problem = '${provider.label} のキーをコマンドライン（ainum）に移せませんでした: ${bridge.lastError ?? '理由不明'}';
         }
+      } else {
+        _keys[provider.id] = '';
       }
     }
+    if (bridge != null) _keyProblem = problem;
   }
 
   Future<void> _forgetStoredKey(String ref) async {
@@ -618,17 +639,24 @@ class ProviderStore extends ChangeNotifier {
   }
 
   Future<void> setKey(String id, String key) async {
+    final before = _keys[id] ?? '';
     _keys[id] = key.trim();
     notifyListeners();
     final ref = ProviderConfig(id: id, label: '', baseUrl: '').keyRef;
     final bridge = _cliKeys;
     if (bridge != null && CliKeys.validId(id)) {
-      // the command line's key store holds it; the app's own copy is not kept beside it
+      // the command line's key store holds it; the app keeps no copy of its own, also when the command line
+      // fails: the key then counts as not saved, and the settings screen says why
       final done = key.trim().isEmpty ? await bridge.remove(id) : await bridge.set(id, key.trim());
       if (done) {
+        _keyProblem = null;
         await _forgetStoredKey(ref);
-        return;
+      } else {
+        _keys[id] = before;
+        _keyProblem = 'キーをコマンドライン（ainum）に保存できませんでした: ${bridge.lastError ?? '理由不明'}';
       }
+      notifyListeners();
+      return;
     }
     try {
       if (key.trim().isEmpty) {

@@ -761,8 +761,9 @@ class _ProviderPaneState extends State<_ProviderPane> {
     final text = _key.text.trim();
     if (text.isEmpty) return;
     await app.providers.setKey(config.id, text);
-    _key.clear();
-    if (mounted) setState(() => _note = 'キーを保存しました');
+    final problem = app.providers.keyProblem;
+    if (problem == null) _key.clear();
+    if (mounted) setState(() => _note = problem ?? 'キーを保存しました');
   }
 
   /// "Saving does not verify": reads the model list with what is typed, and says how long it took, or why not.
@@ -1079,7 +1080,10 @@ class _ProviderPaneState extends State<_ProviderPane> {
             ),
         ],
       ),
-      if (_note != null) SettingsNote(_note!),
+      if (_note != null)
+        SettingsNote(_note!)
+      else if (app.providers.keyProblem != null)
+        SettingsNote(app.providers.keyProblem!),
     ];
   }
 }
