@@ -25,7 +25,6 @@ use crate::ui::{Level, pad};
 pub const COMMANDS: &[(&str, &str)] = &[
     ("/help", "List commands"),
     ("/model", "Switch model (/model provider|model, or a number)"),
-    ("/models", "List available models"),
     ("/mode", "Approval mode (ask / auto-edit / plan / yolo)"),
     ("/agent", "Pin the agent (auto / general / coding / research / artifact / file-analysis)"),
     ("/think", "Thinking (on / off / 0-1 for speed <-> accuracy)"),
@@ -248,7 +247,6 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             println!("  {} {}", accent(&pad("!command", 14)), muted("Run in the shell (output goes into the conversation)"));
             println!("  {} {}", accent(&pad("@path", 14)), muted("Attach a file or folder"));
         }
-        "/models" => list_models(c),
         "/model" => {
             if rest.is_empty() {
                 list_models(c);

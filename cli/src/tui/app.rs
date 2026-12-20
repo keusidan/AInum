@@ -1137,8 +1137,6 @@ impl App {
         match (name, arg.is_empty()) {
             ("/help", _) => return self.open_named("help"),
             ("/model", true) => return self.open_named("model"),
-            // the model screen lists every usable model, so `/models` opens it too
-            ("/models", _) => return self.open_named("model"),
             ("/provider", _) => return self.open_named("provider"),
             ("/settings", true) => return self.open_named("settings"),
             ("/permissions", _) => return self.open_named("permissions"),
@@ -1503,12 +1501,12 @@ mod tests {
     }
 
     #[test]
-    fn models_opens_the_model_screen_rather_than_failing() {
-        let mut a = app();
-        type_text(&mut a, "/models");
-        a.on_key(k(KeyCode::Enter));
-        assert!(matches!(a.overlay, Some(Overlay::Model(_))), "/models opens the model list");
-        assert!(a.message().is_none_or(|m| !m.contains("No command")));
+    fn only_one_command_lists_and_switches_models() {
+        // `/model` alone opens the list; no second command starts with the same word
+        let a = app();
+        let names: Vec<&str> = a.cmds.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"/model"));
+        assert!(!names.iter().any(|n| n.starts_with("/model") && *n != "/model"), "{names:?}");
     }
 
     #[test]
