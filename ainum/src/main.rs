@@ -60,6 +60,12 @@ async fn main() {
             // arce's own `doctor` (settings, keys, connections) follows, with its own flags.
             arce::cli::main_entry().await
         }
+        Route::Typo { word, command } => {
+            eprintln!(
+                "✕ unknown command \"{word}\"\n  Did you mean ainum {command}?\n\nRun ainum --help to list commands, or ainum -p \"{word}\" to send it as a prompt."
+            );
+            1
+        }
         Route::Delegate => arce::cli::main_entry().await,
     };
     std::process::exit(code);

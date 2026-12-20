@@ -232,6 +232,18 @@ fn options(cli: &Cli, interactive: bool) -> Options {
 }
 
 /// Parses `std::env::args`, runs the command and returns the process exit code.
+/// The names (and aliases) of the subcommands, for telling a mistyped one from a prompt.
+pub fn command_names() -> Vec<String> {
+    use clap::CommandFactory;
+    let cmd = Cli::command();
+    let mut out = vec![];
+    for s in cmd.get_subcommands() {
+        out.push(s.get_name().to_string());
+        out.extend(s.get_all_aliases().map(str::to_string));
+    }
+    out
+}
+
 pub async fn main_entry() -> i32 {
     let cli = Cli::parse();
     match run(cli).await {

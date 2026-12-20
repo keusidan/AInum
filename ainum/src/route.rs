@@ -28,8 +28,60 @@ pub enum Route {
     /// `ainum --help`, `ainum -h` or `ainum help` (nothing else on the line): arce's help, then the
     /// "Add to PATH" section for this install. Holds the argument as it was given.
     Help(OsString),
+    /// a first word one letter away from a command (`ainum updtae`): refused, not sent as a prompt
+    Typo { word: String, command: String },
     /// anything else: `arce::cli::main_entry()`
     Delegate,
+}
+
+/// The launcher's own commands (`arce`'s come from [`arce::cli::command_names`]).
+const LAUNCHER_COMMANDS: &[&str] = &["gui", "cli", "update", "relay", "web", "doctor", "path", "help"];
+
+/// The command [word] looks like a slip of: one letter added, dropped, changed or two swapped, any
+/// case. A word with a space in it (a quoted prompt) or one that starts with `-` is never one.
+pub fn mistyped_command(word: &str, commands: &[String]) -> Option<String> {
+    if word.is_empty() || word.starts_with('-') || word.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if commands.iter().any(|c| c == word) {
+        return None;
+    }
+    let w = word.to_lowercase();
+    commands.iter().filter(|c| edit_distance(&w, c) <= 1).min_by_key(|c| (edit_distance(&w, c), c.len())).cloned()
+}
+
+/// Edits (insert, delete, change, swap of neighbours) from [a] to [b].
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+fn all_commands() -> Vec<String> {
+    let mut all: Vec<String> = LAUNCHER_COMMANDS.iter().map(|s| s.to_string()).collect();
+    for c in arce::cli::command_names() {
+        if !all.contains(&c) {
+            all.push(c);
+        }
+    }
+    all
 }
 
 /// `args[0]` is the program name as it was started.
@@ -57,7 +109,10 @@ pub fn route(args: &[OsString]) -> Route {
         "doctor" => Route::Doctor,
         "path" => Route::Path(rest()),
         "--help" | "-h" | "help" if args.len() == 2 => Route::Help(args[1].clone()),
-        _ => Route::Delegate,
+        word => match mistyped_command(word, &all_commands()) {
+            Some(command) => Route::Typo { word: word.to_string(), command },
+            None => Route::Delegate,
+        },
     }
 }
 
@@ -114,6 +169,27 @@ mod tests {
         assert_eq!(route(&v(&["ainum", "hello", "gui"])), Route::Delegate);
         // `--version` with more after it is arce's business
         assert_eq!(route(&v(&["ainum", "--version", "x"])), Route::Delegate);
+    }
+
+    #[test]
+    fn a_word_one_slip_from_a_command_is_refused_not_sent() {
+        let typo = |w: &str, c: &str| Route::Typo { word: w.into(), command: c.into() };
+        assert_eq!(route(&v(&["ainum", "updtae"])), typo("updtae", "update"));
+        assert_eq!(route(&v(&["ainum", "udpate"])), typo("udpate", "update"));
+        assert_eq!(route(&v(&["ainum", "updat"])), typo("updat", "update"));
+        assert_eq!(route(&v(&["ainum", "Update"])), typo("Update", "update"));
+        assert_eq!(route(&v(&["ainum", "updtae", "now"])), typo("updtae", "update"));
+        assert_eq!(route(&v(&["ainum", "doctr"])), typo("doctr", "doctor"));
+        assert_eq!(route(&v(&["ainum", "providres"])), typo("providres", "providers"));
+        assert_eq!(route(&v(&["ainum", "session"])), typo("session", "sessions"));
+        // prompts: a quoted line, a word far from every command, or after -p / --
+        assert_eq!(route(&v(&["ainum", "updtae the README"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "hello"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "upda"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "-p", "updtae"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "--", "updtae"])), Route::Delegate);
+        assert_eq!(route(&v(&["ainum", "config"])), Route::Delegate);
+        assert_eq!(route(&v(&["arce", "updtae"])), Route::Delegate);
     }
 
     #[test]
