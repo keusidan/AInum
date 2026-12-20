@@ -540,7 +540,7 @@ pub(crate) fn http_failure(provider: &ProviderConfig, status: u16, text: &str) -
     let said = crate::provider::provider_message(&body, 300).map(|m| format!(". Provider said: {m}")).unwrap_or_else(|| {
         if body.trim().is_empty() { String::new() } else { format!(". Body: {}", body.chars().take(120).collect::<String>()) }
     });
-    let hint = if provider.is_cloudflare_gateway() { crate::cloudflare::refused_hint(status) } else { "" };
+    let hint = if provider.is_cloudflare_gateway() { crate::cloudflare::refused_hint(status, &body) } else { "" };
     let hint = if hint.is_empty() { String::new() } else { format!(". {hint}") };
     ProviderError::new(Some(status), body, format!("{reason} (HTTP {status}){said}{hint}"))
 }

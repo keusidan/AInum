@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'provider_config.dart';
 
 /// Cloudflare AI Gateway: one OpenAI-compatible address in front of many model providers (OpenAI, Anthropic,
@@ -79,11 +81,49 @@ abstract final class CloudflareGateway {
     gatewayHeader: gateway.trim().isEmpty ? defaultGateway : gateway.trim(),
   };
 
-  /// What to tell the user when this API refused a request (401: the documentation says a token with only an
-  /// AI Gateway permission gets it), added to the provider's own message; empty for any other status.
-  static String refusedHint(int status) => status == 401
-      ? 'Cloudflare の API トークンに、Account > Workers AI > Read の権限が要ります（AI Gateway の権限だけでは断られます）。'
-      : '';
+  /// The permissions of a Cloudflare API token, as the dashboard names them.
+  static const permWorkersAiRead = 'Account > Workers AI > Read';
+  static const permGatewayRead = 'Account > AI Gateway > Read';
+  static const permGatewayRun = 'Account > AI Gateway > Run';
+
+  /// Cloudflare's error codes in a refusal: `{"errors":[{"code":7028}]}` (the API) or
+  /// `{"error":[{"code":2009}]}` (the gateway).
+  static List<int> errorCodes(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return const [];
+      return [
+        for (final key in const ['errors', 'error'])
+          if (decoded[key] is List)
+            for (final e in decoded[key] as List)
+              if (e is Map && e['code'] is int) e['code'] as int,
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Codes Cloudflare answers when the token is valid but lacks a permission for the request: 10000
+  /// (authentication error), 7028 (not authorized for this request), 9109 (not authorized to access the
+  /// resource), 2009 (the gateway refused: no AI Gateway Run).
+  static const _permissionCodes = {10000, 7028, 9109, 2009};
+
+  /// Whether Cloudflare refused [status]/[body] because the token lacks a permission.
+  static bool lacksPermission(int status, String body) =>
+      (status == 401 || status == 403) &&
+      (status == 401 || errorCodes(body).any(_permissionCodes.contains));
+
+  /// What to tell the user when this API refused a request: which permission the token needs, when it was
+  /// refused for one (a token with only an AI Gateway permission gets 401 from the chat API); empty otherwise.
+  static String refusedHint(int status, [String body = '']) {
+    if (errorCodes(body).contains(2009)) {
+      return 'Cloudflare の API トークンに $permGatewayRun の権限がありません（Cloudflare のダッシュボードでトークンに足してください）。';
+    }
+    if (lacksPermission(status, body)) {
+      return 'Cloudflare の API トークンに、この操作に要る権限がありません：$permWorkersAiRead が要ります（AI Gateway の権限だけでは断られます）。Cloudflare のダッシュボードでトークンに足してください。';
+    }
+    return '';
+  }
 
   /// Said when the model list is asked for: this API has none.
   static const noModelList =
@@ -93,7 +133,8 @@ abstract final class CloudflareGateway {
   /// `author/model` is `author` in lower case (prefix `author/` as written). Null for a name without `/`: such a
   /// model stays in the gateway provider itself.
   static (String, String)? groupOf(String modelId) {
-    if (modelId.startsWith(_workersPrefix)) return (_workersGroup, _workersPrefix);
+    if (modelId.startsWith(_workersPrefix))
+      return (_workersGroup, _workersPrefix);
     final slash = modelId.indexOf('/');
     if (slash < 0) return null;
     final text = modelId.substring(0, slash);
@@ -108,8 +149,7 @@ abstract final class CloudflareGateway {
 
   /// [group] as a part of a provider id: `a`-`z`, `0`-`9`, `_`, `.` and `-` stay, any other character becomes `-`.
   static String slug(String group) => String.fromCharCodes([
-    for (final rune in group.runes)
-      _slugKeeps(rune) ? rune : 0x2d,
+    for (final rune in group.runes) _slugKeeps(rune) ? rune : 0x2d,
   ]);
 
   static bool _slugKeeps(int c) =>
@@ -152,7 +192,9 @@ abstract final class CloudflareGateway {
   static String providerIdFor(ProviderConfig config, String modelId) {
     if (!splits(config)) return config.id;
     final group = groupOf(modelId);
-    return group == null ? config.id : '${config.id}$idSeparator${slug(group.$1)}';
+    return group == null
+        ? config.id
+        : '${config.id}$idSeparator${slug(group.$1)}';
   }
 
   /// [providers] with every gateway provider split into one provider per upstream, for the pickers and for
@@ -187,13 +229,16 @@ abstract final class CloudflareGateway {
     if (groups.isEmpty) return [config];
     return [
       config.copyWith(models: own),
-      for (final MapEntry(key: group, value: (prefix, models)) in groups.entries)
-        config.copyWith(
-          models: [for (final model in models) _shown(model)],
-          keyFrom: config.id,
-          splitPrefix: prefix,
-          label: derivedLabel(group),
-        ).withId('${config.id}$idSeparator${slug(group)}'),
+      for (final MapEntry(key: group, value: (prefix, models))
+          in groups.entries)
+        config
+            .copyWith(
+              models: [for (final model in models) _shown(model)],
+              keyFrom: config.id,
+              splitPrefix: prefix,
+              label: derivedLabel(group),
+            )
+            .withId('${config.id}$idSeparator${slug(group)}'),
     ];
   }
 
@@ -211,8 +256,9 @@ abstract final class CloudflareGateway {
   /// in front when it lacks it. Any other provider takes the name as it is.
   static String withPrefix(ProviderConfig config, String modelId) {
     final prefix = config.splitPrefix;
-    if (prefix.isEmpty || modelId.toLowerCase().startsWith(prefix.toLowerCase())) return modelId;
+    if (prefix.isEmpty ||
+        modelId.toLowerCase().startsWith(prefix.toLowerCase()))
+      return modelId;
     return '$prefix$modelId';
   }
 }
-

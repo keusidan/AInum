@@ -618,7 +618,12 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             } else {
                 std::env::var(&p.api_key_env).ok().or_else(|| store.value(p.key_id()))
             };
-            let models = fetch_models(p, key).await?;
+            let models = fetch_models(p, key.clone()).await?;
+            if p.is_cloudflare_gateway()
+                && let Some(k) = &key
+            {
+                print_cloudflare_access(p, k).await;
+            }
             for (id, ctx, out) in models {
                 let limits = match (ctx, out) {
                     (None, None) => String::new(),
@@ -716,6 +721,63 @@ async fn check_cloudflare_token(
     }
     out.sort();
     Ok(out)
+}
+
+/// What the Cloudflare API token of gateway provider [p] may do, asked of the API itself: each permission the
+/// app uses, with why it is missing. Workers AI Read lists and runs Cloudflare's own models; AI Gateway Read
+/// lists the provider keys stored in the gateway; AI Gateway Run sends through the gateway with those keys.
+pub(crate) async fn cloudflare_access(p: &ProviderConfig, key: &str) -> Vec<(&'static str, Result<(), String>)> {
+    use arce_base::cloudflare as cf;
+    let Some(account) = cf::account_of(&p.base_url) else { return vec![] };
+    let gateway = cf::gateway_of(&p.headers);
+    let client = crate::llm::http_client(Duration::from_secs(15), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
+    let api = format!("https://api.cloudflare.com/client/v4/accounts/{account}");
+    let checks = [
+        (cf::PERM_WORKERS_AI_READ, format!("{api}/ai/models/search?per_page=1"), "authorization"),
+        (cf::PERM_GATEWAY_READ, format!("{api}/ai-gateway/gateways/{gateway}/provider_configs?per_page=1"), "authorization"),
+        (cf::PERM_GATEWAY_RUN, format!("https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/compat/models"), "cf-aig-authorization"),
+    ];
+    let mut out = vec![];
+    for (permission, url, header) in checks {
+        let sent = client.get(&url).timeout(Duration::from_secs(30)).header(header, format!("Bearer {key}")).send().await;
+        let result = match sent {
+            Err(e) => Err(format!("could not connect: {}", e.without_url())),
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                let body = resp.text().await.unwrap_or_default();
+                access_result(permission, &gateway, status, &body)
+            }
+        };
+        out.push((permission, result));
+    }
+    out
+}
+
+/// One check of [cloudflare_access] from the answer [status]/[body].
+fn access_result(permission: &str, gateway: &str, status: u16, body: &str) -> Result<(), String> {
+    if arce_base::cloudflare::lacks_permission(status, body) {
+        return Err(format!("the Cloudflare API token lacks {permission} (add it to the token in the Cloudflare dashboard)"));
+    }
+    if permission == arce_base::cloudflare::PERM_GATEWAY_READ && status == 404 {
+        return Err(format!("no gateway {gateway} in this account (set the header cf-aig-gateway-id to the gateway's name)"));
+    }
+    // the gateway's own paths answer 404 for a path it does not route, after the token was accepted
+    if (200..300).contains(&status) || (permission == arce_base::cloudflare::PERM_GATEWAY_RUN && status == 404) {
+        Ok(())
+    } else {
+        let said = provider::provider_message(body, 200).map(|m| format!(": {m}")).unwrap_or_default();
+        Err(format!("HTTP {status}{said}"))
+    }
+}
+
+/// Prints [cloudflare_access] of [p] as one line per permission.
+async fn print_cloudflare_access(p: &ProviderConfig, key: &str) {
+    for (permission, result) in cloudflare_access(p, key).await {
+        match result {
+            Ok(()) => println!("{} {}: token has {permission}", green("✓"), p.id),
+            Err(why) => println!("{} {}: {why}", red("✕"), p.id),
+        }
+    }
 }
 
 /// The models of Cloudflare's model search in its `openrouter` form (`{"data":[{"id":"@cf/...","context_length":...}]}`).
@@ -858,6 +920,13 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
             warn(&format!("{}: no key (ainum secrets set {})", p.id, p.id))
         }
         if ping {
+            // a gateway's token is checked once per permission (the providers made from it share it)
+            if p.is_cloudflare_gateway()
+                && p.key_id() == p.id
+                && let Some(k) = &key
+            {
+                print_cloudflare_access(p, k).await;
+            }
             match fetch_models(p, key).await {
                 Ok(list) => ok(&format!("{}: /models lists {}", p.id, list.len())),
                 Err(e) => warn(&format!("{}: {e:#}", p.id)),
@@ -888,6 +957,25 @@ fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_access_check_names_the_missing_permission() {
+        use arce_base::cloudflare::{PERM_GATEWAY_READ, PERM_GATEWAY_RUN, PERM_WORKERS_AI_READ};
+        // the answers of a token with only Workers AI Read (2026-12-21)
+        let read = access_result(
+            PERM_GATEWAY_READ,
+            "my-gateway",
+            403,
+            r#"{"errors":[{"code":7028,"message":"The token is not authorized for this request"}],"success":false}"#,
+        );
+        assert!(read.unwrap_err().contains("lacks Account > AI Gateway > Read"));
+        let run =
+            access_result(PERM_GATEWAY_RUN, "my-gateway", 401, r#"{"success":false,"error":[{"code":2009,"message":"Unauthorized"}]}"#);
+        assert!(run.unwrap_err().contains("lacks Account > AI Gateway > Run"));
+        assert!(access_result(PERM_WORKERS_AI_READ, "g", 200, "{}").is_ok());
+        assert!(access_result(PERM_GATEWAY_RUN, "g", 404, "").is_ok());
+        assert!(access_result(PERM_GATEWAY_READ, "nope", 404, "{}").unwrap_err().contains("no gateway nope"));
+    }
 
     #[test]
     fn doctor_names_a_model_whose_provider_is_gone() {

@@ -645,7 +645,7 @@ class OpenAiCompatibleProvider implements AiProvider {
   String _failure(int status, String body) {
     final message = _errorMessage(body);
     final hint = CloudflareGateway.isGateway(baseUrl)
-        ? CloudflareGateway.refusedHint(status)
+        ? CloudflareGateway.refusedHint(status, body)
         : '';
     final detail =
         '${message == null ? '' : ': $message'}${hint.isEmpty ? '' : '\n$hint'}';

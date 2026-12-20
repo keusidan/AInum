@@ -169,5 +169,31 @@ void main() {
         ),
       );
     });
+
+    test('a refusal for a missing permission says which one', () {
+      // as the API answered a token without AI Gateway permissions (2026-12-21)
+      const api =
+          '{"errors":[{"code":7028,"message":"The token is not authorized for this request"}],"success":false,"result":{}}';
+      const gateway =
+          '{"success":false,"result":[],"messages":[],"error":[{"code":2009,"message":"Unauthorized"}]}';
+      expect(CloudflareGateway.lacksPermission(403, api), isTrue);
+      expect(CloudflareGateway.lacksPermission(401, gateway), isTrue);
+      expect(
+        CloudflareGateway.refusedHint(401, gateway),
+        contains(CloudflareGateway.permGatewayRun),
+      );
+      expect(
+        CloudflareGateway.refusedHint(403, api),
+        contains(CloudflareGateway.permWorkersAiRead),
+      );
+      // a model that is not found, or a plan without it, is not about the token
+      const missing = '{"errors":[{"code":2003,"message":"Model not found"}]}';
+      expect(CloudflareGateway.lacksPermission(404, missing), isFalse);
+      expect(
+        CloudflareGateway.refusedHint(403, '{"errors":[{"code":5018}]}'),
+        isEmpty,
+      );
+      expect(CloudflareGateway.errorCodes('not json'), isEmpty);
+    });
   });
 }

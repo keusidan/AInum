@@ -72,11 +72,40 @@ pub fn request_headers(base_url: &str, headers: &BTreeMap<String, String>) -> BT
     if is_gateway(base_url) { with_gateway(headers, &gateway_of(headers)) } else { headers.clone() }
 }
 
-/// What to add to a refused request's message (401: a token with only an AI Gateway permission gets it);
-/// empty for any other status.
-pub fn refused_hint(status: u16) -> &'static str {
-    if status == 401 {
-        "The Cloudflare API token needs the permission Account > Workers AI > Read (an AI Gateway permission alone is refused)."
+/// The permissions of a Cloudflare API token, as the dashboard names them.
+pub const PERM_WORKERS_AI_READ: &str = "Account > Workers AI > Read";
+pub const PERM_GATEWAY_READ: &str = "Account > AI Gateway > Read";
+pub const PERM_GATEWAY_RUN: &str = "Account > AI Gateway > Run";
+
+/// Cloudflare's error codes in a refusal: `{"errors":[{"code":7028}]}` (the API) or `{"error":[{"code":2009}]}`
+/// (the gateway).
+pub fn error_codes(body: &str) -> Vec<i64> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return vec![] };
+    ["errors", "error"]
+        .iter()
+        .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_array))
+        .flatten()
+        .filter_map(|e| e.get("code").and_then(serde_json::Value::as_i64))
+        .collect()
+}
+
+/// Codes Cloudflare answers when the token is valid but lacks a permission for the request: 10000
+/// (authentication error), 7028 (not authorized for this request), 9109 (not authorized to access the
+/// resource), 2009 (the gateway refused: no AI Gateway Run).
+const PERMISSION_CODES: [i64; 4] = [10000, 7028, 9109, 2009];
+
+/// Whether Cloudflare refused [status]/[body] because the token lacks a permission.
+pub fn lacks_permission(status: u16, body: &str) -> bool {
+    matches!(status, 401 | 403) && (status == 401 || error_codes(body).iter().any(|c| PERMISSION_CODES.contains(c)))
+}
+
+/// What to add to the message of a chat request this API refused: which permission the token needs, when it
+/// was refused for one; empty otherwise.
+pub fn refused_hint(status: u16, body: &str) -> &'static str {
+    if error_codes(body).contains(&2009) {
+        "The Cloudflare API token lacks the permission Account > AI Gateway > Run (add it to the token in the Cloudflare dashboard)."
+    } else if lacks_permission(status, body) {
+        "The Cloudflare API token lacks a permission this request needs: Account > Workers AI > Read (an AI Gateway permission alone is refused). Add it to the token in the Cloudflare dashboard."
     } else {
         ""
     }
@@ -264,6 +293,21 @@ mod tests {
         assert_eq!(out.get("X-Title").map(String::as_str), Some("t"));
         // another address keeps its headers as they are
         assert_eq!(request_headers("https://api.openai.com/v1", &h), h);
-        assert!(!refused_hint(401).is_empty() && refused_hint(403).is_empty());
+        assert!(!refused_hint(401, "").is_empty() && refused_hint(403, "").is_empty());
+    }
+
+    #[test]
+    fn a_refusal_for_a_missing_permission_says_which_one() {
+        // as the API answered a token without AI Gateway permissions (2026-12-21)
+        let api = r#"{"errors":[{"code":7028,"message":"The token is not authorized for this request"}],"success":false,"result":{}}"#;
+        let auth = r#"{"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"messages":[],"result":null}"#;
+        let gateway = r#"{"success":false,"result":[],"messages":[],"error":[{"code":2009,"message":"Unauthorized"}]}"#;
+        assert!(lacks_permission(403, api) && lacks_permission(403, auth) && lacks_permission(401, gateway));
+        assert!(refused_hint(401, gateway).contains(PERM_GATEWAY_RUN));
+        assert!(refused_hint(403, api).contains(PERM_WORKERS_AI_READ));
+        // a model that is not found, or a plan that does not include it, is not about the token
+        assert!(!lacks_permission(404, r#"{"errors":[{"code":2003,"message":"Model not found"}]}"#));
+        assert!(!lacks_permission(403, r#"{"errors":[{"code":5018,"message":"not available on the free tier"}]}"#));
+        assert_eq!(error_codes("not json"), Vec::<i64>::new());
     }
 }
