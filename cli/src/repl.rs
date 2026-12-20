@@ -43,6 +43,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/memory", "Add a line to AGENTS.md (/memory <text>)"),
     ("/init", "Have AGENTS.md written for this repository"),
     ("/status", "Current model, mode and session"),
+    ("/update", "Update ainum and the GUI app (/update cli, /update gui, --check)"),
     ("/exit", "Exit"),
 ];
 
@@ -458,6 +459,13 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             let prompt = "Look through this repository (its layout, build files, how it is built and tested, its conventions) and write AGENTS.md at the project root for coding agents: the commands to build, test and lint, the layout, the rules that are easy to break, and the style to follow. Keep it short and concrete. If AGENTS.md exists, improve it instead of replacing what the user wrote.";
             send(c, prompt).await;
             c.reload_instructions();
+        }
+        "/update" => {
+            let cancel = tokio_util::sync::CancellationToken::new();
+            match crate::self_update::run(rest, &cancel).await {
+                Ok(text) => println!("{text}"),
+                Err(e) => c.ui.notice(Level::Error, &format!("{e:#}")),
+            }
         }
         "/status" => {
             println!("{} {}", muted("Model"), c.settings.model);

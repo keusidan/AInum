@@ -21,6 +21,7 @@ pub mod reply_log;
 pub mod rpc_ui;
 pub mod runner;
 pub mod secrets;
+pub mod self_update;
 pub mod session;
 pub mod session_files;
 pub mod settings;
