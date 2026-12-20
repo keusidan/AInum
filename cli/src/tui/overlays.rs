@@ -13,7 +13,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use super::bridge::Snapshot;
 use super::commands::CmdInfo;
 use super::effect::Effect;
-use super::picker::{FilterMode, Item, ListPicker, PickerKey, centered};
+use super::picker::{FilterMode, Item, ListPicker, PickerKey, action_char, centered};
 use super::provider_ui::ProviderOverlay;
 use super::settings_ui::SettingsOverlay;
 use super::share::{ShareOverlay, ShareState};
@@ -133,7 +133,7 @@ impl Overlay {
                     Some(PermRow::Revoke(tool)) => Out::effect(Effect::Revoke(tool)),
                     _ => Out::stay(),
                 },
-                PickerKey::Other(k) if matches!(k.code, KeyCode::Delete | KeyCode::Char('x')) => {
+                PickerKey::Other(k) if k.code == KeyCode::Delete || action_char(&k) == Some('x') => {
                     match p.selected().map(|i| i.value.clone()) {
                         Some(PermRow::Revoke(tool)) => Out::effect(Effect::Revoke(tool)),
                         _ => Out::stay(),

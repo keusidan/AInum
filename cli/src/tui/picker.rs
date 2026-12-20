@@ -74,6 +74,18 @@ pub enum PickerKey {
     Other(KeyEvent),
 }
 
+/// The action letter of a key left to a picker's owner: Ctrl+letter always (also while the filter
+/// takes the text), and the bare letter when the filter is not being typed into.
+pub fn action_char(k: &KeyEvent) -> Option<char> {
+    if k.modifiers.contains(KeyModifiers::ALT) {
+        return None;
+    }
+    match k.code {
+        KeyCode::Char(c) => Some(c.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
 pub struct ListPicker<T> {
     pub title: String,
     pub hint: String,

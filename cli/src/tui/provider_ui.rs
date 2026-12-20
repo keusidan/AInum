@@ -13,7 +13,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use super::effect::{Effect, Secret};
 use super::overlays::{Ctx, Out, Overlay, ProbeState, tokens};
-use super::picker::{FilterMode, Item, ListPicker, PickerKey};
+use super::picker::{FilterMode, Item, ListPicker, PickerKey, action_char};
 use super::style::Styles;
 use super::text::{truncate, width, wrap_plain};
 use crate::provider::ProviderConfig;
@@ -354,8 +354,8 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
 
 fn list_picker(ctx: &Ctx) -> ListPicker<String> {
     let mut p = ListPicker::new("Providers", FilterMode::OnSlash, provider_rows(ctx))
-        .hint("t test · r model list · k key · e URL · a add · d delete · Enter models · Esc");
-    p.empty = "No providers (a to add)".into();
+        .hint("/ filter · Ctrl+T test · Ctrl+R model list · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter models · Esc");
+    p.empty = "No providers (Ctrl+A to add)".into();
     p
 }
 
@@ -388,8 +388,8 @@ fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
     }
     items.push(Item::new(ModelAdd::Manual, "+ Enter a model ID to add…").dim(true));
     let mut p = ListPicker::new(format!("Models of {pid}"), FilterMode::Always, items)
-        .hint("Type to filter · Enter use or add · r refetch the list · Esc");
-    p.empty = "No models (r to fetch the provider's list)".into();
+        .hint("Type to filter · Enter use or add · Ctrl+R refetch the list · Esc");
+    p.empty = "No models (Ctrl+R to fetch the provider's list)".into();
     p
 }
 
@@ -512,11 +512,8 @@ impl ProviderOverlay {
                         }
                         None => Out::stay(),
                     },
-                    PickerKey::Other(k) if k.code == KeyCode::Char('r') && !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                        // while the filter is empty and typing: 'r' is text there, so only Ctrl+R refreshes
-                        Out::stay()
-                    }
-                    PickerKey::Other(k) if k.code == KeyCode::Char('r') => Out::effect(Effect::Probe(pid)),
+                    // the filter takes every letter here, so the refetch is Ctrl+R
+                    PickerKey::Other(k) if action_char(&k) == Some('r') => Out::effect(Effect::Probe(pid)),
                     _ => Out::stay(),
                 }
             }
@@ -533,47 +530,45 @@ impl ProviderOverlay {
                         }
                         Out::stay()
                     }
-                    PickerKey::Other(k) if !k.modifiers.contains(KeyModifiers::CONTROL) => match (k.code, sel) {
-                        (KeyCode::Char('a'), _) => {
+                    PickerKey::Other(k) => match (action_char(&k), sel) {
+                        (Some('a'), _) => {
                             self.mode = PMode::Presets(presets_picker());
                             Out::stay()
                         }
-                        (KeyCode::Char('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => {
-                            Out::message("The demo provider cannot be configured")
-                        }
-                        (KeyCode::Char('d'), Some(_)) if is_demo => Out::message("The demo provider cannot be deleted"),
-                        (KeyCode::Char('d'), Some(id)) if crate::share::is_shared_provider(&id) => {
+                        (Some('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => Out::message("The demo provider cannot be configured"),
+                        (Some('d'), Some(_)) if is_demo => Out::message("The demo provider cannot be deleted"),
+                        (Some('d'), Some(id)) if crate::share::is_shared_provider(&id) => {
                             Out::message("A shared provider is removed with ainum share leave")
                         }
-                        (KeyCode::Char('d'), Some(id)) if ctx.snap.model.split('|').next() == Some(id.as_str()) => {
+                        (Some('d'), Some(id)) if ctx.snap.model.split('|').next() == Some(id.as_str()) => {
                             Out::message(format!("{id} is in use: pick a model of another provider first"))
                         }
-                        (KeyCode::Char('d'), Some(id)) if pending.as_deref() == Some(id.as_str()) => {
+                        (Some('d'), Some(id)) if pending.as_deref() == Some(id.as_str()) => {
                             self.message = Some((format!("Deleting {id}…"), false));
                             Out::effect(Effect::RemoveProvider(id))
                         }
-                        (KeyCode::Char('d'), Some(id)) => {
-                            self.message = Some((format!("Press d again to delete {id} and its key"), true));
+                        (Some('d'), Some(id)) => {
+                            self.message = Some((format!("Press Ctrl+D again to delete {id} and its key"), true));
                             self.pending_delete = Some(id);
                             Out::stay()
                         }
-                        (KeyCode::Char('t'), Some(id)) => {
+                        (Some('t'), Some(id)) => {
                             self.message = Some((format!("Checking {id}…"), false));
                             Out::effect(Effect::Probe(id))
                         }
-                        (KeyCode::Char('r'), Some(id)) => {
+                        (Some('r'), Some(id)) => {
                             self.open_models = Some(id.clone());
                             self.message = Some((format!("Fetching the model list of {id}…"), false));
                             Out::effect(Effect::Probe(id))
                         }
-                        (KeyCode::Char('k' | 'e'), Some(id)) if crate::share::is_shared_provider(&id) => {
+                        (Some('k' | 'e'), Some(id)) if crate::share::is_shared_provider(&id) => {
                             Out::message("A shared provider has no key (to stop using it: ainum share leave)")
                         }
-                        (KeyCode::Char('k'), Some(id)) => {
+                        (Some('k'), Some(id)) => {
                             self.mode = PMode::Form(Form::set_key(&id));
                             Out::stay()
                         }
-                        (KeyCode::Char('e'), Some(id)) => {
+                        (Some('e'), Some(id)) => {
                             let url = ctx.snap.providers.iter().find(|p| p.id == id).map(|p| p.base_url.clone()).unwrap_or_default();
                             self.mode = PMode::Form(Form::edit_provider(&id, &url));
                             Out::stay()
@@ -705,13 +700,48 @@ mod tests {
         });
     }
 
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn ctrl_letters_act_even_while_the_filter_is_typed_into() {
+        let s = snap();
+        run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
+            let mut o = ProviderOverlay::new(ctx);
+            o.handle_key(key(KeyCode::Char('/')), ctx);
+            type_text(&mut o, ctx, "or");
+            // the letters went to the filter
+            assert!(matches!(&o.mode, PMode::List(p) if p.filter_text() == "or"));
+            assert_eq!(o.handle_key(ctrl('t'), ctx).effects, vec![Effect::Probe("or".into())]);
+            assert!(o.handle_key(ctrl('d'), ctx).effects.is_empty());
+            assert!(o.message.as_ref().is_some_and(|(m, _)| m.contains("Press Ctrl+D again")));
+            assert_eq!(o.handle_key(ctrl('d'), ctx).effects, vec![Effect::RemoveProvider("or".into())]);
+            o.handle_key(ctrl('a'), ctx);
+            assert!(matches!(o.mode, PMode::Presets(_)));
+        });
+    }
+
+    #[test]
+    fn in_the_model_list_r_is_text_and_ctrl_r_refetches() {
+        let s = snap();
+        run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
+            let mut o = ProviderOverlay::new(ctx);
+            o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(matches!(o.mode, PMode::Models { .. }));
+            assert!(o.handle_key(key(KeyCode::Char('r')), ctx).effects.is_empty());
+            assert!(matches!(&o.mode, PMode::Models { picker, .. } if picker.filter_text() == "r"));
+            assert_eq!(o.handle_key(ctrl('r'), ctx).effects, vec![Effect::Probe("or".into())]);
+        });
+    }
+
     #[test]
     fn d_asks_once_and_deletes_on_the_second_press() {
         let s = snap();
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
             let mut o = ProviderOverlay::new(ctx);
             assert!(o.handle_key(key(KeyCode::Char('d')), ctx).effects.is_empty());
-            assert!(o.message.as_ref().is_some_and(|(m, _)| m.contains("Press d again")));
+            assert!(o.message.as_ref().is_some_and(|(m, _)| m.contains("Press Ctrl+D again")));
             assert_eq!(o.handle_key(key(KeyCode::Char('d')), ctx).effects, vec![Effect::RemoveProvider("or".into())]);
             // another key in between: asked again
             let mut o = ProviderOverlay::new(ctx);

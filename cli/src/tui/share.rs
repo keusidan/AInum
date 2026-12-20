@@ -27,7 +27,7 @@ use super::bridge::AppEvent;
 use super::editor::Editor;
 use super::effect::Effect;
 use super::overlays::{Ctx, Out};
-use super::picker::{FilterMode, Item, ListPicker, PickerKey};
+use super::picker::{FilterMode, Item, ListPicker, PickerKey, action_char};
 use super::style::Styles;
 use super::text::{truncate, wrap_plain};
 use crate::settings::{Paths, ShareSettings};
@@ -579,7 +579,8 @@ impl ShareOverlay {
     }
 
     fn picker(s: &ShareState) -> ListPicker<Row> {
-        let mut p = ListPicker::new("Sharing", FilterMode::OnSlash, rows(s)).hint("Enter open · s agent on/off · r reload · Esc close");
+        let mut p = ListPicker::new("Sharing", FilterMode::OnSlash, rows(s))
+            .hint("/ filter · Enter open · Ctrl+S agent on/off · Ctrl+R reload · Esc close");
         p.empty = "(none)".into();
         p
     }
@@ -631,9 +632,9 @@ impl ShareOverlay {
                         }
                         Out::stay()
                     }
-                    PickerKey::Other(k) if !k.modifiers.contains(KeyModifiers::CONTROL) => match k.code {
-                        KeyCode::Char('s') => Out::effect(Effect::ShareServe(!self.state.serving)),
-                        KeyCode::Char('r') => Out::effect(Effect::ShareRefresh),
+                    PickerKey::Other(k) => match action_char(&k) {
+                        Some('s') => Out::effect(Effect::ShareServe(!self.state.serving)),
+                        Some('r') => Out::effect(Effect::ShareRefresh),
                         _ => Out::stay(),
                     },
                     _ => Out::stay(),
@@ -1182,7 +1183,12 @@ mod tests {
         let mut o = ShareOverlay::new(&idle);
         assert_eq!(press(&mut o, KeyCode::Char('s')).effects, vec![Effect::ShareServe(true)]);
         assert_eq!(press(&mut o, KeyCode::Char('r')).effects, vec![Effect::ShareRefresh]);
-        assert!(press(&mut o, KeyCode::Esc).close);
+        // while the filter is typed into, the letters are text and Ctrl+letter still acts
+        press(&mut o, KeyCode::Char('/'));
+        assert!(press(&mut o, KeyCode::Char('r')).effects.is_empty());
+        let ctrl_r = with_ctx(|ctx| o.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL), ctx));
+        assert_eq!(ctrl_r.effects, vec![Effect::ShareRefresh]);
+        assert!(press(&mut o, KeyCode::Esc).effects.is_empty());
     }
 
     #[test]
