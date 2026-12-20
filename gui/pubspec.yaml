@@ -6,7 +6,7 @@ publish_to: 'none'
 # versionCode. The release workflow overrides both (--build-name / --build-number), so to ship a
 # new version, change the part before "+" and push to main. The workflow derives the build number
 # from the version as major * 1000000 + minor * 1000 + patch; the number after "+" is kept equal to it.
-version: 2.3.9+2003009
+version: 2.3.10+2003010
 
 environment:
   sdk: ^3.13.5
