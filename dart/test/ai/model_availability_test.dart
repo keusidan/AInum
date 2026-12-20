@@ -367,6 +367,14 @@ void main() {
         AvailabilityClassifier.providerMessage('{"message":"plain"}'),
         'plain',
       );
+      // Cloudflare's API wraps it in a list of errors
+      expect(
+        AvailabilityClassifier.providerMessage(
+          '{"errors":[{"message":"Model not found: x. Did you mean \\"X\\"?","code":2003}],"success":false}',
+        ),
+        'Model not found: x. Did you mean "X"?',
+      );
+      expect(AvailabilityClassifier.providerMessage('{"errors":[]}'), isNull);
       final long = AvailabilityClassifier.providerMessage(
         '{"error":{"message":"${'x' * 500}"}}',
         max: 50,

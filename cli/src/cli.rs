@@ -847,6 +847,9 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
         }
     }
     println!("{} {}", muted("Model"), loaded.settings.model);
+    if let Some(problem) = model_problem(&loaded.settings.model, &loaded.settings.providers) {
+        println!("{} {problem}", red("✕"));
+    }
     for p in &loaded.settings.providers {
         let key = if !p.api_key_env.is_empty() { std::env::var(&p.api_key_env).ok() } else { None }.or_else(|| store.value(p.key_id()));
         if key.is_some() {
@@ -869,9 +872,30 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
     Ok(())
 }
 
+/// Why the model in use [model] cannot be sent to (the same words a request fails with), or None when
+/// its provider is among [providers].
+fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
+    let Some((pid, _)) = provider::parse_ref(model) else {
+        return Some(format!("model \"{model}\" is not in the form provider|model (set it with ainum config set model provider|model)"));
+    };
+    if providers.iter().any(|p| p.id == pid) {
+        None
+    } else {
+        Some(format!("provider {pid} does not exist (add it with ainum providers add, or choose another model)"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_names_a_model_whose_provider_is_gone() {
+        let oa = ProviderConfig { id: "oa".into(), base_url: "https://api.openai.com/v1".into(), ..Default::default() };
+        assert_eq!(model_problem("oa|gpt-5", std::slice::from_ref(&oa)), None);
+        assert!(model_problem("gone|m", std::slice::from_ref(&oa)).unwrap().contains("provider gone does not exist"));
+        assert!(model_problem("", &[oa]).unwrap().contains("not in the form"));
+    }
 
     #[test]
     fn cloudflare_search_gives_ids_and_lengths() {

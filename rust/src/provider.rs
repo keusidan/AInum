@@ -728,7 +728,10 @@ pub fn provider_message(body: &str, max: usize) -> Option<String> {
     let text = match v.get("error") {
         Some(Value::Object(e)) => e.get("message").and_then(Value::as_str),
         Some(Value::String(s)) => Some(s.as_str()),
-        _ => v.get("message").and_then(Value::as_str),
+        // Cloudflare's API answers `{"errors":[{"message":…}]}`
+        _ => v.get("message").and_then(Value::as_str).or_else(|| {
+            v.get("errors").and_then(Value::as_array).and_then(|a| a.first()).and_then(|e| e.get("message")).and_then(Value::as_str)
+        }),
     }?;
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.is_empty() {
@@ -804,6 +807,10 @@ mod tests {
         assert_eq!(provider_message(r#"[{"error":{"message":"bad  thing"}}]"#, 50).unwrap(), "bad thing");
         assert_eq!(provider_message(r#"{"error":"nope"}"#, 50).unwrap(), "nope");
         assert!(provider_message("not json", 50).is_none());
+        // Cloudflare's API wraps it in a list of errors; the hint after the first words must survive
+        let cf = r#"{"errors":[{"message":"Model not found: custom-x/m. Did you mean \"custom-x/M\"?","code":2003}],"success":false}"#;
+        assert_eq!(provider_message(cf, 300).unwrap(), "Model not found: custom-x/m. Did you mean \"custom-x/M\"?");
+        assert!(provider_message(r#"{"errors":[]}"#, 50).is_none());
     }
 
     #[test]

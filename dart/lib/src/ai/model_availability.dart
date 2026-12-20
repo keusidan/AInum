@@ -249,9 +249,16 @@ abstract final class AvailabilityClassifier {
       if (decoded is List && decoded.isNotEmpty) decoded = decoded.first;
       if (decoded is Map) {
         final error = decoded['error'];
+        final errors = decoded['errors'];
         final text = error is Map
             ? error['message']
-            : (error is String ? error : decoded['message']);
+            : (error is String
+                ? error
+                : decoded['message'] ??
+                    // Cloudflare's API answers `{"errors":[{"message":…}]}`
+                    (errors is List && errors.isNotEmpty && errors.first is Map
+                        ? (errors.first as Map)['message']
+                        : null));
         if (text is String && text.trim().isNotEmpty) {
           final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
           return flat.length <= max ? flat : '${flat.substring(0, max)}…';
