@@ -55,7 +55,7 @@ class AppSettings {
     this.forceExecution = false,
     this.updateRepo = defaultRepo,
     this.autoUpdateCheck = true,
-    this.autoInstallUpdate = true,
+    this.autoInstallUpdate = false,
     this.mcpServers = const [],
     this.searchApis = const [],
     this.searchOrder = const [],

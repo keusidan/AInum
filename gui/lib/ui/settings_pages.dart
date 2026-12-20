@@ -931,7 +931,7 @@ class AdvancedSettings extends StatelessWidget {
               SettingsCard(children: [
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: UpdateCard()),
               rows.toggle('autoUpdateCheck', '自動で確認する', s.autoUpdateCheck, (x, v) => x.copyWith(autoUpdateCheck: v), info: '起動時と、起動中は一定時間ごとに確認します。'),
-              rows.toggle('autoInstallUpdate', '自動で更新する', s.autoInstallUpdate, (x, v) => x.copyWith(autoInstallUpdate: v), info: '見つけたら、ダウンロードとインストールまで自動で進めます。'),
+              rows.toggle('autoInstallUpdate', '自動で更新する', s.autoInstallUpdate, (x, v) => x.copyWith(autoInstallUpdate: v), info: 'オフ（既定）：新しい版を見つけても知らせるだけで、更新ボタンを押すまでダウンロードもインストールもしません。オン：見つけたらダウンロードとインストールまで自動で進めます。'),
               rows.number('updateIntervalHours', '確認の間隔', s.updateIntervalHours, const [1, 6, 12, 24, 72], (x, v) => x.copyWith(updateIntervalHours: v),
                   unit: ' 時間', info: '自動で確認する間隔です。'),
               ArceDisclosure(id: 'adv.update', hint: '差分・リポジトリ・トークン', children: [
