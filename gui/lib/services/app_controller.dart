@@ -263,7 +263,7 @@ class AppController extends ChangeNotifier {
         workspaceInCli: Host.isAndroid ? '/workspace' : workspaceDirectory?.path,
       );
 
-  CliTurnOptions _cliTurnOptions(_Session session) {
+  Future<CliTurnOptions> _cliTurnOptions(_Session session) async {
     final ref = session.modelRef ?? CodingSettings.ref(providers.activeId, providers.activeModelId);
     final parsed = CodingSettings.parseRef(ref);
     String? model;
@@ -272,6 +272,13 @@ class AppController extends ChangeNotifier {
       if (providerId == CodingSettings.localProvider) {
         // the device model is the command line's provider `device` on a phone that serves it; elsewhere
         // the command line keeps its own choice
+        final starting = _deviceApiStarting;
+        if (deviceApi == null && starting != null) await starting;
+        if (deviceApi == null && starting != null) {
+          // never let the command line's own (online) model answer a chat that chose the device model
+          throw const CliTurnRefused(
+              'ローカルモデルを使う準備ができなかったため、送りませんでした。アプリを開き直すか、モデル画面でモデルを読み込み直してください。');
+        }
         model = deviceApi != null ? CodingSettings.ref(DeviceModelApi.providerId, DeviceModelApi.alias) : null;
       } else if (modelId.isNotEmpty) {
         model = ref;
@@ -283,8 +290,9 @@ class AppController extends ChangeNotifier {
       // only a conversation that chose its own model keeps it; the others follow the model in use
       keepModel: session.modelRef != null,
       agent: agent.isEmpty ? null : agent,
-      // the command line on Android sees the workspace as /workspace
-      cwd: Host.isAndroid ? (workspaceDirectory == null ? null : '/workspace') : workspaceDirectory?.path,
+      // the command line runs as a program of the app (also on Android, where only its commands run in
+      // the Linux environment and see the folder as /workspace), so it gets the folder's real path
+      cwd: workspaceDirectory?.path,
     );
   }
 
@@ -584,13 +592,17 @@ class AppController extends ChangeNotifier {
     providers.addListener(app._syncAvailability);
     app._syncAvailability();
     unawaited(app._start());
-    if (deviceToken != null && server != null) unawaited(app._startDeviceApi(deviceToken));
+    if (deviceToken != null && server != null) unawaited(app._deviceApiStarting = app._startDeviceApi(deviceToken));
     return app;
   }
 
   /// The device model as an OpenAI-compatible API on 127.0.0.1, for the command line the app carries
   /// (Android). Null until it runs.
   DeviceModelApi? deviceApi;
+
+  /// [deviceApi] while it is being started (on a phone that serves the device model), so a turn that
+  /// chose the device model waits for it instead of going to the command line's own model.
+  Future<void>? _deviceApiStarting;
 
   /// The provider table last written for [deviceApi], so it is written again only when it changes.
   String? _deviceTable;

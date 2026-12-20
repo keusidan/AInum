@@ -12,7 +12,7 @@ use crate::app_server::{BUSY, Connection, Handler, PROTOCOL_VERSION};
 use crate::llm::Message;
 use crate::session::{Record, ReplyRecord, Session};
 use crate::settings::Paths;
-use crate::turns::{Registry, model_reference};
+use crate::turns::{Registry, model_reference, outer_workspace};
 
 /// One scripted answer of the fake model.
 #[derive(Clone)]
@@ -833,4 +833,13 @@ async fn a_turn_can_say_whether_the_model_thinks() {
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0]["thinking"]["type"], "enabled", "{}", bodies[0]);
     assert_eq!(bodies[1]["thinking"]["type"], "disabled", "{}", bodies[1]);
+}
+
+#[test]
+fn the_linux_view_of_the_workspace_is_the_apps_real_folder() {
+    let ws = std::path::Path::new("/data/user/0/ai.arce.app/files/workspace");
+    assert_eq!(outer_workspace("/workspace", ws).as_deref(), Some(ws));
+    assert_eq!(outer_workspace("/workspace/proj/a", ws), Some(ws.join("proj/a")));
+    assert_eq!(outer_workspace("/workspaces", ws), None);
+    assert_eq!(outer_workspace("/home/me", ws), None);
 }

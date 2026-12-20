@@ -313,10 +313,19 @@ pub fn model_reference(text: &str) -> Option<String> {
     (!p.is_empty() && !m.is_empty()).then(|| format!("{p}|{m}"))
 }
 
+/// The real folder of `/workspace[/...]` (the Linux environment's view of the app's workspace [workspace]).
+pub(crate) fn outer_workspace(dir: &str, workspace: &std::path::Path) -> Option<PathBuf> {
+    let rest = if dir == "/workspace" { "" } else { dir.strip_prefix("/workspace/")? };
+    Some(if rest.is_empty() { workspace.to_path_buf() } else { workspace.join(rest) })
+}
+
 /// The folder a session works in: the one asked for, the one its file names, or this process's.
 fn working_folder(paths: &Paths, id: &str, asked: Option<&str>) -> Result<PathBuf, RpcError> {
     if let Some(dir) = asked {
-        return PathBuf::from(dir).canonicalize().ok().filter(|p| p.is_dir()).ok_or_else(|| bad(format!("{dir} is not a folder")));
+        // an app that names the folder as its Linux environment sees it (`/workspace` on Android)
+        let real = crate::runner::proot::ProotEnv::detect().and_then(|env| outer_workspace(dir, &env.workspace()));
+        let dir_path = real.unwrap_or_else(|| PathBuf::from(dir));
+        return dir_path.canonicalize().ok().filter(|p| p.is_dir()).ok_or_else(|| bad(format!("{dir} is not a folder")));
     }
     if let Some(dir) = Session::meta_cwd(&paths.sessions_dir(), id)
         && let Ok(p) = PathBuf::from(&dir).canonicalize()

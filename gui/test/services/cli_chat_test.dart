@@ -218,6 +218,21 @@ void main() {
   });
 
   group('CliChatController', () {
+    test('a turn the app refuses is never sent, and the chat says why', () async {
+      final c = CliChatController(
+        DemoEngine(),
+        turns: turns,
+        sessionId: () => 'abc',
+        newSessionId: () => 'abc',
+        options: () async => throw const CliTurnRefused('ローカルモデルを使う準備ができなかったため、送りませんでした。'),
+      );
+      addTearDown(c.dispose);
+      await c.send('Hi').timeout(const Duration(seconds: 2));
+      expect(server.callsOf('turn/start'), isEmpty, reason: 'the command line\'s own model must not answer instead');
+      expect(c.state.error, contains('ローカルモデルを使う準備ができなかった'));
+      expect(c.isRunning, isFalse);
+    });
+
     test('one turn: the reply, its thinking, a tool, and the counts', () async {
       final ended = <String>[];
       String? created;

@@ -61,8 +61,8 @@ class CliSessions implements SessionStore {
     return CliSessions(
       Directory(path),
       stateFile: File('${support.path}${Platform.pathSeparator}cli_sessions.json'),
-      // the command line on Android sees the workspace as /workspace
-      cwd: Host.isAndroid ? '/workspace' : (workspace?.path ?? ''),
+      // the command line runs as a program of the app (its commands see the folder as /workspace on Android)
+      cwd: workspace?.path ?? '',
     );
   }
 

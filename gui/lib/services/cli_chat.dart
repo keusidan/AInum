@@ -132,13 +132,22 @@ class _Waiting {
 /// gives it one before its first turn. [onTurnStarted] is told when a turn starts (the app keeps a row
 /// for the conversation meanwhile), [onTurnEnded] when it is over (the app then reads the session file
 /// the command line wrote). [pageBlock] turns a page the `show` tool made into the text the reply keeps.
+/// A turn the app does not start, with the reason shown in the chat.
+class CliTurnRefused implements Exception {
+  const CliTurnRefused(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class CliChatController extends ChatController {
   CliChatController(
     super.engine, {
     required this.turns,
     required this.sessionId,
     required this.newSessionId,
-    CliTurnOptions Function()? options,
+    FutureOr<CliTurnOptions> Function()? options,
     this.onTurnStarted,
     this.onTurnEnded,
     this.pageBlock,
@@ -151,7 +160,7 @@ class CliChatController extends ChatController {
   final CliTurns turns;
   final String? Function() sessionId;
   final String Function() newSessionId;
-  final CliTurnOptions Function() _options;
+  final FutureOr<CliTurnOptions> Function() _options;
   final GenerationSettings Function() _config;
 
   /// Told with the session id and what the chat shows when a turn has been asked for.
@@ -358,8 +367,8 @@ class CliChatController extends ChatController {
     meter.stage('送信しています（返信を待っています）');
     updateState((s) => s.copyWith(task: TaskState.generation, error: null, notice: null));
     onTurnStarted?.call(session, snapshot());
-    final options = _options();
     try {
+      final options = await _options();
       final id = await _client.startTurn(
         session,
         input: input,
