@@ -1137,6 +1137,8 @@ impl App {
         match (name, arg.is_empty()) {
             ("/help", _) => return self.open_named("help"),
             ("/model", true) => return self.open_named("model"),
+            // the model screen lists every usable model, so `/models` opens it too
+            ("/models", _) => return self.open_named("model"),
             ("/provider", _) => return self.open_named("provider"),
             ("/settings", true) => return self.open_named("settings"),
             ("/permissions", _) => return self.open_named("permissions"),
@@ -1498,6 +1500,15 @@ mod tests {
         a.on_key(k(KeyCode::Enter));
         assert!(a.on_key(k(KeyCode::BackTab)).is_empty());
         assert!(a.message().unwrap().contains("while a reply is running"));
+    }
+
+    #[test]
+    fn models_opens_the_model_screen_rather_than_failing() {
+        let mut a = app();
+        type_text(&mut a, "/models");
+        a.on_key(k(KeyCode::Enter));
+        assert!(matches!(a.overlay, Some(Overlay::Model(_))), "/models opens the model list");
+        assert!(a.message().is_none_or(|m| !m.contains("No command")));
     }
 
     #[test]
