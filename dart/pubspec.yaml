@@ -1,6 +1,6 @@
 name: arce_ai_base
 description: Pure Dart shared foundational core for AInum.
-version: 0.3.0
+version: 0.3.1
 publish_to: none
 
 environment:
