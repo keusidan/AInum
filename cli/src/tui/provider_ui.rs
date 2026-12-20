@@ -313,8 +313,6 @@ enum PMode {
 pub struct ProviderOverlay {
     mode: PMode,
     message: Option<(String, bool)>,
-    /// after the next successful test, show this provider's models
-    open_models: Option<String>,
     /// the provider that a second `d` deletes (the first only asks)
     pending_delete: Option<String>,
 }
@@ -354,7 +352,7 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
 
 fn list_picker(ctx: &Ctx) -> ListPicker<String> {
     let mut p = ListPicker::new("Providers", FilterMode::OnSlash, provider_rows(ctx))
-        .hint("/ filter · Ctrl+T test · Ctrl+R model list · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter models · Esc");
+        .hint("/ filter · Ctrl+T test · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter models · Esc");
     p.empty = "No providers (Ctrl+A to add)".into();
     p
 }
@@ -388,14 +386,14 @@ fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
     }
     items.push(Item::new(ModelAdd::Manual, "+ Enter a model ID to add…").dim(true));
     let mut p = ListPicker::new(format!("Models of {pid}"), FilterMode::Always, items)
-        .hint("Type to filter · Enter use or add · Ctrl+R refetch the list · Esc");
-    p.empty = "No models (Ctrl+R to fetch the provider's list)".into();
+        .hint("Type to filter · Enter use or add · Esc (lists are fetched in /model, Ctrl+R)");
+    p.empty = "No models (fetch the lists with Ctrl+R in /model)".into();
     p
 }
 
 impl ProviderOverlay {
     pub fn new(ctx: &Ctx) -> ProviderOverlay {
-        ProviderOverlay { mode: PMode::List(list_picker(ctx)), message: None, open_models: None, pending_delete: None }
+        ProviderOverlay { mode: PMode::List(list_picker(ctx)), message: None, pending_delete: None }
     }
 
     /// Straight to adding a provider (the preset list).
@@ -440,19 +438,6 @@ impl ProviderOverlay {
                 picker.select_index(at);
             }
             _ => {}
-        }
-        if let Some(pid) = self.open_models.clone()
-            && matches!(ctx.probes.get(&pid), Some(ProbeState::Ok { .. }))
-        {
-            self.open_models = None;
-            self.mode = PMode::Models { picker: models_picker(&pid, ctx), pid };
-            self.message = None;
-        }
-        if let Some(pid) = &self.open_models
-            && let Some(ProbeState::Err(e)) = ctx.probes.get(pid)
-        {
-            self.message = Some((format!("{pid}: {e}"), true));
-            self.open_models = None;
         }
     }
 
@@ -512,8 +497,6 @@ impl ProviderOverlay {
                         }
                         None => Out::stay(),
                     },
-                    // the filter takes every letter here, so the refetch is Ctrl+R
-                    PickerKey::Other(k) if action_char(&k) == Some('r') => Out::effect(Effect::Probe(pid)),
                     _ => Out::stay(),
                 }
             }
@@ -535,7 +518,7 @@ impl ProviderOverlay {
                             self.mode = PMode::Presets(presets_picker());
                             Out::stay()
                         }
-                        (Some('t' | 'r' | 'k' | 'e'), Some(_)) if is_demo => Out::message("The demo provider cannot be configured"),
+                        (Some('t' | 'k' | 'e'), Some(_)) if is_demo => Out::message("The demo provider cannot be configured"),
                         (Some('d'), Some(_)) if is_demo => Out::message("The demo provider cannot be deleted"),
                         (Some('d'), Some(id)) if crate::share::is_shared_provider(&id) => {
                             Out::message("A shared provider is removed with ainum share leave")
@@ -554,11 +537,6 @@ impl ProviderOverlay {
                         }
                         (Some('t'), Some(id)) => {
                             self.message = Some((format!("Checking {id}…"), false));
-                            Out::effect(Effect::Probe(id))
-                        }
-                        (Some('r'), Some(id)) => {
-                            self.open_models = Some(id.clone());
-                            self.message = Some((format!("Fetching the model list of {id}…"), false));
                             Out::effect(Effect::Probe(id))
                         }
                         (Some('k' | 'e'), Some(id)) if crate::share::is_shared_provider(&id) => {
@@ -682,15 +660,14 @@ mod tests {
     }
 
     #[test]
-    fn t_tests_r_refreshes_k_asks_for_the_key_and_a_adds() {
+    fn t_tests_k_asks_for_the_key_and_a_adds_and_r_fetches_nothing_here() {
         let s = snap();
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
             let mut o = ProviderOverlay::new(ctx);
             assert_eq!(o.handle_key(key(KeyCode::Char('t')), ctx).effects, vec![Effect::Probe("or".into())]);
-            let r = o.handle_key(key(KeyCode::Char('r')), ctx);
-            assert_eq!(r.effects, vec![Effect::Probe("or".into())]);
-            assert_eq!(o.open_models.as_deref(), Some("or"));
-            o.handle_key(key(KeyCode::Esc), ctx);
+            // the model lists are fetched in the model screen (Ctrl+R there)
+            assert!(o.handle_key(key(KeyCode::Char('r')), ctx).effects.is_empty());
+            assert!(o.handle_key(ctrl('r'), ctx).effects.is_empty());
             o.handle_key(key(KeyCode::Char('k')), ctx);
             assert!(o.in_form().is_some_and(|f| f.kind == FormKind::SetKey { id: "or".into() }));
             o.handle_key(key(KeyCode::Esc), ctx);
@@ -723,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn in_the_model_list_r_is_text_and_ctrl_r_refetches() {
+    fn in_the_model_list_r_is_text() {
         let s = snap();
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
             let mut o = ProviderOverlay::new(ctx);
@@ -731,7 +708,7 @@ mod tests {
             assert!(matches!(o.mode, PMode::Models { .. }));
             assert!(o.handle_key(key(KeyCode::Char('r')), ctx).effects.is_empty());
             assert!(matches!(&o.mode, PMode::Models { picker, .. } if picker.filter_text() == "r"));
-            assert_eq!(o.handle_key(ctrl('r'), ctx).effects, vec![Effect::Probe("or".into())]);
+            assert!(o.handle_key(ctrl('r'), ctx).effects.is_empty());
         });
     }
 
@@ -774,7 +751,7 @@ mod tests {
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
             let mut o = ProviderOverlay::new(ctx);
             o.handle_key(key(KeyCode::Down), ctx);
-            for c in ['t', 'k', 'e', 'r'] {
+            for c in ['t', 'k', 'e'] {
                 let out = o.handle_key(key(KeyCode::Char(c)), ctx);
                 assert!(out.effects.is_empty() && out.message.is_some(), "{c}");
             }
@@ -876,26 +853,6 @@ mod tests {
                 f.submit(ctx).unwrap(),
                 Effect::AddModel { provider: "or".into(), model: "x/y".into(), context: Some(4096), max_output: None }
             );
-        });
-    }
-
-    #[test]
-    fn a_successful_refresh_opens_the_model_view_and_a_failure_shows_the_error() {
-        let s = snap();
-        let remote = RemoteModels::new();
-        run(&s, &HashMap::new(), &remote, |ctx| {
-            let mut o = ProviderOverlay::new(ctx);
-            o.handle_key(key(KeyCode::Char('r')), ctx);
-            let mut probes = HashMap::new();
-            probes.insert("or".to_string(), ProbeState::Err("401: the key was rejected".into()));
-            let share = NotConnected.state();
-            o.refresh(&Ctx { snap: &s, busy: false, probes: &probes, remote: &remote, sessions: None, share: &share });
-            assert!(matches!(o.mode, PMode::List(_)));
-            assert!(o.message.as_ref().is_some_and(|(m, e)| *e && m.contains("401")));
-            o.handle_key(key(KeyCode::Char('r')), ctx);
-            probes.insert("or".to_string(), ProbeState::Ok { millis: 5, count: 0 });
-            o.refresh(&Ctx { snap: &s, busy: false, probes: &probes, remote: &remote, sessions: None, share: &share });
-            assert!(matches!(o.mode, PMode::Models { .. }));
         });
     }
 

@@ -332,7 +332,7 @@ impl Runner {
                     c.cancel();
                 }
             }
-            Effect::Quit => {}
+            Effect::Quit | Effect::RefetchModelLists => {}
             Effect::Probe(id) => start_probe(self.tx.clone(), &self.paths, &cwd, &id),
             e @ (Effect::AddProvider { .. } | Effect::EditProvider { .. } | Effect::RemoveProvider(_) | Effect::AddModel { .. }) => {
                 let paths = self.paths.clone();

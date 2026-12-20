@@ -55,6 +55,8 @@ pub enum Effect {
     Quit,
     /// ask the provider's `/models` (a test, and the list of models)
     Probe(String),
+    /// the model screen's Ctrl+R: read every provider's model list again
+    RefetchModelLists,
     AddProvider {
         preset: Option<String>,
         id: String,

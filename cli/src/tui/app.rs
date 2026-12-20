@@ -688,6 +688,12 @@ impl App {
                 self.overlay = None;
                 vec![Effect::Resume(id)]
             }
+            Effect::RefetchModelLists => {
+                self.probes.retain(|_, s| matches!(s, ProbeState::Pending));
+                let fx = self.fetch_model_lists();
+                self.refresh_overlay();
+                fx
+            }
             other => vec![other],
         }
     }
@@ -718,8 +724,8 @@ impl App {
     }
 
     /// The model lists not read yet in this run, of every provider that has a key and a network address,
-    /// so models never picked before show too. Each is asked for once per run (the provider screen's `r`
-    /// asks again).
+    /// so models never picked before show too. Each is asked for once per run (Ctrl+R in the model
+    /// screen asks again).
     fn fetch_model_lists(&mut self) -> Vec<Effect> {
         let ids: Vec<String> = self
             .snap
@@ -1343,6 +1349,12 @@ mod tests {
         assert_eq!(fx, vec![Effect::Probe("cf".into())]);
         a.overlay = None;
         assert!(a.open_named("model").is_empty(), "read once per run");
+        // Ctrl+R in the model screen reads the lists again (one still being read is not asked twice)
+        a.probes.insert("cf".into(), ProbeState::Ok { millis: 1, count: 2 });
+        let fx = a.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        assert_eq!(fx, vec![Effect::Probe("cf".into())]);
+        assert!(matches!(a.probes.get("cf"), Some(ProbeState::Pending)));
+        assert!(a.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)).is_empty());
     }
 
     fn ch(c: char) -> KeyEvent {

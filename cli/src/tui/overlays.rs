@@ -474,7 +474,7 @@ fn is_split_gateway(ctx: &Ctx, id: &str) -> bool {
 impl ModelOverlay {
     pub fn new(ctx: &Ctx) -> ModelOverlay {
         let mut picker = ListPicker::new("Model", FilterMode::Always, model_rows(ctx))
-            .hint("Type to filter · Enter this run only · Ctrl+S save as default · Esc");
+            .hint("Type to filter · Enter this run only · Ctrl+S save as default · Ctrl+R refetch the lists · Esc");
         picker.empty = "No models (+ Add a provider)".into();
         if let Some((p, m)) = ctx.snap.model.split_once('|') {
             picker.select_label(&format!("{p}/{m}"));
@@ -496,6 +496,9 @@ impl ModelOverlay {
             };
         }
         match self.picker.handle_key(key) {
+            PickerKey::Other(k) if action_char(&k) == Some('r') && k.modifiers.contains(KeyModifiers::CONTROL) => {
+                Out { effects: vec![Effect::RefetchModelLists], message: Some("Fetching the model lists…".into()), ..Out::default() }
+            }
             PickerKey::Close => Out::close(),
             PickerKey::Select => match self.picker.selected().map(|i| i.value.clone()) {
                 Some(ModelRow::Ref(_)) if ctx.busy => Out::message("The model cannot be changed while a reply is running"),
