@@ -177,10 +177,7 @@ impl Controller {
 
     pub fn resolve(&self, reference: &str) -> Result<(ProviderConfig, ModelConfig), String> {
         let (pid, mid) = parse_ref(reference).ok_or_else(|| format!("model \"{reference}\" is not in the form provider|model"))?;
-        let p = self
-            .providers()
-            .into_iter()
-            .find(|p| p.id == pid)
+        let p = arce_base::cloudflare::find(&self.providers(), pid, mid)
             .ok_or_else(|| format!("provider {pid} does not exist (add it with ainum providers add)"))?;
         // a model that is not in the list is still used: the list is only for settings
         let m = p.model(mid).cloned().unwrap_or_else(|| ModelConfig { id: mid.to_string(), ..Default::default() });

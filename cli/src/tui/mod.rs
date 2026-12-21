@@ -270,7 +270,7 @@ fn start_probe(tx: UnboundedSender<AppEvent>, paths: &Paths, cwd: &std::path::Pa
     } else {
         std::env::var(&p.api_key_env).ok().or_else(|| store.value(p.key_id()))
     };
-    bridge::probe_provider(tx, p, key);
+    bridge::probe_provider(tx, p, key, paths.clone());
 }
 
 // ---- the event loop -----------------------------------------------------------------------------

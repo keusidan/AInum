@@ -594,11 +594,24 @@ pub fn check_scope(key: &str, scope: Scope, project_trusted: bool) -> anyhow::Re
     Ok(())
 }
 
-/// Spawns a task that asks a provider for its `/models`.
-pub fn probe_provider(tx: UnboundedSender<AppEvent>, p: crate::provider::ProviderConfig, key: Option<String>) {
+/// Spawns a task that asks a provider for its `/models`. A Cloudflare gateway provider is refreshed instead
+/// ([`crate::cli::refresh_cloudflare`]): the models it no longer offers leave the user's file ([paths]).
+pub fn probe_provider(
+    tx: UnboundedSender<AppEvent>,
+    p: crate::provider::ProviderConfig,
+    key: Option<String>,
+    paths: crate::settings::Paths,
+) {
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let result = tokio::time::timeout(Duration::from_secs(40), crate::cli::fetch_models(&p, key)).await;
+        let fetch = async {
+            if p.is_cloudflare_gateway() {
+                crate::cli::refresh_cloudflare(&paths, &p, key).await.map(|(list, _)| list.models)
+            } else {
+                crate::cli::fetch_models(&p, key).await
+            }
+        };
+        let result = tokio::time::timeout(Duration::from_secs(40), fetch).await;
         let result = match result {
             Ok(Ok(models)) => Ok(Probe { millis: started.elapsed().as_millis(), models }),
             Ok(Err(e)) => Err(format!("{e:#}")),

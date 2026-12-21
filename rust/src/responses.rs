@@ -156,7 +156,7 @@ pub fn request_body(req: &ChatRequest, native: bool, background: bool) -> Value 
         system.push_str(&text_tool_section(req.tools));
     }
     let mut body = json!({
-        "model": req.model,
+        "model": req.provider.wire_model(req.model),
         "input": input_items(&system, req.messages, native),
     });
     if let Some(m) = req.max_tokens {

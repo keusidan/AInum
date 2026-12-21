@@ -80,6 +80,11 @@ pub struct ProviderConfig {
     /// With [`Self::key_from`]: the part in front of its models' names (`openai/`), put on a model added to it.
     #[serde(skip)]
     pub split_prefix: String,
+    /// With [`Self::key_from`]: the header the key goes in instead of `Authorization` (`cf-aig-authorization` for a
+    /// provider the Cloudflare gateway reaches with a key stored in the gateway). The model is then sent without
+    /// [`Self::split_prefix`].
+    #[serde(skip)]
+    pub key_header: String,
 }
 
 impl Default for ProviderConfig {
@@ -101,11 +106,21 @@ impl Default for ProviderConfig {
             background: false,
             key_from: String::new(),
             split_prefix: String::new(),
+            key_header: String::new(),
         }
     }
 }
 
 impl ProviderConfig {
+    /// The model name as this provider's endpoint takes it: without [`Self::split_prefix`] where the gateway
+    /// routes the provider itself ([`Self::key_header`]), else [model] as it is.
+    pub fn wire_model<'a>(&self, model: &'a str) -> &'a str {
+        if self.key_header.is_empty() || self.split_prefix.is_empty() {
+            return model;
+        }
+        model.strip_prefix(self.split_prefix.as_str()).unwrap_or(model)
+    }
+
     /// Whether this provider was made from another when the settings were loaded.
     pub fn is_derived(&self) -> bool {
         !self.key_from.is_empty()

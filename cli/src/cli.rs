@@ -618,12 +618,21 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             } else {
                 std::env::var(&p.api_key_env).ok().or_else(|| store.value(p.key_id()))
             };
-            let models = fetch_models(p, key.clone()).await?;
-            if p.is_cloudflare_gateway()
-                && let Some(k) = &key
-            {
-                print_cloudflare_access(p, k).await;
-            }
+            let models = if p.is_cloudflare_gateway() {
+                if let Some(k) = &key {
+                    print_cloudflare_access(p, k).await;
+                }
+                let (list, removed) = refresh_cloudflare(paths, p, key).await?;
+                for note in &list.notes {
+                    println!("{} {note}", crate::theme::amber("▲"));
+                }
+                for id in &removed {
+                    println!("{} Removed {id} (no longer offered)", green("✓"));
+                }
+                list.models
+            } else {
+                fetch_models(p, key).await?
+            };
             for (id, ctx, out) in models {
                 let limits = match (ctx, out) {
                     (None, None) => String::new(),
@@ -638,11 +647,22 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
     Ok(())
 }
 
-/// The provider's `/models`: id, context, largest reply when it says them.
-pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
+/// A model a provider lists: id, context, largest reply (the limits when it says them).
+pub(crate) type ListedModel = (String, Option<u64>, Option<u64>);
+
+/// The provider's `/models`.
+pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Result<Vec<ListedModel>> {
     let client = crate::llm::http_client(Duration::from_secs(15), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
     if p.is_cloudflare_gateway() {
-        return check_cloudflare_token(&client, p, key).await;
+        return Ok(cloudflare_list(p, key).await?.models);
+    }
+    if !p.key_header.is_empty() {
+        // a provider the Cloudflare gateway reaches with the key stored in it
+        let key = key.with_context(|| format!("no API key (ainum secrets set {})", p.key_id()))?;
+        let group = p.split_prefix.trim_end_matches('/').to_lowercase();
+        let route = arce_base::cloudflare::route(&group).with_context(|| format!("no route through the gateway for {group}"))?;
+        let gateway = p.base_url.trim_end_matches('/').strip_suffix(&format!("/{}", route.chat)).unwrap_or(&p.base_url);
+        return gateway_group_models(&client, gateway, &group, &route, &key).await;
     }
     let url = format!("{}/models", p.base_url.trim_end_matches('/'));
     let mut req = client.get(&url).timeout(Duration::from_secs(30));
@@ -656,10 +676,55 @@ pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Res
         let (_, why) = provider::classify(Some(status.as_u16()), &text);
         bail!("{why} (HTTP {})", status.as_u16());
     }
-    let v: Value = serde_json::from_str(&text).context("the list is not JSON")?;
+    let mut out = models_of_list(&text)?;
+    out.sort();
+    Ok(out)
+}
+
+/// The saved models of a gateway provider that what its providers answered ([fetched]) shows are gone: a model of a provider the
+/// gateway reaches with a stored key ([`arce_base::cloudflare::route`]) whose key is no longer stored, or whose
+/// provider's list was read and no longer has it. Models of other providers (Workers AI, Cloudflare's own billing)
+/// cannot be checked, so they stay.
+fn gone_models(saved: &[ModelConfig], fetched: &[String], keyed: &(Vec<String>, Vec<String>)) -> Vec<String> {
+    let (stored, read) = keyed;
+    saved
+        .iter()
+        .filter(|m| {
+            let Some((group, _)) = arce_base::cloudflare::group_of(&m.id) else { return false };
+            if arce_base::cloudflare::route(&group).is_none() {
+                return false;
+            }
+            !stored.contains(&group) || (read.contains(&group) && !fetched.contains(&m.id))
+        })
+        .map(|m| m.id.clone())
+        .collect()
+}
+
+/// Lists gateway provider [p]'s models ([cloudflare_list]) and removes from the user's file the models of it that
+/// are gone ([gone_models]); the list and the ids removed.
+pub(crate) async fn refresh_cloudflare(paths: &Paths, p: &ProviderConfig, key: Option<String>) -> Result<(CfList, Vec<String>)> {
+    let list = cloudflare_list(p, key).await?;
+    let mut removed = vec![];
+    if let Some(keyed) = &list.keyed {
+        let mut providers = user_providers(paths)?;
+        if let Some(stored) = providers.iter_mut().find(|x| x.id == p.id) {
+            removed = gone_models(&stored.models, &list.fetched, keyed);
+            if !removed.is_empty() {
+                stored.models.retain(|m| !removed.contains(&m.id));
+                save_providers(paths, &providers)?;
+            }
+        }
+    }
+    let models = list.models.into_iter().filter(|(id, _, _)| !removed.contains(id)).collect();
+    Ok((CfList { models, ..list }, removed))
+}
+
+/// The models of an OpenAI-style (`data`) or Gemini-style (`models`) list: id, context, largest reply when said.
+fn models_of_list(text: &str) -> Result<Vec<ListedModel>> {
+    let v: Value = serde_json::from_str(text).context("the list is not JSON")?;
     let items = v.get("data").or_else(|| v.get("models")).and_then(Value::as_array).cloned().unwrap_or_default();
     let n = |m: &Value, keys: &[&str]| keys.iter().find_map(|k| m.get(*k).and_then(Value::as_u64));
-    let mut out: Vec<(String, Option<u64>, Option<u64>)> = items
+    let out: Vec<ListedModel> = items
         .iter()
         .filter_map(|m| {
             let id = m.get("id").or_else(|| m.get("name")).and_then(Value::as_str)?.trim_start_matches("models/").to_string();
@@ -672,31 +737,36 @@ pub(crate) async fn fetch_models(p: &ProviderConfig, key: Option<String>) -> Res
             Some((id, ctx, out))
         })
         .collect();
-    out.sort();
     Ok(out)
 }
 
-/// Cloudflare's gateway has no model list: its token is checked instead, and the models are the ones the
-/// settings name.
-async fn check_cloudflare_token(
-    client: &reqwest::Client,
-    p: &ProviderConfig,
-    key: Option<String>,
-) -> Result<Vec<(String, Option<u64>, Option<u64>)>> {
+/// What [cloudflare_list] found for a gateway provider.
+pub(crate) struct CfList {
+    /// The models: the settings' own, Cloudflare's own (Workers AI), and those of each provider whose key is
+    /// stored in the gateway (`{group}/{model}`).
+    pub models: Vec<ListedModel>,
+    /// What could not be listed, one line each.
+    pub notes: Vec<String>,
+    /// When the gateway's stored keys could be read: the groups with a key, and those whose list was read.
+    pub keyed: Option<(Vec<String>, Vec<String>)>,
+    /// The ids those providers answered just now (without the settings' own models).
+    pub fetched: Vec<String>,
+}
+
+/// The model list of Cloudflare gateway provider [p]: the token is checked, then Cloudflare's own models are
+/// searched and, where the token may read the gateway, the models of each provider whose key is stored in it are
+/// asked of that provider through the gateway. A part that cannot be read leaves a note; only a refused token fails.
+pub(crate) async fn cloudflare_list(p: &ProviderConfig, key: Option<String>) -> Result<CfList> {
+    use arce_base::cloudflare as cf;
+    let client = crate::llm::http_client(Duration::from_secs(15), concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")));
     let key = key.with_context(|| format!("no API key (ainum secrets set {})", p.key_id()))?;
-    let resp = client
-        .get(arce_base::cloudflare::VERIFY_URL)
-        .timeout(Duration::from_secs(30))
-        .bearer_auth(&key)
-        .send()
-        .await
-        .context("could not connect")?;
+    let resp = client.get(cf::VERIFY_URL).timeout(Duration::from_secs(30)).bearer_auth(&key).send().await.context("could not connect")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !cloudflare_token_active(status.is_success(), &text) {
         bail!("the Cloudflare API token was refused (HTTP {})", status.as_u16());
     }
-    let mut out: Vec<(String, Option<u64>, Option<u64>)> = p
+    let mut out: Vec<ListedModel> = p
         .models
         .iter()
         .map(|m| {
@@ -704,23 +774,138 @@ async fn check_cloudflare_token(
             (m.id.clone(), n(m.context_tokens), n(m.max_output_tokens))
         })
         .collect();
-    // the models Cloudflare runs itself (Workers AI); other companies' models are not listed by Cloudflare,
-    // so those are the ones the settings name. A search that fails leaves just those.
-    if let Some(account) = arce_base::cloudflare::account_of(&p.base_url) {
-        let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search?per_page=1000&format=openrouter");
-        if let Ok(resp) = client.get(&url).timeout(Duration::from_secs(30)).bearer_auth(&key).send().await
-            && resp.status().is_success()
-            && let Ok(text) = resp.text().await
-        {
-            for found in cloudflare_search_models(&text) {
-                if !out.iter().any(|(id, _, _)| *id == found.0) {
-                    out.push(found);
+    let mut notes = vec![];
+    let mut keyed = None;
+    let mut fetched = vec![];
+    if let Some(account) = cf::account_of(&p.base_url) {
+        let api = format!("https://api.cloudflare.com/client/v4/accounts/{account}");
+        // the models Cloudflare runs itself (Workers AI)
+        let url = format!("{api}/ai/models/search?per_page=1000&format=openrouter");
+        match cf_get(&client, &url, &key, cf::PERM_WORKERS_AI_READ).await {
+            Ok(text) => merge_models(&mut out, cloudflare_search_models(&text)),
+            Err(why) => notes.push(format!("Workers AI models: {why}")),
+        }
+        // the providers whose key is stored in the gateway, each asked for its own list through the gateway
+        let gateway = cf::gateway_of(&p.headers);
+        match stored_key_groups(&client, &api, &gateway, &key).await {
+            Err(why) => notes.push(format!("stored provider keys of gateway {gateway}: {why}")),
+            Ok(groups) => {
+                let base = cf::gateway_url(&account, &gateway);
+                let mut read = vec![];
+                for group in &groups {
+                    let Some(route) = cf::route(group) else {
+                        notes.push(format!("{group}: the gateway does not reach it with an OpenAI-compatible API (not listed)"));
+                        continue;
+                    };
+                    match gateway_group_models(&client, &base, group, &route, &key).await {
+                        Ok(list) => {
+                            fetched.extend(list.iter().map(|(id, _, _)| id.clone()));
+                            merge_models(&mut out, list);
+                            read.push(group.clone());
+                        }
+                        Err(e) => notes.push(format!("{group}: {e:#}")),
+                    }
                 }
+                keyed = Some((groups, read));
             }
         }
     }
     out.sort();
-    Ok(out)
+    Ok(CfList { models: out, notes, keyed, fetched })
+}
+
+fn merge_models(out: &mut Vec<ListedModel>, found: Vec<ListedModel>) {
+    for f in found {
+        if !out.iter().any(|(id, _, _)| *id == f.0) {
+            out.push(f);
+        }
+    }
+}
+
+/// GET [url] of Cloudflare's API with [key]; the body, or why not (naming a missing permission).
+async fn cf_get(client: &reqwest::Client, url: &str, key: &str, permission: &str) -> std::result::Result<String, String> {
+    let resp = client
+        .get(url)
+        .timeout(Duration::from_secs(30))
+        .bearer_auth(key)
+        .send()
+        .await
+        .map_err(|e| format!("could not connect: {}", e.without_url()))?;
+    let status = resp.status().as_u16();
+    let body = resp.text().await.unwrap_or_default();
+    if (200..300).contains(&status) {
+        return Ok(body);
+    }
+    if arce_base::cloudflare::lacks_permission(status, &body) {
+        return Err(format!("the Cloudflare API token lacks {permission} (add it to the token in the Cloudflare dashboard)"));
+    }
+    let said = provider::provider_message(&body, 200).map(|m| format!(": {m}")).unwrap_or_default();
+    Err(format!("HTTP {status}{said}"))
+}
+
+/// The groups of the provider keys stored in gateway [gateway] ([`arce_base::cloudflare::key_group`]), in the
+/// order listed, each once.
+async fn stored_key_groups(client: &reqwest::Client, api: &str, gateway: &str, key: &str) -> std::result::Result<Vec<String>, String> {
+    let keys = cf_get(
+        client,
+        &format!("{api}/ai-gateway/gateways/{gateway}/provider_configs?per_page=100"),
+        key,
+        arce_base::cloudflare::PERM_GATEWAY_READ,
+    )
+    .await?;
+    let custom =
+        cf_get(client, &format!("{api}/ai-gateway/custom-providers?per_page=100"), key, arce_base::cloudflare::PERM_GATEWAY_READ).await?;
+    Ok(key_groups(&keys, &custom))
+}
+
+/// [stored_key_groups] from the bodies of the stored keys and the custom providers.
+fn key_groups(keys: &str, custom: &str) -> Vec<String> {
+    let result = |body: &str| -> Vec<Value> {
+        serde_json::from_str::<Value>(body).ok().and_then(|v| v.get("result").and_then(Value::as_array).cloned()).unwrap_or_default()
+    };
+    let custom: Vec<String> = result(custom).iter().filter_map(|c| c.get("slug").and_then(Value::as_str).map(str::to_string)).collect();
+    let mut groups: Vec<String> = vec![];
+    for k in result(keys) {
+        let Some(slug) = k.get("provider_slug").and_then(Value::as_str) else { continue };
+        let g = arce_base::cloudflare::key_group(slug, &custom);
+        if !groups.contains(&g) {
+            groups.push(g);
+        }
+    }
+    groups
+}
+
+/// The models of [group] asked through the gateway at [gateway] (its own address) with the Cloudflare token,
+/// named `{group}/{model}` as the gateway provider keeps them.
+async fn gateway_group_models(
+    client: &reqwest::Client,
+    gateway: &str,
+    group: &str,
+    route: &arce_base::cloudflare::Route,
+    key: &str,
+) -> Result<Vec<ListedModel>> {
+    let mut url = format!("{}/{}", gateway.trim_end_matches('/'), route.models);
+    if route.gemini {
+        url.push_str("?pageSize=1000");
+    }
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(30))
+        .header(arce_base::cloudflare::KEY_HEADER, format!("Bearer {key}"))
+        .send()
+        .await
+        .context("could not connect")?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        let hint = match arce_base::cloudflare::refused_hint(status, &text) {
+            "" if matches!(status, 401 | 403) => arce_base::cloudflare::STORED_KEY_REFUSED,
+            h => h,
+        };
+        let said = provider::provider_message(&text, 200).map(|m| format!(": {m}")).unwrap_or_default();
+        bail!("HTTP {status}{said}{}", if hint.is_empty() { String::new() } else { format!(". {hint}") });
+    }
+    Ok(models_of_list(&text)?.into_iter().map(|(id, c, o)| (format!("{group}/{id}"), c, o)).collect())
 }
 
 /// What the Cloudflare API token of gateway provider [p] may do, asked of the API itself: each permission the
@@ -781,7 +966,7 @@ async fn print_cloudflare_access(p: &ProviderConfig, key: &str) {
 }
 
 /// The models of Cloudflare's model search in its `openrouter` form (`{"data":[{"id":"@cf/...","context_length":...}]}`).
-fn cloudflare_search_models(body: &str) -> Vec<(String, Option<u64>, Option<u64>)> {
+fn cloudflare_search_models(body: &str) -> Vec<ListedModel> {
     let Ok(v) = serde_json::from_str::<Value>(body) else { return vec![] };
     v.get("data")
         .and_then(Value::as_array)
@@ -944,10 +1129,10 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
 /// Why the model in use [model] cannot be sent to (the same words a request fails with), or None when
 /// its provider is among [providers].
 fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
-    let Some((pid, _)) = provider::parse_ref(model) else {
+    let Some((pid, mid)) = provider::parse_ref(model) else {
         return Some(format!("model \"{model}\" is not in the form provider|model (set it with ainum config set model provider|model)"));
     };
-    if providers.iter().any(|p| p.id == pid) {
+    if arce_base::cloudflare::find(providers, pid, mid).is_some() {
         None
     } else {
         Some(format!("provider {pid} does not exist (add it with ainum providers add, or choose another model)"))
@@ -975,6 +1160,21 @@ mod tests {
         assert!(access_result(PERM_WORKERS_AI_READ, "g", 200, "{}").is_ok());
         assert!(access_result(PERM_GATEWAY_RUN, "g", 404, "").is_ok());
         assert!(access_result(PERM_GATEWAY_READ, "nope", 404, "{}").unwrap_err().contains("no gateway nope"));
+    }
+
+    #[test]
+    fn stored_keys_name_the_groups_and_gone_models_leave() {
+        let keys = r#"{"result":[{"provider_slug":"groq","alias":"a"},{"provider_slug":"groq","alias":"b"},{"provider_slug":"heabsy"},{"provider_slug":"cerebras"}]}"#;
+        let stored = key_groups(keys, r#"{"result":[{"slug":"heabsy"}]}"#);
+        assert_eq!(stored, ["groq", "custom-heabsy", "cerebras"]);
+        let saved: Vec<ModelConfig> = ["groq/old", "groq/now", "cerebras/unread", "custom-gone/m", "@cf/x/y", "openai/gpt-5", "plain"]
+            .iter()
+            .map(|id| ModelConfig { id: id.to_string(), ..Default::default() })
+            .collect();
+        let fetched = vec!["groq/now".to_string()];
+        // cerebras could not be read: its models stay
+        let read = vec!["groq".to_string(), "custom-heabsy".to_string()];
+        assert_eq!(gone_models(&saved, &fetched, &(stored, read)), ["groq/old", "custom-gone/m"]);
     }
 
     #[test]

@@ -274,7 +274,7 @@ pub fn request_body(req: &ChatRequest, native: bool) -> Value {
         system.push_str(&text_tool_section(req.tools));
     }
     let mut body = json!({
-        "model": req.model,
+        "model": req.provider.wire_model(req.model),
         "messages": wire_messages(&system, req.messages, native, req.pass_reasoning),
         "stream": true,
     });
@@ -504,7 +504,12 @@ pub(crate) fn with_messages<'b>(req: &ChatRequest<'b>, messages: &'b [Message]) 
 /// and `Accept: [accept]` unless the provider's headers name one.
 pub(crate) fn with_headers(mut builder: reqwest::RequestBuilder, req: &ChatRequest, accept: &str) -> reqwest::RequestBuilder {
     if let Some(key) = &req.api_key {
-        builder = builder.bearer_auth(key);
+        // a provider the Cloudflare gateway reaches with its own stored key: the key here is the Cloudflare token
+        builder = if req.provider.key_header.is_empty() {
+            builder.bearer_auth(key)
+        } else {
+            builder.header(req.provider.key_header.as_str(), format!("Bearer {key}"))
+        };
     }
     let headers = crate::cloudflare::request_headers(&req.provider.base_url, &req.provider.headers);
     if !headers.keys().any(|k| k.eq_ignore_ascii_case("accept")) {
@@ -540,7 +545,17 @@ pub(crate) fn http_failure(provider: &ProviderConfig, status: u16, text: &str) -
     let said = crate::provider::provider_message(&body, 300).map(|m| format!(". Provider said: {m}")).unwrap_or_else(|| {
         if body.trim().is_empty() { String::new() } else { format!(". Body: {}", body.chars().take(120).collect::<String>()) }
     });
-    let hint = if provider.is_cloudflare_gateway() { crate::cloudflare::refused_hint(status, &body) } else { "" };
+    let hint = if provider.is_cloudflare_gateway() {
+        crate::cloudflare::refused_hint(status, &body)
+    } else if !provider.key_header.is_empty() {
+        // through the gateway with the key stored in it: a refusal is about the token or about that key
+        match crate::cloudflare::refused_hint(status, &body) {
+            "" if matches!(status, 401 | 403) => crate::cloudflare::STORED_KEY_REFUSED,
+            h => h,
+        }
+    } else {
+        ""
+    };
     let hint = if hint.is_empty() { String::new() } else { format!(". {hint}") };
     ProviderError::new(Some(status), body, format!("{reason} (HTTP {status}){said}{hint}"))
 }

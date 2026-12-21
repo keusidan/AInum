@@ -95,9 +95,20 @@ pub fn error_codes(body: &str) -> Vec<i64> {
 const PERMISSION_CODES: [i64; 4] = [10000, 7028, 9109, 2009];
 
 /// Whether Cloudflare refused [status]/[body] because the token lacks a permission.
+/// A 401 without any of Cloudflare's codes counts only when the body says nothing else: a provider behind the gateway
+/// refusing the key stored for it answers 401 with its own error, which is about that key, not the token.
 pub fn lacks_permission(status: u16, body: &str) -> bool {
-    matches!(status, 401 | 403) && (status == 401 || error_codes(body).iter().any(|c| PERMISSION_CODES.contains(c)))
+    if !matches!(status, 401 | 403) {
+        return false;
+    }
+    let codes = error_codes(body);
+    codes.iter().any(|c| PERMISSION_CODES.contains(c))
+        || (status == 401 && codes.is_empty() && crate::provider::provider_message(body, 1).is_none())
 }
+
+/// What to add when a provider behind the gateway refused the key stored for it in the gateway.
+pub const STORED_KEY_REFUSED: &str =
+    "The provider refused the key stored for it in the gateway: replace it under the gateway's Provider keys in the Cloudflare dashboard.";
 
 /// What to add to the message of a chat request this API refused: which permission the token needs, when it
 /// was refused for one; empty otherwise.
@@ -114,6 +125,57 @@ pub fn refused_hint(status: u16, body: &str) -> &'static str {
 /// Said when the model list is asked for: this API has none.
 pub const NO_MODEL_LIST: &str =
     "Cloudflare AI Gateway returns no model list. Add the model names by hand, such as openai/gpt-4.1 or @cf/moonshotai/kimi-k2.6";
+
+/// The gateway's own address (`{GATEWAY_URL}/{account}/{gateway}/...`), where a provider whose key is stored in the
+/// gateway is reached.
+pub const GATEWAY_URL: &str = "https://gateway.ai.cloudflare.com/v1";
+
+/// The header the Cloudflare token goes in on the gateway's own address (the provider's key is the one stored
+/// in the gateway, so `Authorization` is left out).
+pub const KEY_HEADER: &str = "cf-aig-authorization";
+
+/// The prefix of a custom provider's group (`custom-{slug}`), as the gateway names its path.
+pub const CUSTOM_PREFIX: &str = "custom-";
+
+/// How the gateway reaches the provider of a group with the key stored in the gateway: the path of its
+/// OpenAI-compatible API (`…/chat/completions` below it) and of its model list, below the gateway's address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Route {
+    pub chat: String,
+    pub models: String,
+    /// The list is Gemini's own (`{"models":[{"name":"models/…"}]}`), read page by page.
+    pub gemini: bool,
+}
+
+/// The [`Route`] of group [group] (a provider's slug as the gateway names it, or `custom-{slug}`); None for a
+/// provider the gateway is not known to reach with an OpenAI-compatible API (its models stay on the REST API).
+pub fn route(group: &str) -> Option<Route> {
+    let r = |chat: &str, models: &str, gemini: bool| Some(Route { chat: chat.into(), models: models.into(), gemini });
+    if let Some(slug) = group.strip_prefix(CUSTOM_PREFIX)
+        && !slug.is_empty()
+    {
+        // a custom provider's address is its base URL; its OpenAI-compatible API is below /v1
+        return r(&format!("{group}/v1"), &format!("{group}/v1/models"), false);
+    }
+    match group {
+        "groq" => r("groq", "groq/models", false),
+        "openrouter" => r("openrouter/v1", "openrouter/v1/models", false),
+        "google-ai-studio" => r("google-ai-studio/v1beta/openai", "google-ai-studio/v1beta/models", true),
+        "cerebras" => r("cerebras", "cerebras/models", false),
+        _ => None,
+    }
+}
+
+/// The gateway's own address for account [account] and gateway [gateway].
+pub fn gateway_url(account: &str, gateway: &str) -> String {
+    format!("{GATEWAY_URL}/{}/{}", account.trim(), gateway.trim())
+}
+
+/// The group of a stored key of provider [slug]: `custom-{slug}` when [slug] is one of the account's custom
+/// providers [custom], else [slug].
+pub fn key_group(slug: &str, custom: &[String]) -> String {
+    if custom.iter().any(|c| c == slug) { format!("{CUSTOM_PREFIX}{slug}") } else { slug.to_string() }
+}
 
 /// Between a gateway's id and the group of a provider made from it (`cloudflare-ai-gateway--openai`).
 pub const ID_SEPARATOR: &str = "--";
@@ -185,21 +247,51 @@ pub fn split(providers: Vec<ProviderConfig>) -> Vec<ProviderConfig> {
             }
         }
         p.models = own;
-        let derived: Vec<ProviderConfig> = groups
-            .into_iter()
-            .map(|(group, prefix, models)| ProviderConfig {
-                id: format!("{}{ID_SEPARATOR}{}", p.id, slug(&group)),
-                name: format!("{} · Cloudflare", pretty(&group)),
-                models,
-                key_from: p.id.clone(),
-                split_prefix: prefix,
-                ..p.clone()
-            })
-            .collect();
+        let derived: Vec<ProviderConfig> = groups.into_iter().map(|(group, prefix, models)| derive(&p, &group, prefix, models)).collect();
         out.push(p);
         out.extend(derived);
     }
     out
+}
+
+/// The provider made from gateway [p] for the upstream [group], whose models start with [prefix].
+fn derive(p: &ProviderConfig, group: &str, prefix: String, models: Vec<ModelConfig>) -> ProviderConfig {
+    let mut d = ProviderConfig {
+        id: format!("{}{ID_SEPARATOR}{}", p.id, slug(group)),
+        name: format!("{} · Cloudflare", pretty(group)),
+        models,
+        key_from: p.id.clone(),
+        split_prefix: prefix,
+        ..p.clone()
+    };
+    // a provider the gateway reaches with its stored key goes to the gateway's own address
+    if let (Some(r), Some(account)) = (route(group), account_of(&p.base_url)) {
+        d.base_url = format!("{}/{}", gateway_url(&account, &gateway_of(&p.headers)), r.chat);
+        d.key_header = KEY_HEADER.to_string();
+    }
+    d
+}
+
+/// The provider of [providers] (as [`split`] left them) that sends [model] for the reference `{id}|{model}`. A model
+/// of an upstream named with the gateway itself goes to the provider made for that upstream, which is made here when
+/// the settings hold no model of it yet.
+pub fn find(providers: &[ProviderConfig], id: &str, model: &str) -> Option<ProviderConfig> {
+    let named = providers.iter().find(|p| p.id == id);
+    if let Some(p) = named
+        && !p.is_cloudflare_gateway()
+    {
+        return Some(p.clone());
+    }
+    let parent = match named {
+        Some(p) if p.is_derived() => return Some(p.clone()),
+        Some(p) => p,
+        None => {
+            providers.iter().find(|p| !p.is_derived() && p.is_cloudflare_gateway() && id.starts_with(&format!("{}{ID_SEPARATOR}", p.id)))?
+        }
+    };
+    let made = group_of(model).map(|(group, prefix)| derive(parent, &group, prefix, vec![]));
+    let made = made.map(|d| providers.iter().find(|p| p.id == d.id).cloned().unwrap_or(d));
+    if named.is_some() { Some(made.unwrap_or_else(|| parent.clone())) } else { made.filter(|d| d.id == id) }
 }
 
 /// [model] as it is kept in the gateway for the provider [derived]: with the part in front of its name.
@@ -262,6 +354,29 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_key_provider_is_sent_through_the_gateway_even_without_saved_models() {
+        let list = split(vec![gateway(&["custom-heabsy/qwen/q", "openai/gpt-5"])]);
+        let id = list[0].id.clone();
+        let account = account_of(&list[0].base_url).unwrap();
+        let at = |chat: &str| format!("{}/{chat}", gateway_url(&account, &gateway_of(&list[0].headers)));
+        // saved
+        let h = find(&list, &id, "custom-heabsy/qwen/q").unwrap();
+        assert_eq!((h.base_url.clone(), h.key_header.as_str()), (at("custom-heabsy/v1"), KEY_HEADER));
+        assert_eq!(h.wire_model("custom-heabsy/qwen/q"), "qwen/q");
+        assert_eq!(h.key_id(), id);
+        // no model of it saved yet, named with the gateway or with the provider made for it
+        for pid in [id.clone(), format!("{id}--groq")] {
+            let g = find(&list, &pid, "groq/qwen/q").unwrap();
+            assert_eq!((g.id, g.base_url), (format!("{id}--groq"), at("groq")));
+        }
+        // a provider without a route stays on the REST API with the whole name
+        let o = find(&list, &id, "openai/gpt-5").unwrap();
+        assert!(o.is_cloudflare_gateway() && o.key_header.is_empty());
+        assert_eq!(o.wire_model("openai/gpt-5"), "openai/gpt-5");
+        assert!(find(&list, "gone", "groq/x").is_none() && find(&list, &format!("{id}--groq"), "openai/x").is_none());
+    }
+
+    #[test]
     fn a_model_added_to_a_split_provider_gets_the_part_in_front() {
         let list = split(vec![gateway(&["openai/gpt-4.1"])]);
         assert_eq!(with_prefix(&list[1], "gpt-5"), "openai/gpt-5");
@@ -294,6 +409,13 @@ mod tests {
         // another address keeps its headers as they are
         assert_eq!(request_headers("https://api.openai.com/v1", &h), h);
         assert!(!refused_hint(401, "").is_empty() && refused_hint(403, "").is_empty());
+        // routes: custom providers below /v1, known providers by table, others not routed
+        assert_eq!(route("custom-heabsy").unwrap().chat, "custom-heabsy/v1");
+        assert_eq!(route("groq").unwrap().models, "groq/models");
+        assert!(route("google-ai-studio").unwrap().gemini);
+        assert!(route("openai").is_none() && route("custom-").is_none() && route("workers-ai").is_none());
+        assert_eq!(key_group("heabsy", &["heabsy".into()]), "custom-heabsy");
+        assert_eq!(key_group("groq", &["heabsy".into()]), "groq");
     }
 
     #[test]
@@ -309,5 +431,8 @@ mod tests {
         assert!(!lacks_permission(404, r#"{"errors":[{"code":2003,"message":"Model not found"}]}"#));
         assert!(!lacks_permission(403, r#"{"errors":[{"code":5018,"message":"not available on the free tier"}]}"#));
         assert_eq!(error_codes("not json"), Vec::<i64>::new());
+        // a provider behind the gateway refusing its stored key (Cerebras, 2026-12-21) is not the token
+        let upstream = r#"{"message":"Wrong API Key","type":"invalid_request_error","param":"api_key","code":"wrong_api_key"}"#;
+        assert!(!lacks_permission(401, upstream) && refused_hint(401, upstream).is_empty());
     }
 }
