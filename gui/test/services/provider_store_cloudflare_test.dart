@@ -1,4 +1,5 @@
 import 'package:arce_ai/ai/cloudflare_gateway.dart';
+import 'package:arce_ai/ai/model_info.dart';
 import 'package:arce_ai/ai/openai_compatible.dart';
 import 'package:arce_ai/ai/provider_config.dart';
 import 'package:arce_ai/services/provider_store.dart';
@@ -37,6 +38,36 @@ Future<ProviderStore> store() async {
 }
 
 void main() {
+  test('保存したキーのモデルは一覧から選べて、ゲートウェイの経路で送る。提供が終わったモデルは消える', () async {
+    final s = await store();
+    await s.save(gateway().copyWith(autoFetchModels: false, models: [
+      ...gateway().models,
+      const ModelConfig(id: 'groq/old', name: 'groq/old'),
+    ]));
+    await s.setActiveModel('$gatewayId--groq', 'groq/old');
+    expect(s.activeId, '$gatewayId--groq');
+    await s.updateCatalog(
+      gatewayId,
+      const [ModelInfo('groq/qwen/q'), ModelInfo('custom-heabsy/m')],
+      gone: {'groq/old'},
+      autoFetch: true,
+    );
+    expect(s.providers.firstWhere((p) => p.id == gatewayId).autoFetchModels, isTrue);
+    expect(s.byId(gatewayId)!.modelById('groq/old'), isNull);
+    expect(s.byId(gatewayId)!.models, hasLength(4));
+    expect(s.byId('$gatewayId--custom-heabsy')!.knownIds, ['custom-heabsy/m']);
+
+    // one that is only in the list is set up in the gateway when it is chosen
+    expect(await s.selectModel('$gatewayId--groq', 'groq/qwen/q'), isTrue);
+    expect((s.activeId, s.activeModelId), ('$gatewayId--groq', 'groq/qwen/q'));
+    expect(s.storedById(gatewayId)!.modelById('groq/qwen/q'), isNotNull);
+    final built = s.build(s.active!) as OpenAiCompatibleProvider;
+    expect(built.baseUrl, startsWith(CloudflareGateway.gatewayUrl));
+    expect(built.wireModel(built.modelId), 'qwen/q');
+    expect(built.requestHeaders[CloudflareGateway.keyHeader], 'Bearer cf-token');
+    expect(built.requestHeaders.containsKey('Authorization'), isFalse);
+  });
+
   test('編集画面の一覧は分けず、モデルを選ぶ一覧は上流ごとに分ける', () async {
     final s = await store();
     expect([for (final p in s.providers) p.id], [gatewayId, 'deepinfra']);

@@ -24,6 +24,8 @@ class OpenAiResponsesProvider extends OpenAiCompatibleProvider {
     super.promptCache,
     super.promptCacheField,
     super.onCacheRefused,
+    super.keyHeader,
+    super.modelPrefix,
     super.client,
     super.timeout = const Duration(seconds: 900),
     this.useBackground = false,
@@ -334,7 +336,7 @@ class OpenAiResponsesProvider extends OpenAiCompatibleProvider {
     }
 
     return {
-      'model': request.model.trim().isEmpty ? model : request.model,
+      'model': wireModel(request.model.trim().isEmpty ? model : request.model),
       'input': _responsesInput(request.messages),
       'max_output_tokens': request.maxTokens,
       'temperature': request.temperature,

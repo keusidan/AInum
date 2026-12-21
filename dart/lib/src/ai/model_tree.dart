@@ -103,8 +103,12 @@ abstract final class ModelTrees {
 
   /// The name a list shows for model [id] of [config]: for a provider split from a gateway, the model's name
   /// (the id without its upstream's prefix, unless the user named it); else the id.
-  static String shownName(ProviderConfig config, String id) =>
-      config.isDerived ? (config.modelById(id)?.name ?? id) : id;
+  static String shownName(ProviderConfig config, String id) => config.isDerived
+      ? (config.modelById(id)?.name ??
+            (id.startsWith(config.splitPrefix)
+                ? id.substring(config.splitPrefix.length)
+                : id))
+      : id;
 
   static TreeLeaf _leaf(
     ProviderConfig config,

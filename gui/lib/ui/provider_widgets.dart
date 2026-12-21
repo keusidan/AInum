@@ -217,8 +217,8 @@ class _ProviderEditorState extends State<_ProviderEditor> {
       body: body,
       models: _cloudflare && base.models.isEmpty && first.isNotEmpty ? [ModelConfig(id: first, name: first)] : null,
       supportsTools: _tools,
-      // Cloudflare's API has no model list to read; a shared provider's list is what the grant says
-      autoFetchModels: _cloudflare || _shared ? false : _autoFetch,
+      // a shared provider's list is what the grant says
+      autoFetchModels: _shared ? false : (_cloudflare && !_savedAsCloudflare) || _autoFetch,
       promptCache: _promptCache,
       promptCacheField: _cacheField.text.trim().isEmpty ? ProviderConfig.defaultPromptCacheField : _cacheField.text.trim(),
       api: _cloudflare ? ProviderApi.chatCompletions : _api,
@@ -460,7 +460,8 @@ class _ProviderEditorState extends State<_ProviderEditor> {
                 child: Text(
                   'Cloudflare のアカウント 1 つで、OpenAI・Anthropic・Google・xAI・Workers AI などのモデルを呼べます。'
                   'モデル名は「提供元/モデル」（openai/gpt-4.1 など。Workers AI は @cf/…）で書きます。'
-                  'Workers AI 以外のモデルの料金は、Cloudflare に入れたクレジット（Unified Billing）から引かれます。',
+                  'Workers AI 以外のモデルの料金は、Cloudflare に入れたクレジット（Unified Billing）から引かれます。'
+                  'ゲートウェイにキーを保存したプロバイダ（Groq、OpenRouter、Google AI Studio、カスタムプロバイダなど）のモデルは、一覧に自動で出て、そのキーで答えます。',
                   style: ts(context, 11, color: c.muted, height: 1.5),
                 ),
               ),
@@ -468,7 +469,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             if (_cloudflare) ...[
               _field('アカウント ID', _account, '英数字（wrangler whoami で確かめられます）'),
               _field('ゲートウェイ ID（任意）', _gateway, '空なら ${CloudflareGateway.defaultGateway}（最初の呼び出しで自動で作られます）'),
-              _field('API トークン', _key, 'Account > Workers AI > Read の権限（端末の安全な領域に保存します）', obscure: true),
+              _field('API トークン', _key, '権限：Workers AI の Read。保存したキーを使うなら AI Gateway の Read と Run も（端末の安全な領域に保存します）', obscure: true),
               if (widget.existing?.models.isEmpty ?? true)
                 _field('最初のモデル（任意。あとで「モデル」から足せます）', _firstModel, CloudflareGateway.exampleModels.join(' / ')),
             ] else ...[

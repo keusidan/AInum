@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, WidgetsFlutterBinding;
 
 import '../ai/cloud_engine.dart';
+import '../ai/cloudflare_gateway.dart';
 import '../ai/model_availability.dart';
 import '../ai/model_info.dart';
 import '../ai/model_list_check.dart';
@@ -1566,6 +1567,8 @@ class AppController extends ChangeNotifier {
   /// [refreshModelList] with the number of models read (null when the list could not be read).
   Future<(int?, String)> readModelList(String id) async {
     if (isSharedProviderId(id)) return (null, sharedNoCheckReason);
+    // a provider split from a Cloudflare gateway has its list in the gateway's
+    id = providers.ownerOf(id);
     final config = providers.byId(id);
     if (config == null) return (null, 'プロバイダが見つかりません');
     if (!(Uri.tryParse(config.baseUrl.trim())?.hasScheme ?? false)) return (null, 'Base URL（https://…）を入れてください');
@@ -1574,6 +1577,24 @@ class AppController extends ChangeNotifier {
     try {
       final provider = providers.build(config);
       if (provider is! OpenAiCompatibleProvider) return (null, 'このプロバイダはモデル一覧を読めません');
+      if (CloudflareGateway.isGateway(config.baseUrl)) {
+        final found = await provider.fetchGatewayModels();
+        final gone = CloudflareGateway.goneModels(config.models, found);
+        final added = await providers.updateCatalog(
+          id,
+          found.models,
+          gone: gone,
+          // older versions saved every gateway with the switch off, because it had no list then
+          autoFetch: config.catalogAt == null ? true : null,
+        );
+        return (
+          found.models.length,
+          '${found.models.length} 件のモデルを読み込みました'
+              '${(added ?? 0) > 0 ? '（新しく ${added!} 件）' : ''}'
+              '${gone.isEmpty ? '' : '。提供が終わったモデル ${gone.length} 件を消しました'}'
+              '${found.notes.isEmpty ? '' : '。読めなかったもの：${found.notes.join(' / ')}'}',
+        );
+      }
       final infos = await provider.fetchModelInfos();
       final added = await providers.updateCatalog(id, infos);
       final withLimits = infos.where((i) => i.hasLimits).length;
@@ -1593,13 +1614,18 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Whether the list of [p] is read without asking for that provider: its switch, or a Cloudflare gateway whose list
+  /// was never read (older versions saved it with the switch off, because it had no list then).
+  static bool _readsList(ProviderConfig p) =>
+      p.autoFetchModels || p.catalogAt == null && CloudflareGateway.isGateway(p.baseUrl);
+
   /// Reads the model list of every provider at once (all at the same time), whatever its age. A provider that
-  /// has no list to read (its automatic reading is off, as for Cloudflare AI Gateway) keeps the models it has.
+  /// has no list to read (its automatic reading is off) keeps the models it has.
   /// Returns one line for the user: how many lists were read, and which could not be, with why.
   Future<String> refreshAllModelLists() async {
     final all = providers.providers;
     if (all.isEmpty) return 'プロバイダがありません。先に「プロバイダを追加」してください';
-    final readable = [for (final p in all) if (p.autoFetchModels) p];
+    final readable = [for (final p in all) if (_readsList(p)) p];
     final results = await Future.wait([for (final p in readable) readModelList(p.id)]);
     var models = 0;
     final failed = <String>[];
@@ -1647,7 +1673,7 @@ class AppController extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final config in providers.providers) {
       if (only != null && config.id != only) continue;
-      if (!config.autoFetchModels) continue;
+      if (!_readsList(config)) continue;
       final at = config.catalogAt;
       if (!force && at != null && now - at < maxAge) continue;
       await refreshModelList(config.id);

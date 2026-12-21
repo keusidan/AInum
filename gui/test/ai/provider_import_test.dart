@@ -42,7 +42,7 @@ void main() {
     final cf = ProviderImport.parse('{"type":"cloudflare","name":"CF","account_id":"abc123","gateway_id":"prod","model":"openai/gpt-4.1","apiKey":"cf-token"}', const []).single;
     expect(cf.config.baseUrl, 'https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1');
     expect(cf.config.headers, {'cf-aig-gateway-id': 'prod'});
-    expect(cf.config.autoFetchModels, isFalse);
+    expect(cf.config.autoFetchModels, isTrue);
     expect(cf.config.models.single.id, 'openai/gpt-4.1');
     expect(cf.key, 'cf-token');
     expect(

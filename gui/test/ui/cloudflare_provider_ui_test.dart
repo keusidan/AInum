@@ -39,7 +39,7 @@ void main() {
     expect(saved.baseUrl, 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1');
     expect(saved.headers, {'cf-aig-gateway-id': 'prod'});
     expect(saved.models.single.id, 'openai/gpt-4.1');
-    expect(saved.autoFetchModels, isFalse);
+    expect(saved.autoFetchModels, isTrue);
     expect(app.providers.keyOf(saved.id), 'cf-token');
 
     // opened again, it is a Cloudflare provider with its account and gateway; the gateway is not shown twice

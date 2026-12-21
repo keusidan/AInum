@@ -222,6 +222,7 @@ class ProviderConfig {
     this.background = false,
     this.keyFrom = '',
     this.splitPrefix = '',
+    this.keyHeader = '',
   });
 
   /// The request field OpenAI documents for routing the requests of one conversation to the same cache.
@@ -284,6 +285,11 @@ class ProviderConfig {
   /// For such a provider, the model-name prefix of its upstream (`openai/`, `@cf/`): a model added to it gets
   /// this prefix when it lacks it, and is stored in the provider [keyFrom] names. Never written to the settings.
   final String splitPrefix;
+
+  /// For such a provider, the header its key goes in instead of `Authorization` (`cf-aig-authorization` for a
+  /// provider the Cloudflare gateway reaches with a key stored in the gateway); its models are then sent without
+  /// [splitPrefix]. Never written to the settings.
+  final String keyHeader;
 
   /// Whether this provider was made from another one when the settings were loaded (it is not stored itself).
   bool get isDerived => keyFrom.isNotEmpty;
@@ -357,6 +363,7 @@ class ProviderConfig {
     bool? background,
     String? keyFrom,
     String? splitPrefix,
+    String? keyHeader,
   }) => ProviderConfig(
     id: id,
     label: label ?? this.label,
@@ -374,6 +381,7 @@ class ProviderConfig {
     background: background ?? this.background,
     keyFrom: keyFrom ?? this.keyFrom,
     splitPrefix: splitPrefix ?? this.splitPrefix,
+    keyHeader: keyHeader ?? this.keyHeader,
   );
 
   /// The same provider under the id [id] (copyWith keeps the id).
@@ -394,6 +402,7 @@ class ProviderConfig {
     background: background,
     keyFrom: keyFrom,
     splitPrefix: splitPrefix,
+    keyHeader: keyHeader,
   );
 
   Map<String, Object?> toJson() => {

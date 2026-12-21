@@ -76,7 +76,7 @@ void main() {
       'https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1',
     );
     expect(cf.config.headers, {'cf-aig-gateway-id': 'prod'});
-    expect(cf.config.autoFetchModels, isFalse);
+    expect(cf.config.autoFetchModels, isTrue);
     expect(cf.config.models.single.id, 'openai/gpt-4.1');
     expect(cf.key, 'cf-token');
     expect(

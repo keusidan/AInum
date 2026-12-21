@@ -32,6 +32,8 @@ class OpenAiCompatibleProvider implements AiProvider {
     this.promptCache = false,
     this.promptCacheField = ProviderConfig.defaultPromptCacheField,
     this.onCacheRefused,
+    this.keyHeader = '',
+    this.modelPrefix = '',
     http.Client? client,
     this.timeout = const Duration(seconds: 120),
   }) : _client = client ?? http.Client();
@@ -53,6 +55,19 @@ class OpenAiCompatibleProvider implements AiProvider {
   final String model;
 
   final String apiKey;
+
+  /// The header the key goes in instead of `Authorization`, and the part in front of the model's name that is not
+  /// sent then: for a provider reached through a Cloudflare gateway with the key stored in it
+  /// ([ProviderConfig.keyHeader], [ProviderConfig.splitPrefix]).
+  final String keyHeader;
+  final String modelPrefix;
+
+  /// [model] as the endpoint takes it.
+  String wireModel(String model) =>
+      keyHeader.isNotEmpty && model.startsWith(modelPrefix)
+      ? model.substring(modelPrefix.length)
+      : model;
+
   final Map<String, String> headers;
   final Map<String, Object?> body;
   final Duration timeout;
@@ -103,7 +118,8 @@ class OpenAiCompatibleProvider implements AiProvider {
   Map<String, String> get _requestHeaders => {
     'Content-Type': 'application/json',
     'Accept': 'text/event-stream',
-    if (apiKey.isNotEmpty) 'Authorization': 'Bearer $apiKey',
+    if (apiKey.isNotEmpty)
+      keyHeader.isEmpty ? 'Authorization' : keyHeader: 'Bearer $apiKey',
     ...headers,
   };
 
@@ -382,7 +398,7 @@ class OpenAiCompatibleProvider implements AiProvider {
     bool withCache = true,
     bool withExtraContent = true,
   }) => {
-    'model': request.model.trim().isEmpty ? model : request.model,
+    'model': wireModel(request.model.trim().isEmpty ? model : request.model),
     'messages': [
       for (final message in request.messages)
         _message(message, withExtraContent: withExtraContent),
@@ -557,7 +573,9 @@ class OpenAiCompatibleProvider implements AiProvider {
   Future<List<ModelInfo>> fetchModelInfos() async {
     // Gemini's OpenAI-style list has only ids; its own list has each model's token limits
     if (GeminiModels.isGemini(baseUrl)) return _fetchGeminiModels();
-    // Cloudflare's REST API documents no model list: asking would only bring a 404 that says nothing
+    if (keyHeader.isNotEmpty) return _fetchRouted();
+    // the REST API lists no models of other companies: a list without them would say that they are gone
+    // (the whole gateway is listed by [fetchGatewayModels])
     if (CloudflareGateway.isGateway(baseUrl))
       throw const AiProviderException(CloudflareGateway.noModelList);
     final response = await _client
@@ -579,6 +597,153 @@ class OpenAiCompatibleProvider implements AiProvider {
     } catch (_) {
       throw const AiProviderException('モデル一覧を読み取れませんでした');
     }
+  }
+
+  /// The body of a GET with this provider's headers, as JSON.
+  Future<Object?> _getJson(Uri uri, {Map<String, String>? auth}) async {
+    final response = await _client
+        .get(
+          uri,
+          headers: {...auth ?? _requestHeaders, 'Accept': 'application/json'},
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode < 200 || response.statusCode > 299) {
+      throw AiProviderException(
+        _failure(response.statusCode, response.body),
+        statusCode: response.statusCode,
+        body: response.body,
+      );
+    }
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      throw const AiProviderException('モデル一覧を読み取れませんでした');
+    }
+  }
+
+  static List<ModelInfo> _prefixed(String prefix, Object? decoded) => [
+    for (final m in ModelInfoParser.parseList(decoded))
+      ModelInfo(
+        '$prefix${m.id}',
+        contextTokens: m.contextTokens,
+        maxOutputTokens: m.maxOutputTokens,
+        vision: m.vision,
+        tools: m.tools,
+        reasoning: m.reasoning,
+        chat: m.chat,
+      ),
+  ];
+
+  /// The list of a provider reached through the gateway with its stored key.
+  Future<List<ModelInfo>> _fetchRouted() async {
+    final group = modelPrefix.replaceAll('/', '').toLowerCase();
+    final route = CloudflareGateway.route(group);
+    if (route == null || !baseUrl.endsWith('/${route.chat}'))
+      throw const AiProviderException(CloudflareGateway.noModelList);
+    final base = baseUrl.substring(0, baseUrl.length - route.chat.length);
+    return _prefixed(
+      modelPrefix,
+      await _getJson(Uri.parse('$base${route.models}')),
+    )..sort((a, b) => a.id.compareTo(b.id));
+  }
+
+  /// The models of this Cloudflare gateway provider: Cloudflare's own (Workers AI), and those of each provider whose
+  /// key is stored in the gateway, asked of that provider through the gateway. A part that cannot be read leaves a
+  /// note; it fails only when nothing could be read.
+  Future<GatewayModels> fetchGatewayModels() async {
+    final account = CloudflareGateway.accountOf(baseUrl);
+    if (account == null)
+      throw const AiProviderException(CloudflareGateway.noModelList);
+    final gateway = CloudflareGateway.gatewayOf(headers);
+    final api = 'https://api.cloudflare.com/client/v4/accounts/$account';
+    final notes = <String>[];
+    String why(Object e) => e is AiProviderException ? e.message : '$e';
+
+    Future<List<ModelInfo>> workers() async {
+      try {
+        return _prefixed(
+          '',
+          await _getJson(
+            Uri.parse('$api/ai/models/search?per_page=1000&format=openrouter'),
+          ),
+        );
+      } catch (e) {
+        notes.add('Workers AI：${why(e)}');
+        return const [];
+      }
+    }
+
+    Future<List<String>?> storedKeys() async {
+      final at = '$api/ai-gateway';
+      try {
+        final [keys, custom] = await Future.wait([
+          _getJson(
+            Uri.parse('$at/gateways/$gateway/provider_configs?per_page=100'),
+          ),
+          _getJson(Uri.parse('$at/custom-providers?per_page=100')),
+        ]);
+        return CloudflareGateway.keyGroups(keys, custom);
+      } on AiProviderException catch (e) {
+        notes.add(
+          CloudflareGateway.lacksPermission(e.statusCode ?? 0, e.body)
+              ? 'ゲートウェイ $gateway のキー一覧：Cloudflare の API トークンに ${CloudflareGateway.permGatewayRead} の権限がありません（Cloudflare のダッシュボードでトークンに足してください）。'
+              : 'ゲートウェイ $gateway のキー一覧：${e.message}',
+        );
+      } catch (e) {
+        notes.add('ゲートウェイ $gateway のキー一覧：$e');
+      }
+      return null;
+    }
+
+    final (own, stored) = await (workers(), storedKeys()).wait;
+    final read = <String>[];
+    final base = CloudflareGateway.gatewayBase(account, gateway);
+    final lists = await Future.wait([
+      for (final group in stored ?? const <String>[])
+        () async {
+          final name = CloudflareGateway.pretty(group);
+          final route = CloudflareGateway.route(group);
+          if (route == null) {
+            notes.add('$name：ゲートウェイの OpenAI 互換の経路が無いため、一覧に出せません');
+            return const <ModelInfo>[];
+          }
+          try {
+            final list = _prefixed(
+              '$group/',
+              await _getJson(
+                Uri.parse('$base/${route.models}'),
+                auth: {CloudflareGateway.keyHeader: 'Bearer $apiKey'},
+              ),
+            );
+            read.add(group);
+            return list;
+          } on AiProviderException catch (e) {
+            final code = e.statusCode;
+            final refused =
+                (code == 401 || code == 403) &&
+                CloudflareGateway.refusedHint(code!, e.body).isEmpty;
+            notes.add(
+              '$name：${refused ? CloudflareGateway.storedKeyRefused : e.message}',
+            );
+          } catch (e) {
+            notes.add('$name：$e');
+          }
+          return const <ModelInfo>[];
+        }(),
+    ]);
+    if (own.isEmpty && read.isEmpty)
+      throw AiProviderException(
+        notes.isEmpty ? CloudflareGateway.noModelList : notes.join('\n'),
+      );
+    final byId = {
+      for (final m in [...own, for (final list in lists) ...list]) m.id: m,
+    };
+    return GatewayModels(
+      models: byId.values.toList()..sort((a, b) => a.id.compareTo(b.id)),
+      stored: stored,
+      read: read,
+      notes: notes,
+    );
   }
 
   /// The models this key can see, to judge a model without asking it (see `ModelListCheck`). For Gemini's
@@ -644,9 +809,13 @@ class OpenAiCompatibleProvider implements AiProvider {
 
   String _failure(int status, String body) {
     final message = _errorMessage(body);
-    final hint = CloudflareGateway.isGateway(baseUrl)
+    var hint = CloudflareGateway.isGateway(baseUrl) || keyHeader.isNotEmpty
         ? CloudflareGateway.refusedHint(status, body)
         : '';
+    if (hint.isEmpty &&
+        keyHeader.isNotEmpty &&
+        (status == 401 || status == 403))
+      hint = CloudflareGateway.storedKeyRefused;
     final detail =
         '${message == null ? '' : ': $message'}${hint.isEmpty ? '' : '\n$hint'}';
     return switch (status) {

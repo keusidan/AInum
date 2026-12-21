@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'model_availability.dart';
+import 'model_info.dart';
 import 'provider_config.dart';
 
 /// Cloudflare AI Gateway: one OpenAI-compatible address in front of many model providers (OpenAI, Anthropic,
@@ -109,9 +111,16 @@ abstract final class CloudflareGateway {
   static const _permissionCodes = {10000, 7028, 9109, 2009};
 
   /// Whether Cloudflare refused [status]/[body] because the token lacks a permission.
-  static bool lacksPermission(int status, String body) =>
-      (status == 401 || status == 403) &&
-      (status == 401 || errorCodes(body).any(_permissionCodes.contains));
+  /// A 401 without any of Cloudflare's codes counts only when the body says nothing else: a provider behind the
+  /// gateway refusing the key stored for it answers with its own error, which is not about the token.
+  static bool lacksPermission(int status, String body) {
+    if (status != 401 && status != 403) return false;
+    final codes = errorCodes(body);
+    return codes.any(_permissionCodes.contains) ||
+        (status == 401 &&
+            codes.isEmpty &&
+            AvailabilityClassifier.providerMessage(body) == null);
+  }
 
   /// What to tell the user when this API refused a request: which permission the token needs, when it was
   /// refused for one (a token with only an AI Gateway permission gets 401 from the chat API); empty otherwise.
@@ -123,6 +132,77 @@ abstract final class CloudflareGateway {
       return 'Cloudflare の API トークンに、この操作に要る権限がありません：$permWorkersAiRead が要ります（AI Gateway の権限だけでは断られます）。Cloudflare のダッシュボードでトークンに足してください。';
     }
     return '';
+  }
+
+  /// What to add when a provider behind the gateway refused the key stored for it in the gateway.
+  static const storedKeyRefused =
+      'ゲートウェイに保存したこのプロバイダのキーが断られました。Cloudflare のダッシュボードで、ゲートウェイの Provider keys のキーを入れ直してください。';
+
+  /// The gateway's own address, where a provider whose key is stored in the gateway is reached.
+  static const gatewayUrl = 'https://gateway.ai.cloudflare.com/v1';
+
+  /// The header the Cloudflare token goes in there (the provider's key is the stored one, so `Authorization` is
+  /// left out).
+  static const keyHeader = 'cf-aig-authorization';
+
+  /// The prefix of a custom provider's group (`custom-{slug}`), as the gateway names its path.
+  static const customPrefix = 'custom-';
+
+  /// How the gateway reaches the provider of [group] with the key stored in it: the paths of its
+  /// OpenAI-compatible API and of its model list, below [gatewayBase]. Null for a provider the gateway is not
+  /// known to reach that way (its models stay on the REST API).
+  static ({String chat, String models})? route(String group) {
+    if (group.startsWith(customPrefix) && group.length > customPrefix.length) {
+      // a custom provider's address is its base URL; its OpenAI-compatible API is below /v1
+      return (chat: '$group/v1', models: '$group/v1/models');
+    }
+    return switch (group) {
+      'groq' => (chat: 'groq', models: 'groq/models'),
+      'openrouter' => (chat: 'openrouter/v1', models: 'openrouter/v1/models'),
+      // Gemini's OpenAI-compatible list is not reachable there; its own list is
+      'google-ai-studio' => (
+        chat: 'google-ai-studio/v1beta/openai',
+        models: 'google-ai-studio/v1beta/models?pageSize=1000',
+      ),
+      'cerebras' => (chat: 'cerebras', models: 'cerebras/models'),
+      _ => null,
+    };
+  }
+
+  /// The gateway's own address for [account] and [gateway].
+  static String gatewayBase(String account, String gateway) =>
+      '$gatewayUrl/$account/$gateway';
+
+  /// The groups of the keys stored in a gateway, each once, from the answers of the API: the stored keys and the
+  /// account's custom providers (whose group is `custom-{slug}`).
+  static List<String> keyGroups(Object? keys, Object? custom) {
+    Iterable<String> slugs(Object? answer, String field) => [
+      if (answer is Map && answer['result'] is List)
+        for (final e in answer['result'] as List)
+          if (e is Map && e[field] is String) e[field] as String,
+    ];
+    final own = slugs(custom, 'slug').toSet();
+    return {
+      for (final slug in slugs(keys, 'provider_slug'))
+        own.contains(slug) ? '$customPrefix$slug' : slug,
+    }.toList();
+  }
+
+  /// The saved models of a gateway provider that its providers no longer offer: a model of a provider reached with
+  /// a stored key ([route]) whose key is gone, or whose list was read and does not have it. Others cannot be
+  /// checked, so they stay.
+  static Set<String> goneModels(List<ModelConfig> saved, GatewayModels found) {
+    final stored = found.stored;
+    if (stored == null) return const {};
+    final listed = {for (final info in found.models) info.id};
+    return {
+      for (final model in saved)
+        if (groupOf(model.id)?.$1 case final group?)
+          if (route(group) != null &&
+              (!stored.contains(group) ||
+                  found.read.contains(group) && !listed.contains(model.id)))
+            model.id,
+    };
   }
 
   /// Said when the model list is asked for: this API has none.
@@ -204,6 +284,9 @@ abstract final class CloudflareGateway {
   /// * everything else copied from the gateway provider (address, headers, request fields, switches ...);
   /// * the gateway's models of that group, with their ids unchanged and, as name, the model's own name when the
   ///   user gave one, else the id without the prefix (`gpt-4.1`, `meta/llama-3.1-8b-instruct`);
+  /// * the part of the gateway's catalog that is of that group (a group only the catalog has gets a provider too);
+  /// * for an upstream the gateway reaches with a stored key ([route]), the gateway's own address and
+  ///   [ProviderConfig.keyHeader];
   /// * [ProviderConfig.keyFrom] set to the gateway's id (it has no key of its own) and
   ///   [ProviderConfig.splitPrefix] set to the prefix of the group as its first model writes it.
   ///
@@ -226,9 +309,21 @@ abstract final class CloudflareGateway {
       final (name, prefix) = group;
       groups.putIfAbsent(name, () => (prefix, <ModelConfig>[])).$2.add(model);
     }
+    final ownCatalog = <ModelInfo>[];
+    final catalogs = <String, List<ModelInfo>>{};
+    for (final info in config.catalog) {
+      final group = groupOf(info.id);
+      if (group == null) {
+        ownCatalog.add(info);
+        continue;
+      }
+      groups.putIfAbsent(group.$1, () => (group.$2, <ModelConfig>[]));
+      catalogs.putIfAbsent(group.$1, () => []).add(info);
+    }
+    final account = accountOf(config.baseUrl)!;
     if (groups.isEmpty) return [config];
     return [
-      config.copyWith(models: own),
+      config.copyWith(models: own, catalog: ownCatalog),
       for (final MapEntry(key: group, value: (prefix, models))
           in groups.entries)
         config
@@ -237,6 +332,14 @@ abstract final class CloudflareGateway {
               keyFrom: config.id,
               splitPrefix: prefix,
               label: derivedLabel(group),
+              catalog: catalogs[group] ?? const [],
+              // a provider the gateway reaches with its stored key goes to the gateway's own address
+              baseUrl: switch (route(group)) {
+                final r? =>
+                  '${gatewayBase(account, gatewayOf(config.headers))}/${r.chat}',
+                null => null,
+              },
+              keyHeader: route(group) == null ? null : keyHeader,
             )
             .withId('${config.id}$idSeparator${slug(group)}'),
     ];
@@ -261,4 +364,26 @@ abstract final class CloudflareGateway {
       return modelId;
     return '$prefix$modelId';
   }
+}
+
+/// What a Cloudflare gateway provider's model list was made of.
+class GatewayModels {
+  const GatewayModels({
+    required this.models,
+    required this.stored,
+    required this.read,
+    this.notes = const [],
+  });
+
+  /// The models, named as the gateway provider keeps them (`{group}/{model}`, `@cf/...`).
+  final List<ModelInfo> models;
+
+  /// The groups that have a key stored in the gateway; null when the keys could not be read.
+  final List<String>? stored;
+
+  /// The groups whose list was read.
+  final List<String> read;
+
+  /// What could not be listed, one line each.
+  final List<String> notes;
 }

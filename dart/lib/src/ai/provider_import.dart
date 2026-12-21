@@ -176,10 +176,7 @@ abstract final class ProviderImport {
       'headers': headers,
       if (body is Map) 'body': body,
       if (flag(['tools', 'supportsTools']) == false) 'tools': false,
-      // Cloudflare has no list to read
-      if (flag(['autoFetch', 'autoFetchModels']) == false ||
-          type == 'cloudflare')
-        'autoFetch': false,
+      if (flag(['autoFetch', 'autoFetchModels']) == false) 'autoFetch': false,
       if (flag(['promptCache']) == true) 'promptCache': true,
       if (json['promptCacheField'] is String)
         'promptCacheField': json['promptCacheField'],

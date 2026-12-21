@@ -679,7 +679,9 @@ class ProviderStore extends ChangeNotifier {
   /// Replaces the catalog of [providerId] with what its model list offered now, and fills in the
   /// limits of the models already set up (nothing the user typed is replaced). Returns how many
   /// models are new to the catalog; null when the provider is gone.
-  Future<int?> updateCatalog(String providerId, List<ModelInfo> infos, {int? now}) async {
+  /// The models in [gone] are removed from those set up (a gateway's provider no longer offers them), and
+  /// [autoFetch] sets whether the list is read by itself from now on.
+  Future<int?> updateCatalog(String providerId, List<ModelInfo> infos, {int? now, Set<String> gone = const {}, bool? autoFetch}) async {
     final provider = byId(providerId);
     if (provider == null) return null;
     final before = {for (final info in provider.catalog) info.id};
@@ -688,9 +690,11 @@ class ProviderStore extends ChangeNotifier {
       provider.copyWith(
         catalog: infos,
         catalogAt: now ?? DateTime.now().millisecondsSinceEpoch,
+        autoFetchModels: autoFetch,
         models: [
           for (final model in provider.models)
-            byIdInfo.containsKey(model.id) ? model.mergeInfo(byIdInfo[model.id]!) : model,
+            if (!gone.contains(model.id))
+              byIdInfo.containsKey(model.id) ? model.mergeInfo(byIdInfo[model.id]!) : model,
         ],
       ),
     );
@@ -916,6 +920,8 @@ class ProviderStore extends ChangeNotifier {
         modelConfig: chosen,
         apiKey: keyOf(config.ownerId),
         headers: config.headers,
+        keyHeader: config.keyHeader,
+        modelPrefix: config.splitPrefix,
         body: config.body,
         supportsTools: config.supportsTools,
         promptCache: config.promptCache,
@@ -936,6 +942,8 @@ class ProviderStore extends ChangeNotifier {
       modelConfig: chosen,
       apiKey: keyOf(config.ownerId),
       headers: config.headers,
+      keyHeader: config.keyHeader,
+      modelPrefix: config.splitPrefix,
       body: config.body,
       supportsTools: config.supportsTools,
       promptCache: config.promptCache,
