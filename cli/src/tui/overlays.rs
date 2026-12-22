@@ -195,6 +195,8 @@ impl Overlay {
         let (w, h) = match self {
             Overlay::Help(_) => (78, 30),
             Overlay::Settings(_) | Overlay::Provider(_) => (84, 26),
+            // the model list widens to fit its longest name, as far as the screen allows
+            Overlay::Model(m) => ((m.picker.natural_width() + 2).clamp(80, area.width.saturating_sub(4).max(80) as usize) as u16, 24),
             _ => (80, 24),
         };
         let r = centered(area, w.min(area.width), h.min(area.height));

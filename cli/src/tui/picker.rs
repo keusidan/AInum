@@ -13,7 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use super::style::Styles;
-use super::text::{fuzzy, truncate, width};
+use super::text::{fuzzy, truncate, width, wrap_plain};
 use crate::theme::Token;
 
 #[derive(Clone, Debug)]
@@ -84,6 +84,42 @@ pub fn action_char(k: &KeyEvent) -> Option<char> {
         KeyCode::Char(c) => Some(c.to_ascii_lowercase()),
         _ => None,
     }
+}
+
+/// [label] shortened to [room] columns by taking out its middle (`head…tail`), and where a character of
+/// the label is in what is shown (None when it was taken out).
+fn middle_cut(label: &str, room: usize) -> (String, impl Fn(usize) -> Option<usize>) {
+    let chars: Vec<char> = label.chars().collect();
+    let n = chars.len();
+    if width(label) <= room || room < 3 {
+        let shown = if room < 3 { truncate(label, room) } else { label.to_string() };
+        let keep = shown.chars().count();
+        return (shown, Box::new(move |i: usize| (i < keep).then_some(i)) as Box<dyn Fn(usize) -> Option<usize>>);
+    }
+    let budget = room - 1;
+    let head_w = budget.div_ceil(2);
+    let tail_w = budget - head_w;
+    let (mut h, mut used) = (0, 0);
+    while h < n && used + width(&chars[h].to_string()) <= head_w {
+        used += width(&chars[h].to_string());
+        h += 1;
+    }
+    let (mut t, mut used) = (0, 0);
+    while t < n - h && used + width(&chars[n - 1 - t].to_string()) <= tail_w {
+        used += width(&chars[n - 1 - t].to_string());
+        t += 1;
+    }
+    let shown: String = chars[..h].iter().chain(std::iter::once(&'…')).chain(chars[n - t..].iter()).collect();
+    let at = move |i: usize| {
+        if i < h {
+            Some(i)
+        } else if i >= n - t {
+            Some(h + 1 + i - (n - t))
+        } else {
+            None
+        }
+    };
+    (shown, Box::new(at) as Box<dyn Fn(usize) -> Option<usize>>)
 }
 
 /// [hint] broken into lines of at most [w] columns at its ` · ` separators, so no key is cut off
@@ -344,7 +380,12 @@ impl<T> ListPicker<T> {
         let hint = hint_lines(&self.hint_text(), w);
         // the hint keeps at most half the box; the rows take the rest
         let hint = hint[..hint.len().min((inner.height as usize / 2).max(1))].to_vec();
-        let rows = (inner.height as usize).saturating_sub(1 + hint.len()).max(1);
+        // the selected row's whole name, when its row had to shorten it
+        let full: Vec<String> = self
+            .selected_cut_label(w)
+            .map(|l| wrap_plain(&l, w.saturating_sub(2)).into_iter().take(2).map(|s| format!("  {s}")).collect())
+            .unwrap_or_default();
+        let rows = (inner.height as usize).saturating_sub(1 + hint.len() + full.len()).max(1);
         if self.selected < self.scroll {
             self.scroll = self.selected;
         }
@@ -361,6 +402,9 @@ impl<T> ListPicker<T> {
         while lines.len() < rows + 1 {
             lines.push(Line::default());
         }
+        for l in full {
+            lines.push(Line::from(Span::styled(l, styles.fg(Token::Accent))));
+        }
         for h in hint {
             lines.push(Line::from(Span::styled(h, styles.fg(Token::Faint))));
         }
@@ -376,17 +420,42 @@ impl<T> ListPicker<T> {
         hint_lines(&self.hint_text(), outer_width.saturating_sub(2) as usize).len()
     }
 
+    /// The columns a row of [w] leaves for [it]'s label.
+    fn label_room(it: &Item<T>, w: usize) -> usize {
+        let badges: usize = it.badges.iter().map(|(b, _)| width(b) + 1).sum();
+        let detail_w = width(&it.detail);
+        w.saturating_sub(2 + badges + if detail_w > 0 { detail_w + 2 } else { 0 }).max(6)
+    }
+
+    /// The columns the widest row wants (mark, label, badges and detail), for a box that fits its rows.
+    pub fn natural_width(&self) -> usize {
+        self.items
+            .iter()
+            .map(|it| {
+                let badges: usize = it.badges.iter().map(|(b, _)| width(b) + 1).sum();
+                let detail_w = width(&it.detail);
+                2 + width(&it.label) + badges + if detail_w > 0 { detail_w + 2 } else { 0 }
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The selected row's label when its row cannot show it whole, for the line under the rows.
+    fn selected_cut_label(&self, w: usize) -> Option<String> {
+        let it = self.selected()?;
+        (width(&it.label) > Self::label_room(it, w)).then(|| it.label.clone())
+    }
+
     fn row(&self, styles: &Styles, it: &Item<T>, pos: &[usize], selected: bool, w: usize) -> Line<'static> {
         let base_tok = if it.dim { Token::Faint } else { Token::Ink };
         let mark = if selected { "▸ " } else { "  " };
-        let badges: String = it.badges.iter().map(|(b, _)| format!(" {b}")).collect();
+        // a label too long for its row loses its middle, so the start and the end (where names differ) show
         let detail_w = width(&it.detail);
-        let room = w.saturating_sub(2 + width(&badges) + if detail_w > 0 { detail_w + 2 } else { 0 });
-        let label = truncate(&it.label, room.max(6));
+        let (shown, at) = middle_cut(&it.label, Self::label_room(it, w));
         let mut spans: Vec<Span<'static>> = vec![Span::styled(mark.to_string(), styles.bold(Token::Accent))];
         // the matched characters of the label stand out
-        let shown: Vec<char> = label.chars().collect();
-        for (ci, ch) in shown.iter().enumerate() {
+        let pos: Vec<usize> = pos.iter().filter_map(|p| at(*p)).collect();
+        for (ci, ch) in shown.chars().enumerate() {
             let hit = pos.contains(&ci);
             let mut st = styles.fg(base_tok);
             if hit {
@@ -501,6 +570,25 @@ mod tests {
         assert_eq!(p.selected_index(), 2);
         p.handle_key(key(KeyCode::Home));
         assert_eq!(p.selected_index(), 0);
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_end_and_the_selected_one_shows_whole() {
+        let names = [
+            "custom-heabsy · Cloudflare/deepseek-v4.1-flash-1214-abliterated",
+            "custom-heabsy · Cloudflare/deepseek-v4.1-flash-1214-uncensored",
+        ];
+        let items: Vec<Item<u32>> = names.iter().enumerate().map(|(i, n)| Item::new(i as u32, *n).badge("remote", Token::Muted)).collect();
+        let mut p = ListPicker::new("Model", FilterMode::Always, items);
+        let all = screen(&mut p, 40, 12).join("\n");
+        // the rows differ where the names do, at the end
+        assert!(all.contains("abliterated") && all.contains("…"), "{all}");
+        // the selected name is shown whole under the rows
+        assert!(all.contains("deepseek-v4.1-flash-1214-abliter") || all.contains("Cloudflare/deepseek-v4.1-flash-1214"), "{all}");
+        assert!(p.natural_width() > 40);
+        let (shown, at) = middle_cut("abcdefghij", 7);
+        assert_eq!(shown, "abc…hij");
+        assert_eq!((at(1), at(5), at(9)), (Some(1), None, Some(6)));
     }
 
     #[test]
