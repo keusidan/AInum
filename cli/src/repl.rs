@@ -463,7 +463,14 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         "/update" => {
             let cancel = tokio_util::sync::CancellationToken::new();
             match crate::self_update::run(rest, &cancel).await {
-                Ok(text) => println!("{text}"),
+                Ok(u) => {
+                    println!("{}", u.text);
+                    // nothing runs between lines here: the new version takes over this session now
+                    if let Some(program) = u.restart {
+                        let e = crate::self_update::restart_into(&program, &c.session.id);
+                        c.ui.notice(Level::Error, &format!("could not start {}: {e}", program.display()));
+                    }
+                }
                 Err(e) => c.ui.notice(Level::Error, &format!("{e:#}")),
             }
         }

@@ -55,6 +55,11 @@ pub enum Cmd {
     Send(String),
     NewSession,
     Resumed,
+    /// a new version was installed: show [text], then start [program] again on this session
+    Restart {
+        text: String,
+        program: std::path::PathBuf,
+    },
 }
 
 pub fn mode_text(m: PermissionMode) -> String {
@@ -291,7 +296,13 @@ pub async fn run(c: &mut Controller, text: &str, cancel: &CancellationToken) -> 
             c.reload_instructions();
             say(format!("Added: {}", path.display()))
         }
-        "/update" => say(crate::self_update::run(rest, cancel).await?),
+        "/update" => {
+            let u = crate::self_update::run(rest, cancel).await?;
+            match u.restart {
+                Some(program) => Ok(Cmd::Restart { text: u.text, program }),
+                None => say(u.text),
+            }
+        }
         "/init" => Ok(Cmd::Send(
             "Look through this repository (its layout, build files, how it is built and tested, its conventions) and write AGENTS.md at the project root for coding agents: the commands to build, test and lint, the layout, the rules that are easy to break, and the style to follow. Keep it short and concrete. If AGENTS.md exists, improve it instead of replacing what the user wrote."
                 .into(),

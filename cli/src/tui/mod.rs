@@ -528,6 +528,12 @@ pub async fn run(
     let _ = reader.join();
     drop(terminal);
     guard.restore();
+    if let Some(program) = app.restart.take() {
+        println!("{}", crate::theme::faint(&format!("Starting the new version on session {}…", app.snap.session_id)));
+        let e = crate::self_update::restart_into(&program, &app.snap.session_id);
+        eprintln!("✕ could not start {}: {e} (continue with ainum -r {})", program.display(), app.snap.session_id);
+        return Ok(());
+    }
     if app.snap.history_len > 0 || !app.snap.session_id.is_empty() {
         let id = &app.snap.session_id;
         if !id.is_empty() {

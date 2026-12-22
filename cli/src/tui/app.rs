@@ -98,6 +98,10 @@ pub struct App {
     pub mouse: bool,
     quit_armed: Option<Instant>,
     pub quit: bool,
+    /// a new version `/update` installed, waiting until nothing runs
+    update_ready: Option<std::path::PathBuf>,
+    /// the program to start again on this session when the screen closes
+    pub restart: Option<std::path::PathBuf>,
     pub spinner: usize,
     pub touched: Vec<Touched>,
     pub plan: Vec<PlanItem>,
@@ -191,6 +195,8 @@ impl App {
             mouse,
             quit_armed: None,
             quit: false,
+            update_ready: None,
+            restart: None,
             spinner: 0,
             touched: vec![],
             plan: vec![],
@@ -333,6 +339,10 @@ impl App {
                 self.update_popup();
                 vec![]
             }
+            AppEvent::UpdateInstalled(program) => {
+                self.update_ready = Some(program);
+                vec![]
+            }
             AppEvent::Quit => {
                 self.quit = true;
                 vec![]
@@ -341,8 +351,25 @@ impl App {
         self.finish(fx)
     }
 
+    /// Starts the version `/update` installed once no reply or job runs, nothing waits for an answer,
+    /// the input is empty and this screen does not serve shared models (a restart would cut them off).
+    fn restart_when_idle(&mut self) {
+        if self.update_ready.is_none()
+            || self.pending > 0
+            || self.approval.is_some()
+            || self.ask.is_some()
+            || !self.ed.is_empty()
+            || self.share.serving
+        {
+            return;
+        }
+        self.restart = self.update_ready.take();
+        self.quit = true;
+    }
+
     fn finish(&mut self, fx: Vec<Effect>) -> Vec<Effect> {
         self.pending += fx.iter().filter(|e| is_job(e)).count();
+        self.restart_when_idle();
         fx
     }
 
@@ -1355,6 +1382,24 @@ mod tests {
         assert_eq!(fx, vec![Effect::Probe("cf".into())]);
         assert!(matches!(a.probes.get("cf"), Some(ProbeState::Pending)));
         assert!(a.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)).is_empty());
+    }
+
+    #[test]
+    fn an_installed_update_starts_again_only_once_nothing_runs() {
+        let mut a = App::new(Styles::new(Theme::plain()), false);
+        // the /update job is still counted
+        a.pending = 1;
+        a.on_event(AppEvent::UpdateInstalled("/bin/ainum".into()));
+        assert!(!a.quit && a.restart.is_none());
+        // text being typed is not thrown away
+        type_text(&mut a, "half");
+        a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: false });
+        assert!(!a.quit, "waits for the input to be empty");
+        a.ed.clear();
+        a.after_edit();
+        a.on_event(AppEvent::System("tick".into()));
+        assert!(a.quit);
+        assert_eq!(a.restart.as_deref(), Some(std::path::Path::new("/bin/ainum")));
     }
 
     fn ch(c: char) -> KeyEvent {

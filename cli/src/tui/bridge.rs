@@ -83,6 +83,8 @@ pub enum AppEvent {
     Files(Vec<String>),
     /// sharing: the state, what an action did, a new request
     Share(super::share::ShareEvent),
+    /// `/update` installed a new version: start it on this session once nothing runs
+    UpdateInstalled(std::path::PathBuf),
     /// SIGINT/SIGTERM from outside, or the worker ended
     Quit,
 }
@@ -453,6 +455,10 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
                 }
                 Ok(Cmd::Quiet) => {}
                 Ok(Cmd::Exit) => quit = true,
+                Ok(Cmd::Restart { text, program }) => {
+                    let _ = tx.send(AppEvent::System(text));
+                    let _ = tx.send(AppEvent::UpdateInstalled(program));
+                }
                 Ok(Cmd::Send(msg)) => {
                     reply = true;
                     end = end_of(&c.send(&msg, cancel).await);

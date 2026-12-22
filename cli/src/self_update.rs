@@ -58,15 +58,40 @@ pub fn report(output: &str, ok: bool, before: &str, after: Option<&str>) -> Stri
     if !ok {
         s.push_str("\n✕ The update did not finish (see above)");
     } else if let Some(after) = after.filter(|a| *a != before) {
-        s.push_str(&format!(
-            "\nNow {after} is installed. This session still runs {before}: quit (Ctrl+C twice) and continue with ainum -r"
-        ));
+        s.push_str(&format!("\nNow {after} is installed (this session runs {before}): it starts again on {after} once nothing is running"));
     }
     s
 }
 
+/// What `/update` did: the text to show, and the program to start again when a new version was installed.
+pub struct Updated {
+    pub text: String,
+    pub restart: Option<PathBuf>,
+}
+
+/// Starts [program] again on session [session] in this folder, in place of this process (the new version
+/// takes over the terminal). Returns only when it could not be started.
+pub fn restart_into(program: &Path, session: &str) -> std::io::Error {
+    let mut cmd = std::process::Command::new(program);
+    if !session.is_empty() {
+        cmd.args(["-r", session]);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.exec()
+    }
+    #[cfg(not(unix))]
+    {
+        match cmd.status() {
+            Ok(status) => std::process::exit(status.code().unwrap_or(0)),
+            Err(e) => e,
+        }
+    }
+}
+
 /// Runs the launcher's update and returns what to show.
-pub async fn run(rest: &str, cancel: &CancellationToken) -> Result<String> {
+pub async fn run(rest: &str, cancel: &CancellationToken) -> Result<Updated> {
     let exe = std::env::current_exe().ok();
     let path_var = std::env::var_os("PATH");
     let Some(launcher) = find_launcher(exe.as_deref(), path_var.as_deref()) else {
@@ -87,7 +112,9 @@ pub async fn run(rest: &str, cancel: &CancellationToken) -> Result<String> {
         .await
         .ok()
         .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1).map(str::to_string));
-    Ok(report(&text, out.status.success(), env!("CARGO_PKG_VERSION"), after.as_deref()))
+    let before = env!("CARGO_PKG_VERSION");
+    let newer = out.status.success() && after.as_deref().is_some_and(|a| a != before);
+    Ok(Updated { text: report(&text, out.status.success(), before, after.as_deref()), restart: newer.then_some(launcher) })
 }
 
 #[cfg(test)]
@@ -123,8 +150,8 @@ mod tests {
 
     #[test]
     fn a_new_version_asks_for_a_restart() {
-        assert!(report("Updated\n", true, "2.3.11", Some("2.3.12")).contains("quit (Ctrl+C twice) and continue with ainum -r"));
-        assert!(!report("up to date\n", true, "2.3.11", Some("2.3.11")).contains("quit"));
+        assert!(report("Updated\n", true, "2.3.11", Some("2.3.12")).contains("starts again on 2.3.12"));
+        assert!(!report("up to date\n", true, "2.3.11", Some("2.3.11")).contains("starts again"));
         assert!(report("✕ 403\n", false, "2.3.11", None).contains("did not finish"));
     }
 }
