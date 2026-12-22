@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "ainum"
-version = "2.3.16"
+version = "2.3.17"
 dependencies = [
  "ainum-relay",
  "anyhow",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "arce-ai-cli"
-version = "2.3.16"
+version = "2.3.17"
 dependencies = [
  "ainum-relay",
  "anyhow",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "arce_base"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
