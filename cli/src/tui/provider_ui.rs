@@ -530,10 +530,11 @@ impl ProviderOverlay {
             PMode::Models { picker, .. } => picker.draw(f, area, styles),
             PMode::List(p) => {
                 p.draw(f, area, styles);
+                let hint = p.hint_height(area.width) as u16;
                 if let Some((m, err)) = &self.message
-                    && area.height > 4
+                    && area.height > 3 + hint
                 {
-                    let r = Rect { x: area.x + 1, y: area.y + area.height - 3, width: area.width.saturating_sub(2), height: 1 };
+                    let r = Rect { x: area.x + 1, y: area.y + area.height - 2 - hint, width: area.width.saturating_sub(2), height: 1 };
                     let tok = if *err { Token::Red } else { Token::Muted };
                     let text = truncate(m, r.width as usize);
                     let pad = r.width as usize - width(&text);

@@ -86,6 +86,26 @@ pub fn action_char(k: &KeyEvent) -> Option<char> {
     }
 }
 
+/// [hint] broken into lines of at most [w] columns at its ` · ` separators, so no key is cut off
+/// (a single part wider than a line is the only one shortened).
+pub fn hint_lines(hint: &str, w: usize) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut line = String::new();
+    for part in hint.split(" · ") {
+        let joined = if line.is_empty() { part.to_string() } else { format!("{line} · {part}") };
+        if width(&joined) <= w || line.is_empty() {
+            line = joined;
+        } else {
+            out.push(std::mem::take(&mut line));
+            line = part.to_string();
+        }
+    }
+    if !line.is_empty() || out.is_empty() {
+        out.push(line);
+    }
+    out.into_iter().map(|l| truncate(&l, w)).collect()
+}
+
 pub struct ListPicker<T> {
     pub title: String,
     pub hint: String,
@@ -321,7 +341,10 @@ impl<T> ListPicker<T> {
             Line::default()
         };
         lines.push(filter_line);
-        let rows = (inner.height as usize).saturating_sub(2).max(1);
+        let hint = hint_lines(&self.hint_text(), w);
+        // the hint keeps at most half the box; the rows take the rest
+        let hint = hint[..hint.len().min((inner.height as usize / 2).max(1))].to_vec();
+        let rows = (inner.height as usize).saturating_sub(1 + hint.len()).max(1);
         if self.selected < self.scroll {
             self.scroll = self.selected;
         }
@@ -338,9 +361,19 @@ impl<T> ListPicker<T> {
         while lines.len() < rows + 1 {
             lines.push(Line::default());
         }
-        let hint = if self.hint.is_empty() { "↑↓ choose · Enter confirm · Esc close".to_string() } else { self.hint.clone() };
-        lines.push(Line::from(Span::styled(truncate(&hint, w), styles.fg(Token::Faint))));
+        for h in hint {
+            lines.push(Line::from(Span::styled(h, styles.fg(Token::Faint))));
+        }
         f.render_widget(Paragraph::new(lines), inner);
+    }
+
+    fn hint_text(&self) -> String {
+        if self.hint.is_empty() { "↑↓ choose · Enter confirm · Esc close".to_string() } else { self.hint.clone() }
+    }
+
+    /// How many lines the hint takes in a box [outer_width] wide (its border included).
+    pub fn hint_height(&self, outer_width: u16) -> usize {
+        hint_lines(&self.hint_text(), outer_width.saturating_sub(2) as usize).len()
     }
 
     fn row(&self, styles: &Styles, it: &Item<T>, pos: &[usize], selected: bool, w: usize) -> Line<'static> {
@@ -468,6 +501,20 @@ mod tests {
         assert_eq!(p.selected_index(), 2);
         p.handle_key(key(KeyCode::Home));
         assert_eq!(p.selected_index(), 0);
+    }
+
+    #[test]
+    fn a_long_hint_wraps_at_its_separators_instead_of_being_cut() {
+        let hint = "/ filter · Ctrl+T test · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter models · Esc";
+        let lines = hint_lines(hint, 40);
+        assert!(lines.len() > 1 && lines.iter().all(|l| width(l) <= 40 && !l.contains('…')), "{lines:?}");
+        assert_eq!(lines.join(" · "), hint, "every key is shown, in order");
+        assert_eq!(hint_lines(hint, 200), vec![hint.to_string()]);
+        // in the box: the last key is on screen
+        let mut p = ListPicker::new("Providers", FilterMode::OnSlash, items()).hint(hint);
+        let all = screen(&mut p, 44, 12).join("\n");
+        assert!(all.contains("Enter models · Esc") && !all.contains('…'), "{all}");
+        assert_eq!(p.hint_height(44), 3);
     }
 
     #[test]
