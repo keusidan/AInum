@@ -12,7 +12,7 @@ AInum を、ターミナルで使うコーディング／チャットのアシ�
 ```bash
 cargo install --path ../ainum          # ainum を入れる（リポジトリの直下では cargo install --path ainum）
 ainum                                    # デモのモデルで試す
-ainum providers add --preset openrouter
+ainum providers add --id openrouter --url https://openrouter.ai/api/v1
 ainum secrets set openrouter             # キーは画面に出さずに入れる
 ainum providers add-model openrouter deepseek/deepseek-chat --context 131072
 ainum config set model "openrouter|deepseek/deepseek-chat"

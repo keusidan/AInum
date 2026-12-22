@@ -142,14 +142,12 @@ enum ConfigCmd {
 #[derive(Subcommand)]
 enum ProvidersCmd {
     List,
-    /// Add one (--preset, or --id and --url)
+    /// Add one (its id and its OpenAI-compatible address)
     Add {
         #[arg(long)]
-        preset: Option<String>,
+        id: String,
         #[arg(long)]
-        id: Option<String>,
-        #[arg(long)]
-        url: Option<String>,
+        url: String,
         #[arg(long)]
         name: Option<String>,
         /// The server has no function calling
@@ -176,8 +174,6 @@ enum ProvidersCmd {
         #[arg(long)]
         thinking: Option<String>,
     },
-    /// List the built-in provider presets
-    Presets,
 }
 
 #[derive(Subcommand)]
@@ -373,6 +369,74 @@ pub(crate) fn save_providers(paths: &Paths, list: &[ProviderConfig]) -> Result<(
     settings::persist(&paths.settings_file(), "providers", serde_json::to_value(list)?)
 }
 
+/// Adds a model to the provider [pid] of the user's file, or changes the given fields of the one it has (which stays
+/// where it is). Returns what was done, to tell the user.
+pub(crate) fn add_model(
+    paths: &Paths,
+    pid: &str,
+    model: &str,
+    context: Option<u32>,
+    max_output: Option<u32>,
+    thinking: Option<provider::ThinkingFormat>,
+) -> Result<String> {
+    let mut list = user_providers(paths)?;
+    let p = list.iter_mut().find(|p| p.id == pid).with_context(|| format!("{pid} is not in the user settings file"))?;
+    let at = p.models.iter().position(|m| m.id == model);
+    let mut m = at.map(|i| p.models[i].clone()).unwrap_or(ModelConfig { id: model.to_string(), ..Default::default() });
+    if let Some(c) = context {
+        m.context_tokens = c;
+    }
+    if let Some(o) = max_output {
+        m.max_output_tokens = o;
+    }
+    if let Some(t) = thinking {
+        m.thinking.format = t;
+    }
+    let said = match at {
+        Some(i) if serde_json::to_value(&p.models[i])? == serde_json::to_value(&m)? => {
+            return Ok(format!("{pid}|{model} is already added"));
+        }
+        Some(i) => {
+            p.models[i] = m;
+            format!("Updated {pid}|{model}")
+        }
+        None => {
+            p.models.push(m);
+            format!("Added {pid}|{model}")
+        }
+    };
+    save_providers(paths, &list)?;
+    Ok(said)
+}
+
+/// Removes the provider [id] from the user's file. A default model that names it, or a provider split from it, goes
+/// with it: that model is returned, so the user can be told to choose another. None: there is no such provider.
+pub(crate) fn remove_provider(paths: &Paths, id: &str) -> Result<Option<Option<String>>> {
+    let mut list = user_providers(paths)?;
+    let before = list.len();
+    list.retain(|p| p.id != id);
+    if list.len() == before {
+        return Ok(None);
+    }
+    save_providers(paths, &list)?;
+    let model = user_file_value(paths)?.get("model").and_then(Value::as_str).map(str::to_string);
+    let lost = model.filter(|m| {
+        provider::parse_ref(m).is_some_and(|(pid, _)| {
+            let split = pid.strip_prefix(id).is_some_and(|rest| rest.starts_with(arce_base::cloudflare::ID_SEPARATOR));
+            pid == id || (split && !list.iter().any(|p| p.id == pid))
+        })
+    });
+    if lost.is_some() {
+        settings::unset(&paths.settings_file(), "model")?;
+    }
+    Ok(Some(lost))
+}
+
+/// What to tell the user about the default model [remove_provider] cleared.
+pub(crate) fn cleared_model(model: &str) -> String {
+    format!("The default model {model} was cleared: choose another with /model or ainum config set model \"provider|model\"")
+}
+
 async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
     let paths = Paths::detect();
     let cwd = app::working_dir(&options(cli, false))?;
@@ -499,18 +563,11 @@ fn strip_null(v: Value) -> Value {
 
 async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
     match action {
-        ProvidersCmd::Presets => {
-            let all = crate::presets::presets();
-            let width = all.iter().map(|p| p.name.chars().count()).max().unwrap_or(0) + 2;
-            for p in all {
-                println!("{} {} {}", accent(&pad(&p.id, 12)), pad(&p.name, width), faint(&p.base_url));
-            }
-        }
         ProvidersCmd::List => {
             let store = SecretStore::load(paths.secrets_file());
             let list = user_providers(paths)?;
             if list.is_empty() {
-                println!("{}", muted("No providers (try ainum providers add --preset openrouter)"));
+                println!("{}", muted("No providers (add one with ainum providers add --id <id> --url <address>)"));
             }
             for p in list {
                 let key = if !p.api_key_env.is_empty() && std::env::var(&p.api_key_env).is_ok() || store.value(p.key_id()).is_some() {
@@ -528,24 +585,8 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                 }
             }
         }
-        ProvidersCmd::Add { preset, id, url, name, text_tools } => {
-            let mut p = match preset {
-                Some(pid) => crate::presets::presets()
-                    .into_iter()
-                    .find(|p| p.id == *pid)
-                    .with_context(|| format!("no preset {pid} (see ainum providers presets)"))?,
-                None => ProviderConfig {
-                    id: id.clone().context("--id is required")?,
-                    base_url: url.clone().context("--url is required")?,
-                    ..Default::default()
-                },
-            };
-            if let Some(i) = id {
-                p.id = i.clone();
-            }
-            if let Some(u) = url {
-                p.base_url = u.clone();
-            }
+        ProvidersCmd::Add { id, url, name, text_tools } => {
+            let mut p = ProviderConfig { id: id.clone(), base_url: url.clone(), ..Default::default() };
             if let Some(n) = name {
                 p.name = n.clone();
             }
@@ -575,39 +616,24 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
             );
         }
         ProvidersCmd::Remove { id } => {
-            let mut list = user_providers(paths)?;
-            let before = list.len();
             if crate::share::is_shared_provider(id) {
                 bail!(
                     "{id} is a provider borrowed through sharing. To stop, use `ainum share leave {}` (this also cleans up the grant record)",
                     id.trim_start_matches(crate::share::SHARED_PROVIDER_PREFIX)
                 );
             }
-            list.retain(|p| p.id != *id);
-            if list.len() == before {
-                bail!("no provider {id}");
-            }
-            save_providers(paths, &list)?;
+            let Some(lost) = remove_provider(paths, id)? else { bail!("no provider {id}") };
             println!("{} Removed {id} (remove its key with ainum secrets rm {id})", green("✓"));
+            if let Some(model) = lost {
+                println!("{} {}", crate::theme::amber("▲"), cleared_model(&model));
+            }
         }
         ProvidersCmd::AddModel { provider: pid, model, context, max_output, thinking } => {
-            let mut list = user_providers(paths)?;
-            let p = list.iter_mut().find(|p| p.id == *pid).with_context(|| format!("no provider {pid}"))?;
-            let mut m =
-                p.models.iter().find(|m| m.id == *model).cloned().unwrap_or(ModelConfig { id: model.clone(), ..Default::default() });
-            if let Some(c) = context {
-                m.context_tokens = *c;
-            }
-            if let Some(o) = max_output {
-                m.max_output_tokens = *o;
-            }
-            if let Some(t) = thinking {
-                m.thinking.format = serde_json::from_value(json!(t)).with_context(|| format!("no thinking format \"{t}\""))?;
-            }
-            p.models.retain(|x| x.id != *model);
-            p.models.push(m);
-            save_providers(paths, &list)?;
-            println!("{} Added {pid}|{model}", green("✓"));
+            let thinking = match thinking {
+                Some(t) => Some(serde_json::from_value(json!(t)).with_context(|| format!("no thinking format \"{t}\""))?),
+                None => None,
+            };
+            println!("{} {}", green("✓"), add_model(paths, pid, model, *context, *max_output, thinking)?);
         }
         ProvidersCmd::Models { id } => {
             let list = user_providers(paths)?;
@@ -1142,6 +1168,48 @@ fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_paths(text: &str) -> (tempfile::TempDir, Paths) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.settings_file(), text).unwrap();
+        (dir, paths)
+    }
+
+    #[test]
+    fn a_model_is_added_once_and_keeps_its_place() {
+        let (_dir, paths) = temp_paths(
+            "[[providers]]\nid = \"x\"\nbase_url = \"https://x.test/v1\"\nmodels = [{ id = \"a\", context_tokens = 5 }, { id = \"b\" }]\n",
+        );
+        let ids = || user_providers(&paths).unwrap()[0].models.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        assert_eq!(add_model(&paths, "x", "c", Some(10), None, None).unwrap(), "Added x|c");
+        assert_eq!(add_model(&paths, "x", "c", Some(10), None, None).unwrap(), "x|c is already added");
+        assert_eq!(add_model(&paths, "x", "a", None, None, None).unwrap(), "x|a is already added");
+        assert_eq!(add_model(&paths, "x", "a", Some(9), None, None).unwrap(), "Updated x|a");
+        assert_eq!(ids(), ["a", "b", "c"]);
+        assert_eq!(user_providers(&paths).unwrap()[0].models[0].context_tokens, 9);
+        assert!(add_model(&paths, "none", "a", None, None, None).is_err());
+    }
+
+    #[test]
+    fn removing_a_provider_clears_the_default_model_that_names_it() {
+        let file = |model: &str| {
+            format!(
+                "model = \"{model}\"\ntone = \"kept\"\n\n[[providers]]\nid = \"cf\"\nbase_url = \"https://x.test/v1\"\n\n[[providers]]\nid = \"cf--own\"\nbase_url = \"https://y.test/v1\"\n"
+            )
+        };
+        for (model, cleared) in
+            [("cf|m", true), ("cf--custom-heabsy|custom-heabsy/m", true), ("cf--own|m", false), ("cfx|m", false), ("other|m", false)]
+        {
+            let (_dir, paths) = temp_paths(&file(model));
+            assert_eq!(remove_provider(&paths, "cf").unwrap(), Some(cleared.then(|| model.to_string())), "{model}");
+            let now = user_file_value(&paths).unwrap();
+            assert_eq!(now.get("model").and_then(Value::as_str), (!cleared).then_some(model), "{model}");
+            assert_eq!(now["tone"], "kept");
+            assert_eq!(remove_provider(&paths, "cf").unwrap(), None, "it is gone");
+        }
+    }
 
     #[test]
     fn the_access_check_names_the_missing_permission() {

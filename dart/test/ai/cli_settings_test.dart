@@ -263,6 +263,31 @@ void main() {
       expect(((doc['providers'] as List).first as Map)['api_key_env'], 'ROUTER_TEST_KEY');
     });
 
+    test('removing a provider clears the default model that names it, and no other', () {
+      for (final (model, cleared) in const [
+        ('cf|m', true),
+        ('cf--custom-heabsy|custom-heabsy/m', true),
+        ('cf--own|m', false),
+        ('cfx|m', false),
+        ('other|m', false),
+      ]) {
+        final settings = CliSettings.parse('''
+model = "$model"
+
+[[providers]]
+id = "cf"
+base_url = "https://x.example/v1"
+
+[[providers]]
+id = "cf--own"
+base_url = "https://y.example/v1"
+''');
+        settings.removeProvider('cf');
+        expect(settings.model, cleared ? isNull : model, reason: model);
+        expect(settings.providerIds, ['cf--own']);
+      }
+    });
+
     test("a provider without an id or a base URL, or with the device model's id, is not taken", () {
       final settings = CliSettings.parse('''
 [[providers]]

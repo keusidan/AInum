@@ -81,7 +81,7 @@ fn banner(c: &Controller) {
     let mode = c.perms.mode;
     println!("{} {}  {} {}  {} {}", muted("Model"), c.settings.model, muted("Mode"), mode_badge(mode), muted("Folder"), c.cwd.display());
     if c.settings.model.starts_with("demo|") {
-        println!("{}", faint("This is the demo model. Connect a real model with `ainum providers add --preset openrouter` or similar."));
+        println!("{}", faint("This is the demo model. Connect a real model with `ainum providers add --id <id> --url <address>`."));
     }
     if !c.instructions.is_empty() {
         let names: Vec<String> = c.instructions.iter().map(|(p, _)| tools::shown_path(&c.cwd, p)).collect();

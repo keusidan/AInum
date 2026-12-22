@@ -755,23 +755,6 @@ pub fn provider_message(body: &str, max: usize) -> Option<String> {
     Some(if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) })
 }
 
-/// Ready-made OpenAI-compatible provider presets.
-pub fn presets() -> Vec<ProviderConfig> {
-    let p =
-        |id: &str, name: &str, url: &str| ProviderConfig { id: id.into(), name: name.into(), base_url: url.into(), ..Default::default() };
-    vec![
-        p("openai", "OpenAI", "https://api.openai.com/v1"),
-        p("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
-        p("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
-        p("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
-        p("zai", "Z.ai", "https://api.z.ai/api/paas/v4"),
-        p("groq", "Groq", "https://api.groq.com/openai/v1"),
-        p("mistral", "Mistral", "https://api.mistral.ai/v1"),
-        p("ollama", "Ollama（この端末）", "http://127.0.0.1:11434/v1"),
-        p("llamacpp", "llama.cpp server（この端末）", "http://127.0.0.1:8080/v1"),
-    ]
-}
-
 /// Whether a key sent to `[url]` would travel in the clear (http to a host outside the house).
 pub fn sends_secrets_in_the_clear(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url.trim()) else { return false };

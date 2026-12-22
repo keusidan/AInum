@@ -225,6 +225,20 @@ pub fn persist(path: &Path, key: &str, value: Value) -> Result<()> {
         }
         slot = map.entry(part.to_string()).or_insert_with(|| Value::Object(Default::default()));
     }
+    write_checked(path, key, doc)
+}
+
+/// Removes the top-level [key] from the file, so its default applies (nothing happens when it is not there).
+pub fn unset(path: &Path, key: &str) -> Result<()> {
+    let Some(mut doc) = read_toml(path)? else { return Ok(()) };
+    if doc.as_object_mut().and_then(|map| map.remove(key)).is_none() {
+        return Ok(());
+    }
+    write_checked(path, key, doc)
+}
+
+/// Writes [doc] to the file after checking that it still reads as settings; [key] is what was changed.
+fn write_checked(path: &Path, key: &str, doc: Value) -> Result<()> {
     // check that the whole file still reads
     let mut check = serde_json::to_value(Settings::default())?;
     merge(&mut check, doc.clone());

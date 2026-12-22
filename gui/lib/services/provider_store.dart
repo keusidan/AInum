@@ -617,6 +617,9 @@ class ProviderStore extends ChangeNotifier {
     notifyListeners();
     await _persistList();
     await _writeCli((doc) => doc.removeProvider(id));
+    // the file's default model went with it: the same one named there again later is a new choice
+    final named = FallbackRule.parseRef(_prefs.getString(_cliModelKey) ?? '')?.$1;
+    if (gone.contains(named)) await _prefs.remove(_cliModelKey);
     await _persistActive();
     final bridge = _cliKeys;
     if (bridge != null) await bridge.remove(id);

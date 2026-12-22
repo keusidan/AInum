@@ -129,8 +129,8 @@ void main() {
     }
   });
 
-  test('presets_parity', () {
-    final v = _readSpec(['presets.json']) as Map<String, Object?>;
+  test('provider_defaults_parity', () {
+    final v = _readSpec(['provider_defaults.json']) as Map<String, Object?>;
     final defaults = (v['defaults']! as Map).cast<String, Object?>();
     const probe = ProviderConfig(
       id: 'probe',
@@ -138,29 +138,13 @@ void main() {
       baseUrl: 'https://probe.example/v1',
     );
 
-    expect(ProviderPresets.defaultApiKeyEnv, defaults['api_key_env']);
+    expect(ProviderDefaults.defaultApiKeyEnv, defaults['api_key_env']);
     expect(probe.models.length, (defaults['models']! as List).length);
-    expect(ProviderPresets.defaultToolStyle.name, defaults['tool_mode']);
+    expect(ProviderDefaults.defaultToolStyle.name, defaults['tool_mode']);
     expect(probe.supportsTools, defaults['supports_tools']);
     expect(probe.promptCache, defaults['prompt_cache']);
     expect(probe.promptCacheField, defaults['prompt_cache_field']);
-    expect(ProviderPresets.defaultStreamUsage, defaults['stream_usage']);
-
-    final specPresets = (v['presets']! as List).cast<Map<String, Object?>>();
-    final codePresets = ProviderPresets.all;
-    expect(codePresets.length, specPresets.length);
-
-    for (var i = 0; i < specPresets.length; i++) {
-      final sp = specPresets[i];
-      final cp = codePresets[i];
-      expect(cp.id, sp['id']);
-      expect(cp.label, sp['name']);
-      expect(cp.baseUrl, sp['base_url']);
-      final uri = Uri.tryParse(cp.baseUrl);
-      expect(uri, isNotNull, reason: 'preset ${cp.id} baseUrl must parse');
-      expect(uri!.scheme, anyOf('http', 'https'));
-      expect(uri.host, isNotEmpty);
-    }
+    expect(ProviderDefaults.defaultStreamUsage, defaults['stream_usage']);
   });
 
   test('settings_policy_parity', () {

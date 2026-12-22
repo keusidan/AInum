@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "defaults": {
+    "api_key_env": "",
+    "models": [],
+    "tool_mode": "auto",
+    "supports_tools": true,
+    "prompt_cache": false,
+    "prompt_cache_field": "prompt_cache_key",
+    "stream_usage": true
+  }
+}

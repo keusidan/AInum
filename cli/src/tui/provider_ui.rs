@@ -48,7 +48,7 @@ impl Field {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormKind {
-    AddProvider { preset: Option<String> },
+    AddProvider,
     EditProvider { id: String },
     SetKey { id: String },
     AddModel { provider: String },
@@ -80,20 +80,19 @@ pub enum FormOut {
 }
 
 impl Form {
-    pub fn add_provider(preset: Option<&ProviderConfig>) -> Form {
-        let (id, url) = preset.map(|p| (p.id.as_str(), p.base_url.as_str())).unwrap_or(("", ""));
+    pub fn add_provider() -> Form {
         Form {
             title: "Add a provider".into(),
-            kind: FormKind::AddProvider { preset: preset.map(|p| p.id.clone()) },
+            kind: FormKind::AddProvider,
             fields: vec![
-                Field::new("ID", id).hint("lowercase letters, digits and - _ ."),
-                Field::new("URL", url).hint("e.g. https://openrouter.ai/api/v1 (OpenAI-compatible)"),
+                Field::new("ID", "").hint("lowercase letters, digits and - _ ."),
+                Field::new("URL", "").hint("e.g. https://openrouter.ai/api/v1 (OpenAI-compatible)"),
                 Field::new("API key", "")
                     .masked()
                     .optional()
                     .hint("Saved only in secrets.json on this machine. May be empty for a local server"),
             ],
-            focus: if preset.is_some() { 2 } else { 0 },
+            focus: 0,
             error: None,
         }
     }
@@ -192,7 +191,7 @@ impl Form {
             Ok(())
         };
         match &self.kind {
-            FormKind::AddProvider { preset } => {
+            FormKind::AddProvider => {
                 let id = v(0).to_lowercase();
                 if !crate::secrets::valid_id(&id) {
                     return Err("Use only lowercase letters, digits and - _ . in the ID".into());
@@ -202,16 +201,13 @@ impl Form {
                 }
                 let url = v(1);
                 url_ok(&url)?;
-                let mut p =
-                    preset.as_ref().and_then(|pid| crate::presets::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
-                p.id = id.clone();
-                p.base_url = url.clone();
+                let p = ProviderConfig { id: id.clone(), base_url: url.clone(), ..Default::default() };
                 let problems = p.problems();
                 if !problems.is_empty() {
                     return Err(problems.join(" / "));
                 }
                 let key = v(2);
-                Ok(Effect::AddProvider { preset: preset.clone(), id, url, key: Secret::new(key) })
+                Ok(Effect::AddProvider { id, url, key: Secret::new(key) })
             }
             FormKind::EditProvider { id } => {
                 let url = v(0);
@@ -298,7 +294,6 @@ impl Form {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelAdd {
-    Use(String),
     Add { provider: String, model: String, context: Option<u64>, max_output: Option<u64> },
     Manual,
 }
@@ -306,7 +301,6 @@ pub enum ModelAdd {
 enum PMode {
     List(ListPicker<String>),
     Models { pid: String, picker: ListPicker<ModelAdd> },
-    Presets(ListPicker<Option<String>>),
     Form(Form),
 }
 
@@ -352,42 +346,29 @@ fn provider_rows(ctx: &Ctx) -> Vec<Item<String>> {
 
 fn list_picker(ctx: &Ctx) -> ListPicker<String> {
     let mut p = ListPicker::new("Providers", FilterMode::OnSlash, provider_rows(ctx))
-        .hint("/ filter · Ctrl+T test · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter models · Esc");
+        .hint("/ filter · Ctrl+T test · Ctrl+K key · Ctrl+E URL · Ctrl+A add · Ctrl+D delete · Enter add models · Esc");
     p.empty = "No providers (Ctrl+A to add)".into();
     p
 }
 
+/// The models of [pid] that can still be added: the ones it has are chosen with /model.
 fn models_picker(pid: &str, ctx: &Ctx) -> ListPicker<ModelAdd> {
+    // the models of a gateway are held by the providers split from it
+    let added = |id: &str| {
+        ctx.snap.providers.iter().any(|p| (p.id == pid || (p.derived && p.key_id == pid)) && p.models.iter().any(|m| m.id == id))
+    };
     let mut items: Vec<Item<ModelAdd>> = vec![];
-    let provider = ctx.snap.providers.iter().find(|p| p.id == pid);
-    if let Some(p) = provider {
-        for m in &p.models {
-            let mut it = Item::new(ModelAdd::Use(format!("{}|{}", p.id, m.id)), m.id.clone()).badge("✓ added", Token::Green);
-            if m.context > 0 {
-                it = it.detail(format!("context {}", tokens(m.context as u64)));
-            }
-            if format!("{}|{}", p.id, m.id) == ctx.snap.model {
-                it = it.badge("● in use", Token::Accent);
-            }
-            items.push(it);
+    for (id, c, o) in ctx.remote.get(pid).into_iter().flatten().filter(|(id, _, _)| !added(id)) {
+        let mut it = Item::new(ModelAdd::Add { provider: pid.into(), model: id.clone(), context: *c, max_output: *o }, id.clone());
+        if let Some(c) = c {
+            it = it.detail(format!("context {}", tokens(*c)));
         }
-        for (id, c, o) in ctx.remote.get(pid).into_iter().flatten() {
-            if p.models.iter().any(|m| m.id == *id) {
-                continue;
-            }
-            let mut it = Item::new(ModelAdd::Add { provider: pid.into(), model: id.clone(), context: *c, max_output: *o }, id.clone())
-                .badge("+ Enter to add", Token::Accent)
-                .dim(true);
-            if let Some(c) = c {
-                it = it.detail(format!("context {}", tokens(*c)));
-            }
-            items.push(it);
-        }
+        items.push(it);
     }
     items.push(Item::new(ModelAdd::Manual, "+ Enter a model ID to add…").dim(true));
-    let mut p = ListPicker::new(format!("Models of {pid}"), FilterMode::Always, items)
-        .hint("Type to filter · Enter use or add · Esc (lists are fetched in /model, Ctrl+R)");
-    p.empty = "No models (fetch the lists with Ctrl+R in /model)".into();
+    let mut p = ListPicker::new(format!("Add models to {pid}"), FilterMode::Always, items)
+        .hint("Type to filter · Enter add · Esc (added models are in /model; Ctrl+R there fetches the lists)");
+    p.empty = "No models to add (fetch the lists with Ctrl+R in /model)".into();
     p
 }
 
@@ -396,10 +377,10 @@ impl ProviderOverlay {
         ProviderOverlay { mode: PMode::List(list_picker(ctx)), message: None, pending_delete: None }
     }
 
-    /// Straight to adding a provider (the preset list).
+    /// Straight to adding a provider (its form).
     pub fn add(ctx: &Ctx) -> ProviderOverlay {
         let mut o = ProviderOverlay::new(ctx);
-        o.mode = PMode::Presets(presets_picker());
+        o.mode = PMode::Form(Form::add_provider());
         o
     }
 
@@ -462,19 +443,6 @@ impl ProviderOverlay {
                     }
                 },
             },
-            PMode::Presets(p) => match p.handle_key(key) {
-                PickerKey::Close => {
-                    self.mode = PMode::List(list_picker(ctx));
-                    Out::stay()
-                }
-                PickerKey::Select => {
-                    let sel = p.selected().map(|i| i.value.clone());
-                    let preset = sel.flatten().and_then(|id| crate::presets::presets().into_iter().find(|p| p.id == id));
-                    self.mode = PMode::Form(Form::add_provider(preset.as_ref()));
-                    Out::stay()
-                }
-                _ => Out::stay(),
-            },
             PMode::Models { pid, picker } => {
                 let pid = pid.clone();
                 match picker.handle_key(key) {
@@ -483,10 +451,6 @@ impl ProviderOverlay {
                         Out::stay()
                     }
                     PickerKey::Select => match picker.selected().map(|i| i.value.clone()) {
-                        Some(ModelAdd::Use(_)) if ctx.busy => Out::message("The model cannot be changed while a reply is running"),
-                        Some(ModelAdd::Use(r)) => {
-                            Out { close: true, effects: vec![Effect::SetModel { model: r, save: false }], ..Out::default() }
-                        }
                         Some(ModelAdd::Add { provider, model, context, max_output }) => {
                             self.message = Some((format!("Adding {model}…"), false));
                             Out::effect(Effect::AddModel { provider, model, context, max_output })
@@ -515,7 +479,7 @@ impl ProviderOverlay {
                     }
                     PickerKey::Other(k) => match (action_char(&k), sel) {
                         (Some('a'), _) => {
-                            self.mode = PMode::Presets(presets_picker());
+                            self.mode = PMode::Form(Form::add_provider());
                             Out::stay()
                         }
                         (Some('t' | 'k' | 'e'), Some(_)) if is_demo => Out::message("The demo provider cannot be configured"),
@@ -563,7 +527,6 @@ impl ProviderOverlay {
         // the message sits on the line above the hint, inside the box
         match &mut self.mode {
             PMode::Form(form) => form.draw(f, area, styles),
-            PMode::Presets(p) => p.draw(f, area, styles),
             PMode::Models { picker, .. } => picker.draw(f, area, styles),
             PMode::List(p) => {
                 p.draw(f, area, styles);
@@ -587,15 +550,6 @@ impl ProviderOverlay {
             _ => None,
         }
     }
-}
-
-fn presets_picker() -> ListPicker<Option<String>> {
-    let mut items: Vec<Item<Option<String>>> = crate::presets::presets()
-        .into_iter()
-        .map(|p| Item::new(Some(p.id.clone()), p.id.clone()).detail(p.name.clone()).search(p.base_url))
-        .collect();
-    items.push(Item::new(None, "Custom (enter a URL)").dim(true));
-    ListPicker::new("Add a provider", FilterMode::Always, items).hint("Type to filter · Enter choose · Esc back")
 }
 
 impl From<ProviderOverlay> for Overlay {
@@ -673,7 +627,7 @@ mod tests {
             o.handle_key(key(KeyCode::Esc), ctx);
             assert!(o.in_form().is_none());
             o.handle_key(key(KeyCode::Char('a')), ctx);
-            assert!(matches!(o.mode, PMode::Presets(_)));
+            assert!(o.in_form().is_some_and(|f| f.kind == FormKind::AddProvider));
         });
     }
 
@@ -695,7 +649,7 @@ mod tests {
             assert!(o.message.as_ref().is_some_and(|(m, _)| m.contains("Press Ctrl+D again")));
             assert_eq!(o.handle_key(ctrl('d'), ctx).effects, vec![Effect::RemoveProvider("or".into())]);
             o.handle_key(ctrl('a'), ctx);
-            assert!(matches!(o.mode, PMode::Presets(_)));
+            assert!(o.in_form().is_some_and(|f| f.kind == FormKind::AddProvider));
         });
     }
 
@@ -797,19 +751,20 @@ mod tests {
     }
 
     #[test]
-    fn adding_a_provider_from_a_preset_asks_only_for_the_key_and_validates_the_rest() {
+    fn adding_a_provider_asks_for_its_id_url_and_key_and_validates_them() {
         let s = snap();
         run(&s, &HashMap::new(), &RemoteModels::new(), |ctx| {
-            let preset = crate::presets::presets().into_iter().next().unwrap();
-            let mut f = Form::add_provider(Some(&preset));
-            assert_eq!(f.focus, 2, "the key is the one thing left to fill");
+            let mut f = Form::add_provider();
+            assert_eq!(f.focus, 0);
+            f.fields[0].value = "openrouter".into();
+            f.fields[1].value = "https://openrouter.ai/api/v1".into();
+            f.focus = 2;
             f.paste("secret-key-value");
-            let Ok(Effect::AddProvider { preset: p, id, key, .. }) = f.submit(ctx) else { panic!("{:?}", f.submit(ctx)) };
-            assert_eq!(p.as_deref(), Some(preset.id.as_str()));
-            assert_eq!(id, preset.id);
+            let Ok(Effect::AddProvider { id, url, key }) = f.submit(ctx) else { panic!("{:?}", f.submit(ctx)) };
+            assert_eq!((id.as_str(), url.as_str()), ("openrouter", "https://openrouter.ai/api/v1"));
             assert_eq!(key.expose(), "secret-key-value");
             // a bad id, a taken id and a bad URL
-            let mut bad = Form::add_provider(None);
+            let mut bad = Form::add_provider();
             bad.fields[0].value = "Bad Id!".into();
             bad.fields[1].value = "https://x.test/v1".into();
             assert!(bad.submit(ctx).is_err());
@@ -837,8 +792,7 @@ mod tests {
             o.handle_key(key(KeyCode::Enter), ctx); // the models of "or"
             let PMode::Models { picker, .. } = &o.mode else { panic!("not the models view") };
             let labels: Vec<&str> = picker.items().iter().map(|i| i.label.as_str()).collect();
-            assert_eq!(labels, vec!["a/b", "new/model", "+ Enter a model ID to add…"]);
-            o.handle_key(key(KeyCode::Down), ctx);
+            assert_eq!(labels, vec!["new/model", "+ Enter a model ID to add…"], "a/b is already added");
             let out = o.handle_key(key(KeyCode::Enter), ctx);
             assert_eq!(
                 out.effects,
@@ -852,6 +806,35 @@ mod tests {
             assert_eq!(
                 f.submit(ctx).unwrap(),
                 Effect::AddModel { provider: "or".into(), model: "x/y".into(), context: Some(4096), max_output: None }
+            );
+        });
+    }
+
+    #[test]
+    fn a_model_of_a_gateway_that_was_added_is_not_offered_again() {
+        let mut s = snap();
+        s.providers[0].id = "cf".into();
+        s.providers[0].key_id = "cf".into();
+        s.providers[0].models.clear();
+        s.providers.push(ProviderInfo {
+            id: "cf--custom-heabsy".into(),
+            key_id: "cf".into(),
+            derived: true,
+            split_prefix: "custom-heabsy/".into(),
+            models: vec![ModelInfo { id: "custom-heabsy/m".into(), name: "m".into(), context: 0, max_output: 0 }],
+            ..ProviderInfo::default()
+        });
+        let mut remote = RemoteModels::new();
+        remote.insert("cf".into(), vec![("custom-heabsy/m".into(), None, None), ("custom-heabsy/n".into(), None, None)]);
+        run(&s, &HashMap::new(), &remote, |ctx| {
+            let picker = models_picker("cf", ctx);
+            let values: Vec<ModelAdd> = picker.items().iter().map(|i| i.value.clone()).collect();
+            assert_eq!(
+                values,
+                vec![
+                    ModelAdd::Add { provider: "cf".into(), model: "custom-heabsy/n".into(), context: None, max_output: None },
+                    ModelAdd::Manual,
+                ]
             );
         });
     }

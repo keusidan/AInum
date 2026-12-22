@@ -137,7 +137,7 @@ pub fn load_extras(settings: &Settings, paths: &Paths, cwd: &Path, session: &Ses
 }
 
 /// What the demo model says: it answers without any network and tells how to connect a real model.
-const DEMO_REPLY: &str = "This is a reply from the demo model (no network is used).\n\nTo connect a real model:\n\n1. `ainum providers add --preset openrouter` (for other providers, see `ainum providers presets`)\n2. `ainum secrets set openrouter` (the key is entered without showing it on screen)\n3. `ainum config set model \"openrouter|<model name>\"`\n\nIn the full-screen view, you can also set this up with Ctrl+L or /provider.";
+const DEMO_REPLY: &str = "This is a reply from the demo model (no network is used).\n\nTo connect a real model:\n\n1. `ainum providers add --id openrouter --url https://openrouter.ai/api/v1` (any OpenAI-compatible address works)\n2. `ainum secrets set openrouter` (the key is entered without showing it on screen)\n3. `ainum config set model \"openrouter|<model name>\"`\n\nIn the full-screen view, you can also set this up with Ctrl+L or /provider.";
 
 /// The demo model's reply, sent through the same events as a real one (no request is made).
 fn demo_completion(on_event: &mut (dyn FnMut(StreamEvent) + Send)) -> llm::Completion {

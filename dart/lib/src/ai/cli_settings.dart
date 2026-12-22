@@ -230,9 +230,12 @@ class CliSettings {
     _doc['providers'] = tables;
   }
 
-  /// Removes the provider [id] from the file (nothing happens when it is not there).
+  /// Removes the provider [id] from the file (nothing happens when it is not there). A default model that names
+  /// it, or a provider split from it, goes with it: no other model is chosen in its place.
   void removeProvider(String id) {
     if (_doc['providers'] is! List) return;
+    final named = FallbackRule.parseRef(model ?? '')?.$1;
+    if (named == id || (named != null && named.startsWith('$id--') && !providerIds.contains(named))) model = null;
     _doc['providers'] = [
       for (final t in _doc['providers'] as List)
         if (!(t is Map && t['id'] == id)) t,

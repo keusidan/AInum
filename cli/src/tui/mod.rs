@@ -176,17 +176,14 @@ fn list_files(cwd: PathBuf) -> Vec<String> {
 /// Provider changes made in the screen go to the same files the commands use; the key goes only to
 /// the secret store. Returns what to tell the user.
 fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
-    use crate::provider::ModelConfig;
     use crate::secrets::SecretStore;
     match e {
-        Effect::AddProvider { preset, id, url, key } => {
+        Effect::AddProvider { id, url, key } => {
             let mut list = crate::cli::user_providers(paths)?;
             if list.iter().any(|p| p.id == id) {
                 anyhow::bail!("{id} already exists");
             }
-            let mut p = preset.as_ref().and_then(|pid| crate::presets::presets().into_iter().find(|p| p.id == *pid)).unwrap_or_default();
-            p.id = id.clone();
-            p.base_url = url;
+            let p = crate::provider::ProviderConfig { id: id.clone(), base_url: url, ..Default::default() };
             let problems = p.problems();
             if !problems.is_empty() {
                 anyhow::bail!("{}", problems.join(" / "));
@@ -226,31 +223,20 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
             Ok(format!("Updated provider {id}"))
         }
         Effect::RemoveProvider(id) => {
-            let mut list = crate::cli::user_providers(paths)?;
-            let before = list.len();
-            list.retain(|p| p.id != id);
-            if list.len() == before {
+            let Some(lost) = crate::cli::remove_provider(paths, &id)? else {
                 anyhow::bail!("{id} is not in the user settings file (only providers there can be deleted)");
-            }
-            crate::cli::save_providers(paths, &list)?;
+            };
             let mut store = SecretStore::load(paths.secrets_file());
             let key = store.remove(&id)?;
-            Ok(if key { format!("Deleted provider {id} and its key") } else { format!("Deleted provider {id}") })
+            let mut said = if key { format!("Deleted provider {id} and its key") } else { format!("Deleted provider {id}") };
+            if let Some(model) = lost {
+                said = format!("{said}\n{}", crate::cli::cleared_model(&model));
+            }
+            Ok(said)
         }
         Effect::AddModel { provider: pid, model, context, max_output } => {
-            let mut list = crate::cli::user_providers(paths)?;
-            let p = list.iter_mut().find(|p| p.id == pid).with_context(|| format!("{pid} is not in the user settings file"))?;
-            let mut m = p.models.iter().find(|m| m.id == model).cloned().unwrap_or(ModelConfig { id: model.clone(), ..Default::default() });
-            if let Some(c) = context {
-                m.context_tokens = c as _;
-            }
-            if let Some(o) = max_output {
-                m.max_output_tokens = o as _;
-            }
-            p.models.retain(|x| x.id != model);
-            p.models.push(m);
-            crate::cli::save_providers(paths, &list)?;
-            Ok(format!("Added {pid}|{model}"))
+            let tokens = |n: Option<u64>| n.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            crate::cli::add_model(paths, &pid, &model, tokens(context), tokens(max_output), None)
         }
         _ => Ok(String::new()),
     }
@@ -259,7 +245,7 @@ fn provider_change(paths: &Paths, e: Effect) -> Result<String> {
 fn start_probe(tx: UnboundedSender<AppEvent>, paths: &Paths, cwd: &std::path::Path, id: &str) {
     use crate::secrets::SecretStore;
     let list = settings::load(paths, cwd).map(|l| l.settings.providers).unwrap_or_default();
-    let found = list.into_iter().chain(crate::presets::presets()).find(|p| p.id == id);
+    let found = list.into_iter().find(|p| p.id == id);
     let Some(p) = found else {
         let _ = tx.send(AppEvent::Probe { id: id.into(), result: Err("This provider was not found".into()) });
         return;
@@ -562,12 +548,8 @@ mod tests {
     fn a_provider_added_in_the_screen_can_be_deleted_with_its_key() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
-        let add = Effect::AddProvider {
-            preset: None,
-            id: "mine".into(),
-            url: "https://x.test/v1".into(),
-            key: crate::tui::effect::Secret::new("sk-test-1"),
-        };
+        let add =
+            Effect::AddProvider { id: "mine".into(), url: "https://x.test/v1".into(), key: crate::tui::effect::Secret::new("sk-test-1") };
         provider_change(&paths, add).unwrap();
         assert!(crate::cli::user_providers(&paths).unwrap().iter().any(|p| p.id == "mine"));
         assert!(crate::secrets::SecretStore::load(paths.secrets_file()).items.contains_key("mine"));

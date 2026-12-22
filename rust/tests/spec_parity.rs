@@ -91,8 +91,8 @@ fn agents_parity() {
 }
 
 #[test]
-fn presets_parity() {
-    let v = read_spec("presets.json");
+fn provider_defaults_parity() {
+    let v = read_spec("provider_defaults.json");
     let defaults = &v["defaults"];
     let d = ProviderConfig::default();
     assert_eq!(defaults["api_key_env"].as_str(), Some(d.api_key_env.as_str()));
@@ -102,16 +102,6 @@ fn presets_parity() {
     assert_eq!(defaults["prompt_cache"].as_bool(), Some(d.prompt_cache));
     assert_eq!(defaults["prompt_cache_field"].as_str(), Some(d.prompt_cache_field.as_str()));
     assert_eq!(defaults["stream_usage"].as_bool(), Some(d.stream_usage));
-
-    let spec_presets = v["presets"].as_array().unwrap();
-    let code_presets = provider::presets();
-    assert_eq!(spec_presets.len(), code_presets.len());
-    for (sp, cp) in spec_presets.iter().zip(code_presets.iter()) {
-        assert_eq!(sp["id"].as_str(), Some(cp.id.as_str()));
-        assert_eq!(sp["name"].as_str(), Some(cp.name.as_str()));
-        assert_eq!(sp["base_url"].as_str(), Some(cp.base_url.as_str()));
-        assert_eq!(cp.problems(), Vec::<String>::new(), "preset {} should be valid", cp.id);
-    }
 }
 
 #[test]

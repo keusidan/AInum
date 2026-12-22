@@ -58,7 +58,6 @@ pub enum Effect {
     /// the model screen's Ctrl+R: read every provider's model list again
     RefetchModelLists,
     AddProvider {
-        preset: Option<String>,
         id: String,
         url: String,
         key: Secret,
@@ -104,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_secret_never_prints_its_value() {
-        let e = Effect::AddProvider { preset: None, id: "p".into(), url: "https://x.test/v1".into(), key: Secret::new("sk-very-secret") };
+        let e = Effect::AddProvider { id: "p".into(), url: "https://x.test/v1".into(), key: Secret::new("sk-very-secret") };
         let shown = format!("{e:?} {:?}", Secret::new("sk-very-secret"));
         assert!(!shown.contains("sk-very-secret"), "{shown}");
         assert!(shown.contains("***"));

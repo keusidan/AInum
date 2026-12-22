@@ -15,7 +15,6 @@ pub mod hooks;
 pub mod markdown;
 pub mod mcp;
 pub mod permissions;
-pub mod presets;
 pub mod repl;
 pub mod reply_log;
 pub mod rpc_ui;

@@ -244,6 +244,11 @@ void main() {
 
       await store.remove('gui');
       expect(fileNow().providerIds, ['cli']);
+      expect(fileNow().model, isNull, reason: 'the default model named the removed provider');
+      expect(store.isCloud, isFalse, reason: 'no other model is chosen in its place');
+      file.file.writeAsStringSync(_cliFile.replaceFirst('"cli|m1"', '"gui|g1"').replaceFirst('id = "cli"', 'id = "gui"').replaceFirst('id = "m1"', 'id = "g1"'));
+      await store.reloadFromCli();
+      expect(store.activeId, 'gui', reason: 'named again in the file: chosen again');
     });
 
     test("the device model's local API goes into the file for the command line, and the app does not list it", () async {

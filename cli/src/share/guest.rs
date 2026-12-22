@@ -393,9 +393,7 @@ pub async fn leave(paths: &Paths, which: Option<&str>) -> Result<String> {
         let _ = record.http(&settings).send(&c.cancel_request(&SystemClock, &record.request_id)).await;
     }
     if !record.provider_id.is_empty() {
-        let mut list = crate::cli::user_providers(paths)?;
-        list.retain(|p| p.id != record.provider_id);
-        crate::cli::save_providers(paths, &list)?;
+        crate::cli::remove_provider(paths, &record.provider_id)?;
         store.items.remove(&record.provider_id);
     }
     store.items.remove(&seed_secret_id(&record.owner_id));

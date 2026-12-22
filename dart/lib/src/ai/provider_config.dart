@@ -608,8 +608,8 @@ abstract final class ProviderList {
   }
 }
 
-/// Built-in OpenAI-compatible provider presets and defaults matching `spec/presets.json`.
-abstract final class ProviderPresets {
+/// The defaults of a provider's fields, matching `spec/provider_defaults.json`.
+abstract final class ProviderDefaults {
   static const defaultApiKeyEnv = '';
   static const defaultModels = <ModelConfig>[];
   static const defaultToolStyle = ToolStyle.auto;
@@ -617,59 +617,4 @@ abstract final class ProviderPresets {
   static const defaultPromptCache = false;
   static const defaultPromptCacheField = ProviderConfig.defaultPromptCacheField;
   static const defaultStreamUsage = true;
-
-  static const List<ProviderConfig> all = [
-    ProviderConfig(
-      id: 'openai',
-      label: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-    ),
-    ProviderConfig(
-      id: 'openrouter',
-      label: 'OpenRouter',
-      baseUrl: 'https://openrouter.ai/api/v1',
-    ),
-    ProviderConfig(
-      id: 'deepseek',
-      label: 'DeepSeek',
-      baseUrl: 'https://api.deepseek.com/v1',
-    ),
-    ProviderConfig(
-      id: 'gemini',
-      label: 'Gemini',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    ),
-    ProviderConfig(
-      id: 'zai',
-      label: 'Z.ai',
-      baseUrl: 'https://api.z.ai/api/paas/v4',
-    ),
-    ProviderConfig(
-      id: 'groq',
-      label: 'Groq',
-      baseUrl: 'https://api.groq.com/openai/v1',
-    ),
-    ProviderConfig(
-      id: 'mistral',
-      label: 'Mistral',
-      baseUrl: 'https://api.mistral.ai/v1',
-    ),
-    ProviderConfig(
-      id: 'ollama',
-      label: 'Ollama（この端末）',
-      baseUrl: 'http://127.0.0.1:11434/v1',
-    ),
-    ProviderConfig(
-      id: 'llamacpp',
-      label: 'llama.cpp server（この端末）',
-      baseUrl: 'http://127.0.0.1:8080/v1',
-    ),
-  ];
-
-  static ProviderConfig? byId(String id) {
-    for (final preset in all) {
-      if (preset.id == id) return preset;
-    }
-    return null;
-  }
 }
