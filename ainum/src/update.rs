@@ -435,7 +435,24 @@ pub(crate) async fn get_bytes(client: &reqwest::Client, url: &str, limit: usize,
 /// for that (403 or 429), the list is asked for again with the token of the `gh` command line, when
 /// `gh` is installed and signed in to github.com. The token only ever goes to api.github.com.
 async fn fetch_releases(client: &reqwest::Client, repo: &str) -> Result<Vec<Release>> {
-    fetch_releases_at(client, "https://api.github.com", repo, gh_token).await
+    // a test server never gets a sign-in
+    match test_server() {
+        Some(base) => fetch_releases_at(client, &base, repo, || None).await,
+        None => fetch_releases_at(client, "https://api.github.com", repo, gh_token).await,
+    }
+}
+
+/// `AINUM_RELEASES_URL`: a server on this computer that answers in GitHub's place, for the end-to-end checks
+/// (`ainum/tests/tmux_e2e.rs`). Only a loopback `http://` address is taken, so it cannot send updates elsewhere.
+pub(crate) fn test_server() -> Option<String> {
+    let v = std::env::var("AINUM_RELEASES_URL").ok()?;
+    loopback_base(&v)
+}
+
+fn loopback_base(v: &str) -> Option<String> {
+    let rest = v.trim().strip_prefix("http://")?;
+    let host = rest.split(['/', ':']).next()?;
+    (host == "127.0.0.1" || host == "localhost").then(|| v.trim().trim_end_matches('/').to_string())
 }
 
 async fn fetch_releases_at(client: &reqwest::Client, api: &str, repo: &str, token: impl Fn() -> Option<String>) -> Result<Vec<Release>> {
@@ -525,7 +542,10 @@ fn parse_gh_token(ok: bool, stdout: &[u8]) -> Option<String> {
 }
 
 pub(crate) fn download_url(repo: &str, tag: &str, asset: &str) -> String {
-    format!("https://github.com/{repo}/releases/download/{tag}/{asset}")
+    match test_server() {
+        Some(base) => format!("{base}/{repo}/releases/download/{tag}/{asset}"),
+        None => format!("https://github.com/{repo}/releases/download/{tag}/{asset}"),
+    }
 }
 
 // ---------------------------------------------------------------- the command
@@ -1002,6 +1022,15 @@ mod tests {
         assert!(parse_args(&args(&["--version", "latest"])).is_err());
         assert!(parse_args(&args(&["--nope"])).is_err());
         assert!(parse_args(&args(&["-h"])).unwrap().help);
+    }
+
+    #[test]
+    fn only_a_loopback_test_server_takes_githubs_place() {
+        assert_eq!(loopback_base("http://127.0.0.1:8080/").as_deref(), Some("http://127.0.0.1:8080"));
+        assert_eq!(loopback_base("http://localhost:1").as_deref(), Some("http://localhost:1"));
+        assert_eq!(loopback_base("https://127.0.0.1:1"), None);
+        assert_eq!(loopback_base("http://example.com"), None);
+        assert_eq!(loopback_base("http://127.0.0.1.example.com"), None);
     }
 
     #[test]
