@@ -2,7 +2,8 @@
 //! HOME), keys are sent and the screen is read back. `/update` is taken through to the end against a
 //! server on this computer that answers in GitHub's place (`AINUM_RELEASES_URL`): it installs a newer
 //! "release" and the session must start again on it. Skipped when tmux is not installed. With
-//! `AINUM_SCREENS_DIR` set, every screen read is kept there (`tmux-*.txt`).
+//! `AINUM_SCREENS_DIR` set, every screen read is kept there (`tmux-*.txt`, and `tmux-*.svg` with its
+//! colours, which scripts/check.sh turns into PNG).
 
 #![cfg(unix)]
 
@@ -12,6 +13,10 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+
+#[allow(dead_code)]
+#[path = "../examples/ansi2svg.rs"]
+mod ansi2svg;
 
 fn have_tmux() -> bool {
     Command::new("tmux").arg("-V").output().is_ok_and(|o| o.status.success())
@@ -45,6 +50,17 @@ impl Tmux {
         self.tmux(&["capture-pane", "-p", "-t", "t"])
     }
 
+    /// Keeps the screen as `tmux-<name>.txt` and, with its colours, `tmux-<name>.svg` in
+    /// `AINUM_SCREENS_DIR`, when it is set.
+    fn keep(&self, name: &str) {
+        let Some(dir) = std::env::var_os("AINUM_SCREENS_DIR") else { return };
+        let dir = PathBuf::from(dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(format!("tmux-{name}.txt")), self.screen());
+        let ansi = self.tmux(&["capture-pane", "-e", "-p", "-t", "t"]);
+        let _ = std::fs::write(dir.join(format!("tmux-{name}.svg")), ansi2svg::svg(&ansi2svg::parse(&ansi, 100, 30)));
+    }
+
     fn keys(&self, keys: &[&str]) {
         let mut a = vec!["send-keys", "-t", "t"];
         a.extend_from_slice(keys);
@@ -73,15 +89,6 @@ impl Drop for Tmux {
     }
 }
 
-/// Keeps [text] as `tmux-<name>.txt` in `AINUM_SCREENS_DIR`, when it is set.
-fn keep(name: &str, text: &str) {
-    if let Some(dir) = std::env::var_os("AINUM_SCREENS_DIR") {
-        let dir = PathBuf::from(dir);
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join(format!("tmux-{name}.txt")), text);
-    }
-}
-
 /// A copy of the built program in a folder of its own (an update replaces it there, not in target/).
 fn setup() -> (tempfile::TempDir, PathBuf, Vec<(&'static str, String)>) {
     let tmp = tempfile::tempdir().unwrap();
@@ -95,6 +102,7 @@ fn setup() -> (tempfile::TempDir, PathBuf, Vec<(&'static str, String)>) {
         ("HOME", home.clone()),
         ("AINUM_HOME", format!("{home}/ainum-home")),
         ("TERM", "xterm-256color".to_string()),
+        ("COLORTERM", "truecolor".to_string()),
         ("AINUM_SECRET_BACKEND", "file".to_string()),
         ("PATH", format!("{}:/usr/bin:/bin", bin.display())),
     ];
@@ -110,20 +118,20 @@ fn the_full_screen_shows_the_effort_and_ctrl_t_steps_it() {
     let (tmp, program, env) = setup();
     let t = Tmux::start(tmp.path(), &tmp.path().join("work"), &program, &env, &[]);
     let s = t.wait_for("Type a message", 20);
-    keep("start", &s);
+    t.keep("start");
     assert!(s.contains("effort high"), "{s}");
     t.keys(&["C-t"]);
-    let s = t.wait_for("effort max", 10);
-    keep("ctrl-t", &s);
+    t.wait_for("effort max", 10);
+    t.keep("ctrl-t");
     t.keys(&["/effort low", "Enter"]);
     let s = t.wait_for("effort low", 10);
-    keep("effort-low", &s);
+    t.keep("effort-low");
     // the key list of the status line ends on a whole key
     let status = s.lines().rev().find(|l| l.contains("effort low")).unwrap_or_default();
     assert!(!status.trim_end().ends_with('…'), "{status}");
     t.keys(&["C-l"]);
-    let s = t.wait_for("Ctrl+S save as default", 10);
-    keep("model", &s);
+    t.wait_for("Ctrl+S save as default", 10);
+    t.keep("model");
     t.keys(&["Escape"]);
 }
 
@@ -211,8 +219,8 @@ fn update_installs_the_new_version_and_the_session_starts_again_on_it() {
     let t = Tmux::start(tmp.path(), &tmp.path().join("work"), &program, &env, &[]);
     t.wait_for("Type a message", 20);
     t.keys(&["/update", "Enter"]);
-    let s = t.wait_for("NEW VERSION STARTED", 60);
-    keep("update-restart", &s);
+    t.wait_for("NEW VERSION STARTED", 60);
+    t.keep("update-restart");
     // the program file is now the new version
     let v = Command::new(&program).arg("--version").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&v.stdout).trim(), "ainum 99.0.0");
