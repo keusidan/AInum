@@ -431,7 +431,20 @@ pub fn status_line(app: &App, w: usize) -> Line<'static> {
         "? keys · Ctrl+P palette · Shift+Tab mode · Ctrl+T effort · Ctrl+B sidebar".to_string()
     };
     let room = w.saturating_sub(used + 2);
-    let right = truncate(&right_text, room);
+    // a key list loses whole keys from its end rather than being cut inside one
+    let right = if right_text.contains(" · ") && width(&right_text) > room {
+        let mut fit = String::new();
+        for part in right_text.split(" · ") {
+            let next = if fit.is_empty() { part.to_string() } else { format!("{fit} · {part}") };
+            if width(&next) > room {
+                break;
+            }
+            fit = next;
+        }
+        fit
+    } else {
+        truncate(&right_text, room)
+    };
     let tok = if app.quit_armed() || app.message().is_some() { Token::Amber } else { Token::Faint };
     let pad = w.saturating_sub(used + width(&right) + 1);
     left.push(Span::raw(" ".repeat(pad)));

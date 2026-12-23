@@ -13,7 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use super::style::Styles;
-use super::text::{fuzzy, truncate, width, wrap_plain};
+use super::text::{fuzzy, truncate, width};
 use crate::theme::Token;
 
 #[derive(Clone, Debug)]
@@ -84,6 +84,19 @@ pub fn action_char(k: &KeyEvent) -> Option<char> {
         KeyCode::Char(c) => Some(c.to_ascii_lowercase()),
         _ => None,
     }
+}
+
+/// [text] cut into lines of [w] columns wherever it reaches the edge (a name has no spaces to break at).
+fn hard_wrap(text: &str, w: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for ch in text.chars() {
+        let cw = width(&ch.to_string());
+        if width(out.last().unwrap()) + cw > w.max(1) {
+            out.push(String::new());
+        }
+        out.last_mut().unwrap().push(ch);
+    }
+    out
 }
 
 /// [label] shortened to [room] columns by taking out its middle (`head…tail`), and where a character of
@@ -383,7 +396,7 @@ impl<T> ListPicker<T> {
         // the selected row's whole name, when its row had to shorten it
         let full: Vec<String> = self
             .selected_cut_label(w)
-            .map(|l| wrap_plain(&l, w.saturating_sub(2)).into_iter().take(2).map(|s| format!("  {s}")).collect())
+            .map(|l| hard_wrap(&l, w.saturating_sub(2)).into_iter().take(3).map(|s| format!("  {s}")).collect())
             .unwrap_or_default();
         let rows = (inner.height as usize).saturating_sub(1 + hint.len() + full.len()).max(1);
         if self.selected < self.scroll {
@@ -584,7 +597,8 @@ mod tests {
         // the rows differ where the names do, at the end
         assert!(all.contains("abliterated") && all.contains("…"), "{all}");
         // the selected name is shown whole under the rows
-        assert!(all.contains("deepseek-v4.1-flash-1214-abliter") || all.contains("Cloudflare/deepseek-v4.1-flash-1214"), "{all}");
+        let joined: String = all.lines().map(|r| r.trim_matches(|c: char| c == '│' || c == ' ')).collect();
+        assert!(joined.contains(names[0]), "{all}");
         assert!(p.natural_width() > 40);
         let (shown, at) = middle_cut("abcdefghij", 7);
         assert_eq!(shown, "abc…hij");

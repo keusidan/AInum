@@ -402,7 +402,8 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
                 pid: p.key_id.clone(),
                 // a provider split from a gateway: its name and the model's short name
                 label: if p.derived {
-                    format!("{}/{}", p.label, if m.name.is_empty() { &m.id } else { &m.name })
+                    let short = m.id.get(p.split_prefix.len()..).filter(|_| m.id.starts_with(&p.split_prefix)).unwrap_or(&m.id);
+                    format!("{}/{}", p.label, if m.name.is_empty() || m.name == m.id { short } else { &m.name })
                 } else {
                     format!("{}/{}", p.id, m.id)
                 },

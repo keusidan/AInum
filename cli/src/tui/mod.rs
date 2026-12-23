@@ -19,6 +19,8 @@ pub mod effect;
 pub mod overlays;
 pub mod picker;
 pub mod provider_ui;
+#[cfg(test)]
+pub mod screens;
 pub mod settings_rows;
 pub mod settings_ui;
 pub mod share;
