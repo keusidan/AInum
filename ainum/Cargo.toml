@@ -1,6 +1,6 @@
 [package]
 name = "ainum"
-version = "2.3.23"
+version = "2.3.24"
 edition = "2024"
 rust-version = "1.85"
 description = "AInum: one install (CLI, GUI launcher, collaboration relay)"
