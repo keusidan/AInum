@@ -390,6 +390,9 @@ pub fn status_line(app: &App, w: usize) -> Line<'static> {
             st.fg(if app.snap.model_local { Token::Green } else { Token::Amber }),
         ),
     ];
+    // the thinking depth (/effort), when the model is asked to think
+    let effort = crate::effort::level(app.snap.settings.thinking, app.snap.settings.effort);
+    left.push(Span::styled(format!("  effort {effort}"), st.fg(if effort == "off" { Token::Faint } else { Token::Muted })));
     if let Some(p) = app.context_percent() {
         let tok = if p >= 90 {
             Token::Red
@@ -425,7 +428,7 @@ pub fn status_line(app: &App, w: usize) -> Line<'static> {
     } else if app.busy() {
         "Esc stop · Enter queue".to_string()
     } else {
-        "? keys · Ctrl+P palette · Shift+Tab mode · Ctrl+B sidebar".to_string()
+        "? keys · Ctrl+P palette · Shift+Tab mode · Ctrl+T effort · Ctrl+B sidebar".to_string()
     };
     let room = w.saturating_sub(used + 2);
     let right = truncate(&right_text, room);

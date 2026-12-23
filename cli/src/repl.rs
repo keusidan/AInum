@@ -28,6 +28,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/mode", "Approval mode (ask / auto-edit / plan / yolo)"),
     ("/agent", "Pin the agent (auto / general / coding / research / artifact / file-analysis)"),
     ("/think", "Thinking (on / off / 0-1 for speed <-> accuracy)"),
+    ("/effort", "Thinking depth (off / low / medium / high / max; Ctrl+T)"),
     ("/coding", "Turn coding mode (task split) on / off"),
     ("/compact", "Summarize the earlier conversation now"),
     ("/context", "Token breakdown before sending"),
@@ -286,6 +287,10 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             c.settings.agent = rest.to_string();
             println!("{} {rest}", muted("Agent →"));
         }
+        "/effort" => match crate::effort::command(&mut c.settings, rest) {
+            Ok(text) => println!("{}", muted(&text)),
+            Err(e) => c.ui.notice(Level::Error, &e),
+        },
         "/think" => {
             match rest {
                 "" => {}

@@ -23,7 +23,7 @@ pub struct CmdInfo {
     pub takes_arg: bool,
 }
 
-const TAKES_ARG: &[&str] = &["/agent", "/think", "/coding", "/resume", "/export", "/add-dir", "/memory", "/mode"];
+const TAKES_ARG: &[&str] = &["/agent", "/think", "/effort", "/coding", "/resume", "/export", "/add-dir", "/memory", "/mode"];
 
 /// Built-in commands (the same set as the line display, plus the pickers of the full screen), then
 /// the user's own.
@@ -197,6 +197,7 @@ pub async fn run(c: &mut Controller, text: &str, cancel: &CancellationToken) -> 
             }
             say(format!("Thinking {}  speed <-> accuracy {:.2}", if c.settings.thinking { "on" } else { "off" }, c.settings.effort))
         }
+        "/effort" => say(crate::effort::command(&mut c.settings, rest).map_err(anyhow::Error::msg)?),
         "/coding" => {
             match rest {
                 "on" => c.settings.coding.enabled = true,

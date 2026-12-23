@@ -42,6 +42,8 @@ pub enum Effect {
         save: bool,
     },
     SetMode(PermissionMode),
+    /// a step of `/effort` (Ctrl+T)
+    SetEffort(&'static str),
     SetSetting {
         key: String,
         value: Value,

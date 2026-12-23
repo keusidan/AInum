@@ -228,6 +228,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("!", "Run in the shell (at the start of the input)"),
     ("Ctrl+P", "Command palette"),
     ("Ctrl+L", "Choose a model (/model)"),
+    ("Ctrl+T", "Next thinking depth: off, low, medium, high, max (/effort)"),
     ("F2", "Switch to a recently used model"),
     ("Shift+Tab", "Change the approval mode (ask → auto-edit → plan)"),
     ("Ctrl+B", "Show or hide the sidebar (width 100 or more)"),

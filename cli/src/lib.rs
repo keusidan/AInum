@@ -11,6 +11,7 @@ pub mod app;
 pub mod app_server;
 pub mod cli;
 pub mod controller;
+pub mod effort;
 pub mod hooks;
 pub mod markdown;
 pub mod mcp;

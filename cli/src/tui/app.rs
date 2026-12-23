@@ -133,6 +133,7 @@ fn is_job(e: &Effect) -> bool {
             | Effect::Shell(_)
             | Effect::SetModel { .. }
             | Effect::SetMode(_)
+            | Effect::SetEffort(_)
             | Effect::SetSetting { .. }
             | Effect::Resume(_)
             | Effect::ReloadProviders
@@ -869,6 +870,20 @@ impl App {
         vec![Effect::SetMode(next)]
     }
 
+    /// Ctrl+T: the next step of `/effort` (off → low → medium → high → max → off), for this run.
+    fn cycle_effort(&mut self) -> Vec<Effect> {
+        if self.busy() {
+            self.say("The effort cannot be changed while a reply is running");
+            return vec![];
+        }
+        let now = crate::effort::level(self.snap.settings.thinking, self.snap.settings.effort);
+        let next = crate::effort::next(now);
+        // shown at once; the worker's next snapshot keeps it
+        crate::effort::set(&mut self.snap.settings, next);
+        self.say(format!("Effort → {next}"));
+        vec![Effect::SetEffort(next)]
+    }
+
     // ---- the input ----------------------------------------------------------------------------
 
     fn input_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -984,6 +999,7 @@ impl App {
                 }
                 'p' => return self.open_named("palette"),
                 'l' => return self.open_named("model"),
+                't' => return self.cycle_effort(),
                 'a' => self.ed.home(),
                 'e' => self.ed.end(),
                 'w' => {
@@ -1382,6 +1398,25 @@ mod tests {
         assert_eq!(fx, vec![Effect::Probe("cf".into())]);
         assert!(matches!(a.probes.get("cf"), Some(ProbeState::Pending)));
         assert!(a.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)).is_empty());
+    }
+
+    #[test]
+    fn ctrl_t_goes_through_the_effort_steps() {
+        let mut a = App::new(Styles::new(Theme::plain()), false);
+        a.snap.settings.thinking = true;
+        a.snap.settings.effort = 0.6;
+        let ctrl_t = || KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        assert_eq!(a.on_key(ctrl_t()), vec![Effect::SetEffort("max")]);
+        a.pending = 0;
+        assert_eq!(a.on_key(ctrl_t()), vec![Effect::SetEffort("off")]);
+        a.pending = 0;
+        assert_eq!(a.on_key(ctrl_t()), vec![Effect::SetEffort("low")]);
+        a.pending = 0;
+        assert_eq!(a.on_key(ctrl_t()), vec![Effect::SetEffort("medium")]);
+        assert!(a.message().unwrap().contains("Effort → medium"));
+        // not while a reply runs
+        a.pending = 1;
+        assert!(a.on_key(ctrl_t()).is_empty());
     }
 
     #[test]

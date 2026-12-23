@@ -211,6 +211,7 @@ pub enum Job {
         save: bool,
     },
     SetMode(PermissionMode),
+    SetEffort(&'static str),
     SetSetting {
         key: String,
         value: Value,
@@ -505,6 +506,9 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
             Job::SetMode(m) => {
                 c.set_mode(m);
                 c.settings.mode = m;
+            }
+            Job::SetEffort(step) => {
+                crate::effort::set(&mut c.settings, step);
             }
             Job::SetSetting { key, value, scope } => match apply_setting(&mut c, &key, value, scope) {
                 Ok(msg) => {

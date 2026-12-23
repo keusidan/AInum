@@ -301,6 +301,9 @@ impl Runner {
             Effect::SetMode(m) => {
                 let _ = self.jobs.send(Job::SetMode(m));
             }
+            Effect::SetEffort(step) => {
+                let _ = self.jobs.send(Job::SetEffort(step));
+            }
             Effect::SetSetting { key, value, scope } => {
                 let _ = self.jobs.send(Job::SetSetting { key, value, scope });
             }
