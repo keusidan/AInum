@@ -46,7 +46,7 @@ Future<AppController> _open(WidgetTester tester, Size size, double scale, bool d
   app.providers.clientFactory = () => MockClient((r) async => http.Response(jsonEncode({'data': []}), 200));
   await app.providers.save(_gem);
   await tester.runAsync(() => app.providers.setKey('gem', 'sk-x'));
-  await app.providers.setActive('gem');
+  await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
   await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light, fontScale: scale));
   await tester.pumpWidget(ArceApp(app: app));
   await tester.pump();

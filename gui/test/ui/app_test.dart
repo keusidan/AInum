@@ -645,7 +645,7 @@ void main() {
       baseUrl: 'https://host.example/v1',
       models: [ModelConfig(id: 'deepseek-v4-flash', name: 'ds')],
     ));
-    await app.providers.setActive('host');
+    await app.providers.setActiveModel('host', app.providers.byId('host')!.models.first.id);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
     expect(app.engine.isCloud, isTrue);
@@ -929,7 +929,7 @@ void main() {
       baseUrl: 'https://host.example/v1',
       models: [ModelConfig(id: 'm', name: 'm')],
     ));
-    await app.providers.setActive('host');
+    await app.providers.setActiveModel('host', app.providers.byId('host')!.models.first.id);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
 
@@ -975,7 +975,7 @@ void main() {
       );
     });
     await app.providers.save(const ProviderConfig(id: 'host', label: 'ホスト', baseUrl: 'https://host.example/v1', models: [ModelConfig(id: 'm', name: 'm')]));
-    await app.providers.setActive('host');
+    await app.providers.setActiveModel('host', app.providers.byId('host')!.models.first.id);
     await app.settings.update((s) => s.copyWith(autoTitle: false));
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump();
@@ -1018,7 +1018,7 @@ void main() {
       );
     });
     await app.providers.save(const ProviderConfig(id: 'host', label: 'ホスト', baseUrl: 'https://host.example/v1', models: [ModelConfig(id: 'm', name: 'm')]));
-    await app.providers.setActive('host');
+    await app.providers.setActiveModel('host', app.providers.byId('host')!.models.first.id);
     // the secure storage is a platform channel: it needs the real event loop
     await tester.runAsync(() => app.settings.setIssueToken('github_pat_reporting'));
     await tester.pumpWidget(ArceApp(app: app));
@@ -1061,7 +1061,7 @@ void main() {
       return http.StreamedResponse(Stream.value(utf8.encode('{"error":{"message":"bad"}}')), status, request: request);
     });
     await app.providers.save(const ProviderConfig(id: 'host', label: 'ホスト', baseUrl: 'https://host.example/v1', models: [ModelConfig(id: 'm', name: 'm')]));
-    await app.providers.setActive('host');
+    await app.providers.setActiveModel('host', app.providers.byId('host')!.models.first.id);
     // the secure storage is a platform channel: it needs the real event loop
     await tester.runAsync(() => app.settings.setIssueToken('github_pat_reporting'));
     await tester.pumpWidget(ArceApp(app: app));
@@ -1336,7 +1336,7 @@ void main() {
       baseUrl: 'https://example.com/v1',
       models: [ModelConfig(id: 'm', name: 'm', contextTokens: 8000)],
     ));
-    await app.providers.setActive('p');
+    await app.providers.setActiveModel('p', app.providers.byId('p')!.models.first.id);
     await tester.pumpWidget(ArceApp(app: app));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();

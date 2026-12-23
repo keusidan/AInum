@@ -33,7 +33,7 @@ Future<AppController> appWithProvider(WidgetTester tester) async {
   await app.providers.save(_provider);
   await tester.runAsync(() => app.providers.setKey('gem', 'sk-never-shown-1234'));
   await app.providers.save(_other);
-  await app.providers.setActive('gem');
+  await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
   return app;
 }
 
@@ -118,6 +118,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('models-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('provider-tile-gem')), findsOneWidget, reason: 'back: the list again');
+    });
+
+    testWidgets('a provider has no model of its own: the list counts its models, its page has no 使う, and the header says モデル未設定 with no model chosen', (tester) async {
+      setSize(tester, const Size(1280, 1000));
+      final app = await appWithProvider(tester);
+      await show(tester, app);
+      final tile = find.byKey(const ValueKey('provider-tile-oth'));
+      expect(find.descendant(of: tile, matching: find.text('2 件のモデル')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('flash')), findsNothing, reason: 'no model of the provider is named');
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('provider-use')), findsNothing, reason: 'a model is chosen, not a provider');
+      expect(find.text('答えに使う'), findsNothing);
+      await app.providers.setActive('oth');
+      expect(app.providers.modelUnset, isTrue);
+      expect(app.modelLabelFor(null), 'モデル未設定');
     });
 
     testWidgets('a provider: the enable switch and a model switch are saved; the test says it worked with its time; the key is never shown', (tester) async {

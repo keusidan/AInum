@@ -42,7 +42,7 @@ void main() {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.openaiEffort));
-    await app.providers.setActive('gem');
+    await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
     await open(tester, app);
 
     expect(find.byType(ThinkingLevelSlider), findsOneWidget);
@@ -72,7 +72,7 @@ void main() {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.deepseekApi, mode: ThinkingMode.on, effort: 'max'));
-    await app.providers.setActive('gem');
+    await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
     await open(tester, app);
     final slider = tester.widget<Slider>(find.descendant(of: find.byType(ThinkingLevelSlider), matching: find.byType(Slider)));
     expect(slider.divisions, 4, reason: 'オフ・自動・低・高・最大');
@@ -84,7 +84,7 @@ void main() {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.none));
-    await app.providers.setActive('gem');
+    await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
     await open(tester, app);
 
     final slider = tester.widget<Slider>(find.descendant(of: find.byType(ThinkingLevelSlider), matching: find.byType(Slider)));
@@ -100,7 +100,7 @@ void main() {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.none));
-    await app.providers.setActive('gem');
+    await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
     await open(tester, app);
     await tester.tap(find.byType(ThinkingLevelSlider));
     await tester.pump(const Duration(milliseconds: 400));
@@ -118,7 +118,7 @@ void main() {
       baseUrl: 'https://openrouter.ai/api/v1',
       models: const [ModelConfig(id: 'qwen/qwen3-8b', name: 'qwen')],
     ));
-    await app.providers.setActive('or');
+    await app.providers.setActiveModel('or', app.providers.byId('or')!.models.first.id);
     await open(tester, app);
     final slider = tester.widget<Slider>(find.descendant(of: find.byType(ThinkingLevelSlider), matching: find.byType(Slider)));
     expect(slider.onChanged, isNotNull, reason: 'the guessed way names the levels');

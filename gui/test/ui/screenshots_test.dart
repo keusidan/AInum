@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:arce_ai/ai/model_info.dart';
 import 'package:arce_ai/ai/provider_config.dart';
 import 'package:arce_ai/app.dart';
 import 'package:arce_ai/core/chat_controller.dart';
@@ -27,6 +28,17 @@ const _provider = ProviderConfig(
   baseUrl: 'https://heabsy.example/v1',
   models: [ModelConfig(id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash')],
 );
+
+const _others = [
+  ProviderConfig(
+    id: 'fireworks',
+    label: 'Fireworks',
+    baseUrl: 'https://fireworks.example/v1',
+    models: [ModelConfig(id: 'accounts/fireworks/models/deepseek-v4p1-flash', name: 'deepseek-v4p1-flash')],
+    catalog: [ModelInfo('accounts/fireworks/models/glm-5p3'), ModelInfo('accounts/fireworks/models/qwen4-coder')],
+  ),
+  ProviderConfig(id: 'groq', label: 'Groq', baseUrl: 'https://groq.example/openai/v1', models: [ModelConfig(id: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b-versatile')]),
+];
 
 const _conversation = [
   UiMessage(id: 0, role: Role.user, text: '入れました、もっかい'),
@@ -70,7 +82,10 @@ Future<AppController> _open(WidgetTester tester, GlobalKey key, Size size, {bool
   app.providers.clientFactory = () => MockClient((r) async => http.Response('{"data": []}', 200));
   await app.providers.save(_provider);
   await tester.runAsync(() => app.providers.setKey('heabsy', 'sk-x'));
-  await app.providers.setActive('heabsy');
+  for (final other in _others) {
+    await app.providers.save(other);
+  }
+  await app.providers.setActiveModel('heabsy', app.providers.byId('heabsy')!.models.first.id);
   await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light, fontScale: scale));
   await tester.runAsync(() async {
     const titles = ['部屋ID総当たりでJSON取得', 'isanaモデル構成のmermaid図', '萌え系アプリデザイン参考', '日本語RPモデルの比較', 'deepai ACPサーバーの有無', 'php2shell再現ラボ'];
@@ -157,5 +172,14 @@ void main() {
     app.goTo(AppPage.models);
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_models_wide_dark');
+
+    // the providers: each one says how many models it has (a provider has no model of its own)
+    app = await _open(tester, key, const Size(390, 844), conversation: false);
+    app.openSettings(SettingsSection.providers);
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_providers_phone_dark');
+    await tester.tap(find.byKey(const ValueKey('provider-tile-fireworks')));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'shell_provider_phone_dark');
   }, skip: skip != null);
 }

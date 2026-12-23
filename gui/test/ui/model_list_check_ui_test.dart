@@ -59,7 +59,7 @@ Future<AppController> appWith(WidgetTester tester, FakeGemini fake, {bool asks =
   app.providers.clientFactory = fake.client;
   await app.providers.save(gemini);
   await tester.runAsync(() => app.providers.setKey('gem', 'AIza-free-tier'));
-  await app.providers.setActive('gem');
+  await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
   return app;
 }
 

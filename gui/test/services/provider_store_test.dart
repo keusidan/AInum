@@ -73,28 +73,67 @@ void main() {
       expect(again.activeModelId, 'second', reason: 'and it is still there after a restart');
     });
 
-    test('提供元ごとに、選んだモデルを覚える。別の提供元へ行って戻っても、そのまま', () async {
+    test('モデルはアプリ全体で 1 つ。提供元を選んだだけではモデルは決まらない（提供元ごとのモデルは無い）', () async {
       final s = await store();
       await s.save(two());
       await s.save(deepinfra());
       await s.setActiveModel('two', 'second');
       await s.setActive('deepinfra');
-      expect(s.activeModelId, 'deepseek-ai/DeepSeek-V3');
+      expect(s.activeModelId, isEmpty, reason: 'no model of its own is picked for the provider');
+      expect(s.modelUnset, isTrue);
+      expect(s.buildActive(), isNull, reason: 'nothing answers until a model is chosen');
       await s.setActive('two');
-      expect(s.activeModelId, 'second');
-      expect(s.modelOf('two')!.id, 'second', reason: 'modelOf answers for the provider asked, not for the one in use');
-      expect(s.modelOf('deepinfra')!.id, 'deepseek-ai/DeepSeek-V3');
+      expect(s.activeModelId, isEmpty, reason: 'going back does not bring back a model the provider kept');
+      await s.setActiveModel('deepinfra', 'deepseek-ai/DeepSeek-V3');
+      expect((s.activeId, s.activeModelId), ('deepinfra', 'deepseek-ai/DeepSeek-V3'));
+      final again = await ProviderStore.load();
+      expect((again.activeId, again.activeModelId), ('deepinfra', 'deepseek-ai/DeepSeek-V3'));
     });
 
-    test('選んだモデルが提供元から消えたら、その提供元の最初のモデルに戻る（ほかには影響しない）', () async {
+    test('使用中のモデルが提供元から消えたら「モデル未設定」になり、知らせる（ほかのモデルに切り替えない）', () async {
       final s = await store();
+      final lost = <String>[];
+      s.onActiveModelLost = lost.add;
       await s.save(two());
       await s.save(deepinfra());
       await s.setActiveModel('two', 'second');
+      await s.save(deepinfra().copyWith(models: const []));
+      expect(lost, isEmpty, reason: 'another provider changing does not touch the model in use');
       await s.save(two().copyWith(models: const [ModelConfig(id: 'first', name: '1')]));
-      expect(s.activeModelId, 'first');
+      expect(s.activeId, 'two');
+      expect(s.activeModelId, isEmpty);
+      expect(s.modelUnset, isTrue);
+      expect(lost, ['two|second']);
       final again = await ProviderStore.load();
-      expect(again.activeModelId, 'first');
+      expect(again.activeModelId, isEmpty, reason: 'the first model does not take its place after a restart either');
+    });
+
+    test('前の保存（提供元ごとのモデル）からは、使用中の提供元のモデルだけを引き継ぐ', () async {
+      SharedPreferences.setMockInitialValues({
+        'providers.v1': ProviderList.encode([two(), deepinfra()]),
+        'providers.active': 'two',
+        'providers.chosen': '{"two":"second","deepinfra":"deepseek-ai/DeepSeek-V3"}',
+      });
+      final s = await ProviderStore.load();
+      expect(s.activeModelId, 'second');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('providers.chosen'), isNull, reason: 'the per-provider note is gone');
+    });
+
+    test('前の保存で、提供元を使うだけでモデルを選んでいなかったなら、その最初のモデルを引き継ぐ（一度だけ）', () async {
+      SharedPreferences.setMockInitialValues({
+        'providers.v1': ProviderList.encode([two()]),
+        'providers.active': 'two',
+        'providers.activeModel': '',
+        'providers.chosen': '{}',
+      });
+      final s = await ProviderStore.load();
+      expect(s.activeModelId, 'first', reason: 'it answered with its first model before, so it still does');
+      await s.setActive('local');
+      await s.setActive('two');
+      expect(s.activeModelId, isEmpty, reason: 'from then on, a provider alone chooses no model');
+      final again = await ProviderStore.load();
+      expect(again.activeModelId, isEmpty);
     });
 
     test('古い保存（使用中のモデルが 1 つだけ）も読み込める', () async {

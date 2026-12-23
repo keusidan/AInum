@@ -258,7 +258,8 @@ class _ModelList extends StatelessWidget {
                     _ProviderTile(
                       key: ValueKey('provider-tile-${providers[i].id}'),
                       title: providers[i].label.isEmpty ? providers[i].id : providers[i].label,
-                      detail: store.modelOf(providers[i].id)?.id ?? 'モデル未追加',
+                      // a provider has no model of its own: the one in use is chosen for the whole app
+                      detail: providers[i].knownIds.isEmpty ? 'モデル未追加' : '${providers[i].knownIds.length} 件のモデル',
                       dot: _dot(context, providers[i]),
                       inUse: store.ownerOf(store.activeId) == providers[i].id,
                       shared: isSharedProviderId(providers[i].id),
@@ -889,7 +890,6 @@ class _ProviderPaneState extends State<_ProviderPane> {
                 info: 'オフにすると、モデルの選択に出ません（設定は残ります）。使用中のプロバイダは切れません。',
                 trailing: ArceSwitch(key: const ValueKey('provider-enabled'), value: on, onChanged: _setProviderOn),
               ),
-              _UseRow(inUse: store.activeId == config.id, onUse: () => app.setActiveProvider(config.id)),
               _CommitRow(
                 title: 'Base URL',
                 controller: _url,

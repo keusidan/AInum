@@ -76,7 +76,7 @@ void main() {
       final app = await _open(tester, const Size(1000, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
-      await app.providers.setActive('gem');
+      await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
       await tester.pump();
       expect(find.byType(AinumLogo), findsOneWidget);
       expect(find.text('Gemini · gemini-2.5-flash'), findsOneWidget);
@@ -100,7 +100,7 @@ void main() {
       app.providers.clientFactory = () => MockClient((r) async => http.Response('{"error":"down"}', 500));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
-      await app.providers.setActive('gem');
+      await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
       unawaited(app.chat.send('こんにちは'));
       for (var i = 0; i < 20 && app.chat.state.error == null; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -291,7 +291,7 @@ void main() {
         expect(tester.widget<Text>(line).data, 'ローカルモデル未接続 · デモ応答のみ', reason: 'no provider: the device model');
         await app.providers.save(_gem);
         await tester.runAsync(() => app.providers.setKey('gem', 'k'));
-        await app.providers.setActive('gem');
+        await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
         await tester.pump();
         expect(tester.widget<Text>(line).data, 'Gemini · gemini-2.5-flash（外部送信）');
         expect(tester.widget<Text>(line).style?.fontSize, greaterThanOrEqualTo(11));
@@ -302,7 +302,7 @@ void main() {
       final app = await _open(tester, const Size(1280, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
-      await app.providers.setActive('gem');
+      await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
       await tester.pump();
 
       expect(find.text('メッセージを入力'), findsOneWidget);
@@ -360,7 +360,7 @@ void main() {
 
       app.goTo(AppPage.chat);
       await app.providers.save(_gem);
-      await app.providers.setActive('gem');
+      await app.providers.setActiveModel('gem', app.providers.byId('gem')!.models.first.id);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('tool-model')));
       await tester.pumpAndSettle();

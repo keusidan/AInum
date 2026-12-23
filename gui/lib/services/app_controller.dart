@@ -1051,6 +1051,11 @@ class AppController extends ChangeNotifier {
       if (settings.value.fallbackEnabled != on) unawaited(settings.update((s) => s.copyWith(fallbackEnabled: on)));
     }
     providers.onCliFallbackEnabled = takeCliFallback;
+    // the model in use left its provider: nothing is chosen in its place, the user picks again
+    providers.onActiveModelLost = (ref) {
+      final bar = ref.indexOf('|');
+      showToast('使っていたモデル（${bar < 0 ? ref : ref.substring(bar + 1)}）がなくなりました。モデルを選び直してください');
+    };
     final cliFallback = providers.cliFallbackEnabled;
     if (cliFallback != null) {
       takeCliFallback(cliFallback);
@@ -2070,6 +2075,7 @@ class AppController extends ChangeNotifier {
       return ref;
     }
     final config = providers.active;
+    if (config != null && providers.modelUnset) return 'モデル未設定';
     if (config != null) return '${config.label.isEmpty ? config.id : config.label} · ${providers.modelNameOf(config.id, providers.activeModelId)}';
     return providers.isCloud ? 'プロバイダの設定が未完了' : localModelLabel;
   }

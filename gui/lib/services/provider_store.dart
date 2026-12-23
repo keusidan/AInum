@@ -81,12 +81,16 @@ class ProviderStore extends ChangeNotifier {
   List<ProviderConfig> _providers = const [];
   final Map<String, String> _keys = {};
   String _active = ProviderList.localId;
-  /// The model chosen in each provider (provider id -> model id). Each provider keeps its own, so
-  /// going to another provider and back finds the model that was chosen, and saving a provider that
-  /// is not in use never changes the one in use.
-  final Map<String, String> _chosen = {};
+  /// The id of the model in use, in the provider [_active]. There is one model in use for the whole app: a
+  /// provider has no model of its own, so choosing a provider without its model chooses none
+  /// ([activeModel] is null, "モデル未設定"), and a model that leaves its provider is not replaced by another.
+  String _activeModel = '';
 
-  String get _activeModel => _chosen[_active] ?? '';
+  /// Set while an older save is read (see [load]): the provider in use then answers with its first model.
+  bool _firstModelOnce = false;
+
+  /// Told the `provider|model` of the model in use when it leaves its provider (it is not in use any more).
+  void Function(String ref)? onActiveModelLost;
   List<FallbackRule> _fallback = const [];
   List<String> _recent = const [];
 
@@ -118,19 +122,12 @@ class ProviderStore extends ChangeNotifier {
   /// The provider in use, or null for the device model.
   ProviderConfig? get active => byId(_active);
 
-  /// The model of [active] in use, or null for the device model (or a provider without models).
-  ModelConfig? get activeModel {
-    final provider = active;
-    if (provider == null) return null;
-    return provider.modelById(_activeModel) ?? provider.defaultModel;
-  }
+  /// The model in use, or null for the device model and when no model of [active] is chosen. A model the
+  /// provider's list offers but that is not set up yet (chosen in the command line) is used as the list has it.
+  ModelConfig? get activeModel => _activeModel.isEmpty ? null : active?.resolveModel(_activeModel);
 
-  /// The model chosen for provider [id]; its first one when nothing was picked yet.
-  ModelConfig? modelOf(String id) {
-    final provider = byId(id);
-    if (provider == null) return null;
-    return provider.modelById(_chosen[id] ?? '') ?? provider.defaultModel;
-  }
+  /// True when an online provider is in use but none of its models is chosen.
+  bool get modelUnset => isCloud && activeModel == null;
 
   String get activeModelId => activeModel?.id ?? '';
 
@@ -196,19 +193,21 @@ class ProviderStore extends ChangeNotifier {
     store._providers = ProviderList.decode(store._prefs.getString(_listKey));
     // checked below, once the command line's list is known
     store._active = store._prefs.getString(_activeKey) ?? ProviderList.localId;
-    try {
-      final chosen = jsonDecode(store._prefs.getString(_chosenKey) ?? '{}');
-      if (chosen is Map) {
-        for (final entry in chosen.entries) {
-          if (entry.key is String && entry.value is String) store._chosen[entry.key as String] = entry.value as String;
-        }
+    store._activeModel = store._prefs.getString(_activeModelKey) ?? '';
+    // A save from before there was one model for the whole app (a model for each provider, or none written at
+    // all): the model of the provider in use is the model in use, and a provider that was used with no model
+    // picked answered with its first one, which is then the model in use. Only once: later, no model is no model.
+    final older = store._prefs.containsKey(_chosenKey) || !store._prefs.containsKey(_activeModelKey);
+    if (older && store._activeModel.isEmpty) {
+      try {
+        final chosen = jsonDecode(store._prefs.getString(_chosenKey) ?? '{}');
+        if (chosen is Map && chosen[store._active] is String) store._activeModel = chosen[store._active] as String;
+      } catch (_) {
+        // a damaged note only means the first model
       }
-    } catch (_) {
-      // a damaged note only means each provider starts at its first model
+      store._firstModelOnce = true;
     }
-    // an older save kept the one model of the provider in use
-    final legacy = store._prefs.getString(_activeModelKey) ?? '';
-    if (legacy.isNotEmpty && store._chosen[store._active] == null) store._chosen[store._active] = legacy;
+    await store._prefs.remove(_chosenKey);
     try {
       final raw = store._prefs.getString(_fallbackKey);
       if (raw != null && raw.isNotEmpty) store._fallback = FallbackRule.decodeList(jsonDecode(raw));
@@ -222,8 +221,14 @@ class ProviderStore extends ChangeNotifier {
     store._routeActive();
     // a provider that was removed must not stay selected
     if (store.byId(store._active) == null) store._active = ProviderList.localId;
+    final migrated = store._firstModelOnce;
+    // the file names no model (else it would be in use now): the first one taken from the older save goes there too
+    final firstTaken = migrated && store.activeModel == null && (store.active?.defaultModel != null);
+    if (firstTaken) store._activeModel = store.active!.defaultModel!.id;
+    store._firstModelOnce = false;
     // a model that was removed from its provider is not chosen any more
-    store._chosen.removeWhere((id, model) => store.byId(id)?.modelById(model) == null);
+    if (store.activeModel == null) store._activeModel = '';
+    if (migrated) await store._persistActive(toCli: firstTaken);
     await store._loadKeys();
     return store;
   }
@@ -395,7 +400,7 @@ class ProviderStore extends ChangeNotifier {
       final keepDevice = _active == ProviderList.localId && ref == _prefs.getString(_cliModelKey);
       if (provider != null && !keepDevice) {
         _active = provider.id;
-        if (provider.modelById(modelId) != null) _chosen[provider.id] = modelId;
+        _activeModel = provider.resolveModel(modelId) != null ? modelId : '';
         _routeActive();
       }
       await _prefs.setString(_cliModelKey, ref);
@@ -404,7 +409,7 @@ class ProviderStore extends ChangeNotifier {
     if (rules != null) _fallback = rules;
     _cliFallbackEnabled = doc.fallbackEnabled;
     if (byId(_active) == null) _active = ProviderList.localId;
-    _chosen.removeWhere((id, model) => byId(id)?.modelById(model) == null);
+    _dropLostModel();
     await _persistList();
     await _persistActive(toCli: false);
     await _persistFallback();
@@ -418,12 +423,21 @@ class ProviderStore extends ChangeNotifier {
   /// the pickers show it. The same model answers, with the same key.
   void _routeActive() {
     final provider = storedById(_active);
-    final model = _chosen[_active];
-    if (provider == null || model == null || provider.modelById(model) == null) return;
+    final model = _activeModel;
+    if (provider == null || provider.modelById(model) == null) return;
     final routed = CloudflareGateway.providerIdFor(provider, model);
     if (routed == _active) return;
     _active = routed;
-    _chosen[routed] = model;
+  }
+
+  /// When the model in use has left its provider (or the provider went), no model is chosen any more, and
+  /// [onActiveModelLost] is told which one it was. Nothing else is chosen in its place. True when it was dropped.
+  bool _dropLostModel() {
+    if (!isCloud || _activeModel.isEmpty || activeModel != null) return false;
+    final lost = '$_active|$_activeModel';
+    _activeModel = '';
+    onActiveModelLost?.call(lost);
+    return true;
   }
 
   /// `provider|model` of the cloud model in use; null for the device model.
@@ -563,16 +577,10 @@ class ProviderStore extends ChangeNotifier {
         if (provider.id != config.id) provider,
       config,
     ];
-    // only this provider's own choice (and those of the providers derived from it) can be affected: a model
-    // that is gone is no longer chosen
-    final lost = {
-      for (final id in mine)
-        if (_chosen[id] != null && byId(id)?.modelById(_chosen[id]!) == null) id,
-    };
-    final lostChoice = lost.isNotEmpty;
-    _chosen.removeWhere((id, _) => lost.contains(id));
-    // a derived provider in use whose last model went: its gateway provider is the one in use
+    // a derived provider in use whose last model went: its gateway provider is the one in use (with no model)
     if (mine.contains(_active) && byId(_active) == null) _active = config.id;
+    // a model in use that is gone is no longer chosen
+    final lostChoice = mine.contains(_active) && _dropLostModel();
     notifyListeners();
     await _persistList();
     await _writeCli((doc) => doc.upsertProvider(config));
@@ -612,8 +620,10 @@ class ProviderStore extends ChangeNotifier {
         if (provider.id != id) provider,
     ];
     _keys.remove(id);
-    _chosen.removeWhere((key, _) => gone.contains(key));
-    if (wasActive) _active = ProviderList.localId;
+    if (wasActive) {
+      _active = ProviderList.localId;
+      _activeModel = '';
+    }
     notifyListeners();
     await _persistList();
     await _writeCli((doc) => doc.removeProvider(id));
@@ -632,11 +642,12 @@ class ProviderStore extends ChangeNotifier {
     }
   }
 
-  /// Selects [id], or the device model when it is [ProviderList.localId].
+  /// Selects [id], or the device model when it is [ProviderList.localId]. A provider is selected with no model
+  /// ([modelUnset]) unless it is already the one in use: a model is chosen with [setActiveModel].
   Future<void> setActive(String id) async {
-    _active = id == ProviderList.localId || byId(id) == null
-        ? ProviderList.localId
-        : id;
+    final next = id == ProviderList.localId || byId(id) == null ? ProviderList.localId : id;
+    if (next != _active) _activeModel = '';
+    _active = next;
     notifyListeners();
     await _persistActive();
   }
@@ -648,7 +659,7 @@ class ProviderStore extends ChangeNotifier {
     if (provider == null || provider.modelById(id) == null) return;
     final routed = CloudflareGateway.providerIdFor(provider, id);
     _active = routed;
-    _chosen[routed] = id;
+    _activeModel = id;
     notifyListeners();
     await _persistActive();
   }
@@ -889,8 +900,9 @@ class ProviderStore extends ChangeNotifier {
 
   AiProvider? buildActive({http.Client? client}) {
     final config = active;
-    if (config == null || !config.isComplete) return null;
-    return build(config, model: activeModel, client: client);
+    final model = activeModel;
+    if (config == null || model == null || !config.isComplete) return null;
+    return build(config, model: model, client: client);
   }
 
   /// A provider built from [config] and its saved key (a derived provider's gateway key); used by the
@@ -966,7 +978,6 @@ class ProviderStore extends ChangeNotifier {
   Future<void> _persistActive({bool toCli = true}) async {
     await _prefs.setString(_activeKey, _active);
     await _prefs.setString(_activeModelKey, _activeModel);
-    await _prefs.setString(_chosenKey, jsonEncode(_chosen));
     final ref = _activeRef;
     if (!toCli || ref == null || _cliFile == null) return;
     await _prefs.setString(_cliModelKey, ref);

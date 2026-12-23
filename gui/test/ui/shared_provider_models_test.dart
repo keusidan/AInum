@@ -229,7 +229,7 @@ void main() {
       final wire = _Wire();
       final app = await _appWith(tester, wire);
       await app.providers.selectModel('shared-s1', 'm1');
-      await app.providers.setActive('shared-s1');
+      await app.providers.setActiveModel('shared-s1', app.providers.byId('shared-s1')!.models.first.id);
       wire.paths.clear();
       late String probe;
       late Map<String, String> check;
