@@ -341,8 +341,10 @@ impl ThinkingConfig {
         if !self.effort.trim().is_empty() {
             return self.effort.trim().to_lowercase();
         }
-        if level < 0.5 {
+        if level < 0.35 {
             "low".into()
+        } else if level < 0.5 {
+            "medium".into()
         } else if level < 0.85 {
             "high".into()
         } else {

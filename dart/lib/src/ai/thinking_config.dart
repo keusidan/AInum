@@ -146,12 +146,15 @@ class ThinkingConfig {
 
 /// Turns a model's [ThinkingConfig] into the fields of the request.
 abstract final class ThinkingRequest {
-  /// The reasoning effort the 速度⇔精度 slider means: the fast half is `low`, the middle `high`, the
-  /// accurate end `max` (the chat already turns thinking off below a quarter).
+  /// The reasoning effort the 速度⇔精度 slider means: `low` from a quarter, `medium` from 0.35, `high`
+  /// from the middle and `max` at the accurate end (the chat already turns thinking off below a quarter). The
+  /// command line uses the same steps (its `/effort`).
   static String levelFor(double speedAccuracy) => speedAccuracy >= 0.85
       ? 'max'
       : speedAccuracy >= 0.5
       ? 'high'
+      : speedAccuracy >= 0.35
+      ? 'medium'
       : 'low';
 
   /// [appThinking] is whether the chat wants thinking now (its switch, and the slider not at the
