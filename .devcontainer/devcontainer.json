@@ -19,7 +19,7 @@
     "FLUTTER_HOME": "/opt/flutter",
     "PATH": "/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${containerEnv:PATH}"
   },
-  "postCreateCommand": "sudo git clone --depth 1 --branch 3.47.6 https://github.com/flutter/flutter.git /opt/flutter && sudo chown -R $(id -u):$(id -g) /opt/flutter && flutter --version && rustc --version && node --version && java -version",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux librsvg2-bin && sudo git clone --depth 1 --branch 3.47.6 https://github.com/flutter/flutter.git /opt/flutter && sudo chown -R $(id -u):$(id -g) /opt/flutter && flutter --version && rustc --version && node --version && java -version",
   "customizations": {
     "vscode": {
       "extensions": [

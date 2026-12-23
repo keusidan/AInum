@@ -1,0 +1,56 @@
+# The screens of the full-screen display: every screen drawn at 80x24, 100x30 and 160x50 and checked
+# for cut-off key lists, names no row can tell apart and rows wider than the terminal, then the real
+# program run in tmux (Ctrl+T, /effort, the model list, and /update taken through to the restart against
+# a stand-in for GitHub on the runner). The screens are kept as the artifact `tui-screens` (.txt, .svg,
+# .png) to look at, also when a check fails. Read-only: it publishes nothing and has no secrets.
+name: TUI check
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+    paths:
+      - cli/**
+      - ainum/**
+      - rust/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/check.sh
+      - .github/workflows/tui-check.yml
+  pull_request:
+    paths:
+      - cli/**
+      - ainum/**
+      - rust/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/check.sh
+      - .github/workflows/tui-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tui-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # tmux runs the program; rsvg-convert turns the drawn screens into pictures (Ubuntu's packages)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux librsvg2-bin
+      - run: scripts/check.sh --screens
+        env:
+          AINUM_SCREENS_DIR: ${{ github.workspace }}/screens
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tui-screens
+          path: screens
+          if-no-files-found: warn
