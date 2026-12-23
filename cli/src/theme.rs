@@ -23,19 +23,20 @@ pub struct Theme {
 
 static THEME: OnceLock<Theme> = OnceLock::new();
 
-/// Sets the theme once at start; later calls are ignored.
-pub fn init(choice: &str) {
-    let _ = THEME.set(Theme::detect(choice));
+/// Sets the theme once at start; later calls are ignored. [choice] is light or dark (`ui.theme`), [name] the
+/// colour theme (`ui.theme_name`).
+pub fn init(choice: &str, name: &str) {
+    let _ = THEME.set(Theme::detect(choice, name));
 }
 
 pub fn theme() -> &'static Theme {
-    THEME.get_or_init(|| Theme::detect("auto"))
+    THEME.get_or_init(|| Theme::detect("auto", arce_base::tokens::DEFAULT_THEME))
 }
 
 impl Theme {
     /// `auto` reads the terminal's background from `COLORFGBG` when it is set and takes dark otherwise
     /// (most terminals); `light`, `dark` force one; `none` turns colour off.
-    pub fn detect(choice: &str) -> Theme {
+    pub fn detect(choice: &str, name: &str) -> Theme {
         let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
         let piped = !std::io::IsTerminal::is_terminal(&std::io::stdout());
         let depth = if no_color || piped || choice == "none" || std::env::var("TERM").is_ok_and(|t| t == "dumb") {
@@ -53,7 +54,8 @@ impl Theme {
                 .and_then(|v| v.rsplit(';').next().and_then(|b| b.parse::<u8>().ok()))
                 .is_some_and(|bg| bg == 7 || bg == 15),
         };
-        Theme { palette: if light { Palette::LIGHT } else { Palette::DARK }, depth }
+        // a theme with no light side stays dark
+        Theme { palette: arce_base::tokens::theme(name).palette(light), depth }
     }
 
     pub fn plain() -> Theme {
@@ -282,6 +284,15 @@ pub fn term_width() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_color_theme_and_its_light_or_dark_side_are_chosen_by_name() {
+        let nord = arce_base::tokens::theme("nord");
+        assert_eq!(Theme::detect("dark", "nord").palette, nord.dark);
+        assert_eq!(Theme::detect("light", "nord").palette, nord.light.unwrap());
+        assert_eq!(Theme::detect("light", "dracula").palette, arce_base::tokens::theme("dracula").dark, "dark only");
+        assert_eq!(Theme::detect("dark", "nope").palette, Palette::DARK, "unknown: the default");
+    }
 
     #[test]
     fn plain_theme_adds_no_escapes() {

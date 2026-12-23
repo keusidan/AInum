@@ -60,10 +60,25 @@ abstract final class AgentSettings {
     ),
     'theme': SettingSpec(
       key: 'theme',
-      label: 'テーマ',
+      label: '明るさ',
       kind: SettingKind.choice,
       choices: ['system', 'light', 'dark'],
       choiceLabels: {'system': '端末に合わせる', 'light': 'ライト', 'dark': 'ダーク'},
+    ),
+    'themeName': SettingSpec(
+      key: 'themeName',
+      label: 'テーマ（配色）',
+      kind: SettingKind.choice,
+      choices: ['ainum', 'tokyonight', 'catppuccin', 'nord', 'gruvbox', 'dracula', 'solarized'],
+      choiceLabels: {
+        'ainum': 'AInum',
+        'tokyonight': 'Tokyo Night',
+        'catppuccin': 'Catppuccin',
+        'nord': 'Nord',
+        'gruvbox': 'Gruvbox',
+        'dracula': 'Dracula',
+        'solarized': 'Solarized',
+      },
     ),
     'thinkingStyle': SettingSpec(
       key: 'thinkingStyle',

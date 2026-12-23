@@ -70,6 +70,29 @@ void main() {
       (v['dark']! as Map).cast<String, Object?>(),
       'dark',
     );
+    // the other themes: the same ids in the same order, names and palettes; no light means dark only
+    final themes = (v['themes']! as Map).cast<String, Object?>();
+    final others = ArceTheme.all.skip(1).toList();
+    expect(others.map((t) => t.id).toList(), themes.keys.toList());
+    for (final t in others) {
+      final spec = (themes[t.id]! as Map).cast<String, Object?>();
+      expect(t.label, spec['label'], reason: '${t.id}.label');
+      check(
+        t.dark,
+        (spec['dark']! as Map).cast<String, Object?>(),
+        '${t.id}.dark',
+      );
+      final light = spec['light'] as Map?;
+      expect(t.light == null, light == null, reason: '${t.id}: light');
+      if (light != null)
+        check(t.light!, light.cast<String, Object?>(), '${t.id}.light');
+    }
+    expect(ArceTheme.all.first.id, ArceTheme.defaultId);
+    expect(ArceTheme.byId('nope').id, ArceTheme.defaultId);
+    expect(
+      ArceTheme.byId('dracula').palette(light: true),
+      ArceTheme.byId('dracula').dark,
+    );
   });
 
   test('agents_parity', () {

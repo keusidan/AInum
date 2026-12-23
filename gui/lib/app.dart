@@ -121,8 +121,8 @@ class _ArceAppState extends State<ArceApp> with WidgetsBindingObserver {
             debugShowCheckedModeBanner: false,
             title: 'AInum',
             themeMode: app.settings.value.theme,
-            theme: buildTheme(Brightness.light),
-            darkTheme: buildTheme(Brightness.dark),
+            theme: buildTheme(Brightness.light, theme: app.settings.value.themeName),
+            darkTheme: buildTheme(Brightness.dark, theme: app.settings.value.themeName),
             // the text size of the settings comes on top of the system's own
             builder: (context, child) {
               final media = MediaQuery.of(context);

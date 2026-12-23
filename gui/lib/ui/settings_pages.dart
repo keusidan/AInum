@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:arce_ai_base/tokens.dart' as tokens show ArceTheme;
 import 'package:flutter/material.dart';
 
 import '../core/agents.dart';
@@ -608,8 +609,10 @@ class LookSettings extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('見た目'),
             SettingsCard(children: [
-              rows.choice<ThemeMode>('theme', 'テーマ', s.theme, const {ThemeMode.system: '端末に合わせる', ThemeMode.light: 'ライト', ThemeMode.dark: 'ダーク'},
-                  (x, v) => x.copyWith(theme: v), info: '画面の明るさです。ダークは黒を基調にします。'),
+              rows.choice<String>('themeName', 'テーマ', s.themeName, {for (final t in tokens.ArceTheme.all) t.id: t.label}, (x, v) => x.copyWith(themeName: v),
+                  info: '画面の配色です。明るさ（下）に合わせてダーク版かライト版を使います（Dracula はダークだけです）。CLI では設定の「Color theme」で選びます。'),
+              rows.choice<ThemeMode>('theme', '明るさ', s.theme, const {ThemeMode.system: '端末に合わせる', ThemeMode.light: 'ライト', ThemeMode.dark: 'ダーク'},
+                  (x, v) => x.copyWith(theme: v), info: '画面の明るさです。AInum のダークは黒を基調にします。'),
               rows.cycle<double>('fontScale', '文字の大きさ', s.fontScale, const [0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0], (x, v) => x.copyWith(fontScale: v),
                   label: (v) => '${(v * 100).round()}%', info: '画面全体の文字です（端末の文字サイズの設定に重ねて効きます）。', last: true),
             ]),

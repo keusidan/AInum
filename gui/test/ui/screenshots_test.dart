@@ -8,6 +8,9 @@ import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/tool_runtime.dart';
 import 'package:arce_ai/services/app_controller.dart';
 import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:arce_ai/ui/theme.dart';
+import 'package:arce_ai/ui/thinking_icon.dart';
+import 'package:arce_ai_base/tokens.dart' as tokens show ArceTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -76,7 +79,7 @@ Future<void> _fonts() async {
   }
 }
 
-Future<AppController> _open(WidgetTester tester, GlobalKey key, Size size, {bool dark = true, double scale = 1.0, bool conversation = true, int saved = 0}) async {
+Future<AppController> _open(WidgetTester tester, GlobalKey key, Size size, {bool dark = true, double scale = 1.0, bool conversation = true, int saved = 0, String theme = 'ainum'}) async {
   setSize(tester, size);
   final app = await makeApp(tester);
   app.providers.clientFactory = () => MockClient((r) async => http.Response('{"data": []}', 200));
@@ -86,7 +89,7 @@ Future<AppController> _open(WidgetTester tester, GlobalKey key, Size size, {bool
     await app.providers.save(other);
   }
   await app.providers.setActiveModel('heabsy', app.providers.byId('heabsy')!.models.first.id);
-  await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light, fontScale: scale));
+  await app.settings.update((s) => s.copyWith(theme: dark ? ThemeMode.dark : ThemeMode.light, fontScale: scale, themeName: theme));
   await tester.runAsync(() async {
     const titles = ['部屋ID総当たりでJSON取得', 'isanaモデル構成のmermaid図', '萌え系アプリデザイン参考', '日本語RPモデルの比較', 'deepai ACPサーバーの有無', 'php2shell再現ラボ'];
     for (var i = 0; i < saved; i++) {
@@ -172,6 +175,41 @@ void main() {
     app.goTo(AppPage.models);
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_models_wide_dark');
+
+    // the thinking mark: ten moments of its animation side by side, then the mark standing still, on each page
+    for (final dark in [true, false]) {
+      setSize(tester, const Size(760, 140));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(dark ? Brightness.dark : Brightness.light),
+          home: Builder(
+            builder: (context) => ColoredBox(
+              color: context.c.bg,
+              child: Center(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var i = 0; i < 10; i++) Padding(padding: const EdgeInsets.all(8), child: XMark(height: 52, phase: i / 10)),
+                  const Padding(padding: EdgeInsets.all(8), child: XMark(height: 52)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await _shot(tester, key, 'thinking_mark_${dark ? 'dark' : 'light'}');
+    }
+
+    // every colour theme, dark and light, on the chat
+    for (final t in tokens.ArceTheme.all) {
+      for (final dark in [true, false]) {
+        if (!dark && t.light == null) continue;
+        app = await _open(tester, key, const Size(390, 844), dark: dark, theme: t.id);
+        await _shot(tester, key, 'theme_${t.id}_${dark ? 'dark' : 'light'}');
+      }
+    }
 
     // the providers: each one says how many models it has (a provider has no model of its own)
     app = await _open(tester, key, const Size(390, 844), conversation: false);

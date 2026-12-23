@@ -1,3 +1,4 @@
+import 'package:arce_ai_base/tokens.dart' as tokens;
 import 'package:flutter/material.dart';
 
 /// Design tokens of the AInum interface (light and dark), one set per theme.
@@ -210,6 +211,75 @@ class ArceColors extends ThemeExtension<ArceColors> {
     source: Color(0xFF9FD8FF),
   );
 
+  /// The colours of another theme ([tokens.ArceTheme]): the 17 shared tokens as the theme has them, and the GUI's own
+  /// ones made from them the way [dark] and [light] make theirs (the navigation and the bubbles follow the page,
+  /// soft colours are a little of the colour on the background, the switch is the theme's green).
+  factory ArceColors.fromPalette(tokens.ArcePalette p, {required bool dark}) {
+    Color c(tokens.ArceRgb v) => Color(v.argb);
+    Color mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+    final bg = c(p.bg), surface = c(p.surface), ink = c(p.ink), accent = c(p.accent), green = c(p.green), red = c(p.red);
+    final line = c(p.line), surface2 = c(p.surface2), surface3 = c(p.surface3), faint = c(p.faint);
+    // what is written on the accent: the page's background or its text, whichever reads better
+    double lum(Color x) => x.computeLuminance();
+    double contrast(Color a, Color b) {
+      final (hi, lo) = lum(a) > lum(b) ? (lum(a), lum(b)) : (lum(b), lum(a));
+      return (hi + .05) / (lo + .05);
+    }
+    final onAccent = contrast(accent, bg) >= contrast(accent, ink) ? bg : ink;
+    return ArceColors(
+      bg: bg,
+      surface: surface,
+      surface2: surface2,
+      surface3: surface3,
+      ink: ink,
+      muted: c(p.muted),
+      faint: faint,
+      line: line,
+      accent: accent,
+      accent2: c(p.accent2),
+      accentSoft: c(p.accentSoft),
+      green: green,
+      greenSoft: c(p.greenSoft),
+      amber: c(p.amber),
+      amberSoft: c(p.amberSoft),
+      red: red,
+      redSoft: mix(bg, red, dark ? .15 : .12),
+      // on a light page, the dark filled things (the send button, the primary button, notices) use the text colour
+      nav: dark ? bg : ink,
+      navText: dark ? ink : bg,
+      navMuted: dark ? faint : mix(ink, bg, .45),
+      userBubble: c(p.userBubble),
+      assistantBubble: dark ? bg : surface,
+      onAccent: onAccent,
+      userBubbleEnd: mix(c(p.userBubble), bg, .35),
+      sheet: dark ? mix(bg, surface, .5) : surface,
+      control: surface2,
+      controlBorder: mix(line, ink, .18),
+      field: dark ? mix(bg, surface, .4) : surface2,
+      selected: mix(surface2, surface3, .5),
+      scrim: Color(dark ? 0xB8000000 : 0x73000000),
+      toggleOn: green,
+      composerTop: mix(surface2, surface3, .6),
+      composerBottom: surface2,
+      composerBorder: mix(line, ink, .15),
+      focus: accent,
+      divider: dark ? surface3 : line,
+      switchOnStart: mix(bg, green, .45),
+      switchOnEnd: mix(bg, green, .65),
+      switchKnob: dark ? mix(ink, green, .1) : const Color(0xFFFFFFFF),
+      source: c(p.accent2),
+    );
+  }
+
+  /// The colours of theme [id] for a light or dark page. A theme with no light side is always dark (the caller
+  /// builds a dark theme for it: [themeIsDark]).
+  static ArceColors of(String id, {required bool dark}) {
+    final theme = tokens.ArceTheme.byId(id);
+    if (theme.id == tokens.ArceTheme.defaultId) return dark ? ArceColors.dark : ArceColors.light;
+    final isDark = dark || theme.light == null;
+    return ArceColors.fromPalette(theme.palette(light: !isDark), dark: isDark);
+  }
+
   @override
   ArceColors copyWith() => this;
 
@@ -305,9 +375,14 @@ const _fontFallback = [
   'Meiryo',
 ];
 
-ThemeData buildTheme(Brightness brightness) {
-  final dark = brightness == Brightness.dark;
-  final c = dark ? ArceColors.dark : ArceColors.light;
+/// Whether theme [id] asked for [brightness] draws a dark page: a theme with no light side always does.
+bool themeIsDark(String id, Brightness brightness) => brightness == Brightness.dark || tokens.ArceTheme.byId(id).light == null;
+
+/// The look of the app for [brightness], in the colour theme [theme] (a [tokens.ArceTheme] id; AInum by default).
+ThemeData buildTheme(Brightness brightness, {String theme = tokens.ArceTheme.defaultId}) {
+  final dark = themeIsDark(theme, brightness);
+  brightness = dark ? Brightness.dark : Brightness.light;
+  final c = ArceColors.of(theme, dark: dark);
   final scheme = ColorScheme(
     brightness: brightness,
     primary: c.accent,

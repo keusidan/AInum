@@ -71,7 +71,7 @@ pub async fn build_with(
     }
     s.permissions.allow.extend(opt.allow.iter().cloned());
     s.permissions.deny.extend(opt.deny.iter().cloned());
-    theme::init(&s.ui.theme);
+    theme::init(&s.ui.theme, &s.ui.theme_name);
     let ui = make_ui(&s);
     for w in &loaded.warnings {
         ui.notice(Level::Warn, w);

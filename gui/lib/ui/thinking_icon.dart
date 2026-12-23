@@ -3,9 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/settings.dart';
-import 'svg_icons.dart';
 import 'theme.dart';
-import 'widgets.dart';
 
 /// The icon shown while the model works. Six styles, from the animated brand logo to a spinner.
 class ThinkingIcon extends StatefulWidget {
@@ -20,7 +18,7 @@ class ThinkingIcon extends StatefulWidget {
 }
 
 class _ThinkingIconState extends State<ThinkingIcon> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300));
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
 
   @override
   void initState() {
@@ -45,7 +43,7 @@ class _ThinkingIconState extends State<ThinkingIcon> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final c = context.c;
     final size = widget.size;
-    final logo = ArceIcon(ArceSvg.brand, size: size * .72, color: c.accent);
+    final logo = XMark(height: size * .72);
     // The two styles with dots are a group (the logo and its dots) that is as wide as it is, so
     // it can sit in the middle of whatever holds it; the others are a square of [size].
     final grouped = widget.style == ThinkingStyle.basic || widget.style == ThinkingStyle.dots;
@@ -58,16 +56,8 @@ class _ThinkingIconState extends State<ThinkingIcon> with SingleTickerProviderSt
           final t = _controller.value;
           switch (widget.style) {
             case ThinkingStyle.brand:
-              final frame = widget.animate ? (t * 24).floor().clamp(0, 23) : 12;
-              return Image.asset(
-                'assets/icon/thinking/frame_${frame.toString().padLeft(2, '0')}.png',
-                width: size,
-                height: size,
-                fit: BoxFit.contain,
-                // the frames are drawn in one flat colour; only their shape and opacity are used
-                color: c.accent,
-                errorBuilder: (_, _, _) => ArceIcon(ArceSvg.brand, size: size * .72, color: c.accent),
-              );
+              // the nine squares of the X light up one after another along its two strokes, and fade
+              return Center(child: XMark(height: size, phase: widget.animate ? t : null));
             case ThinkingStyle.basic:
               // the dots to the right of the logo, level with its lower half
               return Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -183,4 +173,83 @@ class _SpinnerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SpinnerPainter old) => old.turns != turns;
+}
+
+/// The X mark of the app icon: nine squares on a 5 x 5 grid (each about twice as tall as wide, as on the icon),
+/// in the icon's gradient, violet at the four tips and blue across the middle. With [phase] (0 to 1, repeating)
+/// the squares light up one after another, down one stroke and then the other, each fading behind the next;
+/// without it the mark stands still, every square lit.
+class XMark extends StatelessWidget {
+  const XMark({super.key, required this.height, this.phase});
+
+  final double height;
+  final double? phase;
+
+  /// The mark's width for its height (the icon is 511 x 885).
+  static const aspect = 511 / 885;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        key: const ValueKey('x-mark'),
+        width: height * aspect,
+        height: height,
+        child: CustomPaint(painter: XMarkPainter(phase: phase)),
+      );
+}
+
+class XMarkPainter extends CustomPainter {
+  XMarkPainter({this.phase});
+
+  final double? phase;
+
+  /// The colours of the icon: violet at the tips, blue in the middle.
+  static const violet = Color(0xFFC995EA);
+  static const blue = Color(0xFF1090FF);
+
+  /// The order the squares light in: one stroke from the top left, then the other from the top right (the middle
+  /// square is in both). Each is (row, column).
+  static const order = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (0, 4), (1, 3), (2, 2), (3, 1), (4, 0)];
+
+  /// The nine squares.
+  static const cells = [(0, 0), (0, 4), (1, 1), (1, 3), (2, 2), (3, 1), (3, 3), (4, 0), (4, 4)];
+
+  /// How lit the square at ([row], [col]) is at [phase]: 1 just after its turn, fading over the next three, and a
+  /// dim floor otherwise. Without a phase every square is lit.
+  static double light(int row, int col, double? phase) {
+    if (phase == null) return 1;
+    final head = phase * order.length;
+    var best = 0.0;
+    for (var i = 0; i < order.length; i++) {
+      if (order[i] != (row, col)) continue;
+      final since = (head - i) % order.length; // steps since this square's turn
+      const tail = 3.0;
+      if (since < tail) best = math.max(best, 1 - since / tail);
+    }
+    return .35 + .65 * best;
+  }
+
+  /// The gradient's colour at height [y] of the mark (0 at the top, 1 at the bottom).
+  static Color colorAt(double y) => Color.lerp(blue, violet, ((y - .5).abs() * 2).clamp(0.0, 1.0))!;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width / 5;
+    final h = size.height / 5;
+    for (final (row, col) in cells) {
+      final rect = Rect.fromLTWH(col * w, row * h, w, h);
+      final top = colorAt(row / 5), bottom = colorAt((row + 1) / 5);
+      final alpha = light(row, col, phase);
+      final paint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top.withValues(alpha: alpha), bottom.withValues(alpha: alpha)],
+        ).createShader(rect);
+      // a hair wider, so two squares that touch at a corner show no seam
+      canvas.drawRect(rect.inflate(.25), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(XMarkPainter old) => old.phase != phase;
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:arce_ai_base/ai.dart' show CliSettings, CliSettingsFormatException;
+import 'package:arce_ai_base/tokens.dart' show ArceTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +41,7 @@ class AppSettings {
     this.speedAccuracy = 0.5,
     this.hyperLoad = false,
     this.theme = ThemeMode.system,
+    this.themeName = ArceTheme.defaultId,
     this.thinkingStyle = ThinkingStyle.brand,
     this.agentOverride = '',
     this.aiAgentSelection = true,
@@ -224,6 +226,9 @@ class AppSettings {
   final double speedAccuracy;
   final bool hyperLoad;
   final ThemeMode theme;
+
+  /// The colour theme (an [ArceTheme] id); [theme] picks its light or dark side.
+  final String themeName;
   final ThinkingStyle thinkingStyle;
   final String agentOverride;
   final bool aiAgentSelection;
@@ -666,6 +671,7 @@ class AppSettings {
     double? speedAccuracy,
     bool? hyperLoad,
     ThemeMode? theme,
+    String? themeName,
     ThinkingStyle? thinkingStyle,
     String? agentOverride,
     bool? aiAgentSelection,
@@ -827,6 +833,7 @@ class AppSettings {
     speedAccuracy: speedAccuracy ?? this.speedAccuracy,
     hyperLoad: hyperLoad ?? this.hyperLoad,
     theme: theme ?? this.theme,
+    themeName: themeName ?? this.themeName,
     thinkingStyle: thinkingStyle ?? this.thinkingStyle,
     agentOverride: agentOverride ?? this.agentOverride,
     aiAgentSelection: aiAgentSelection ?? this.aiAgentSelection,
@@ -990,6 +997,7 @@ class AppSettings {
     'speedAccuracy': speedAccuracy,
     'hyperLoad': hyperLoad,
     'theme': theme.name,
+    'themeName': themeName,
     'thinkingStyle': thinkingStyle.name,
     'agentOverride': agentOverride,
     'aiAgentSelection': aiAgentSelection,
@@ -1185,6 +1193,7 @@ class AppSettings {
           : d.speedAccuracy,
       hyperLoad: flag('hyperLoad', d.hyperLoad),
       theme: option(ThemeMode.values, 'theme', d.theme),
+      themeName: ArceTheme.byId(text('themeName', d.themeName)).id,
       thinkingStyle: option(
         ThinkingStyle.values,
         'thinkingStyle',

@@ -57,6 +57,21 @@ fn tokens_parity() {
     };
     check(&Palette::LIGHT, v["light"].as_object().unwrap(), "light");
     check(&Palette::DARK, v["dark"].as_object().unwrap(), "dark");
+    // the other themes, with the same names; a theme without light is dark only
+    let themes = v["themes"].as_object().unwrap();
+    let mut ids: Vec<&str> = arce_base::tokens::THEMES.iter().skip(1).map(|t| t.id).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, themes.keys().map(String::as_str).collect::<Vec<_>>(), "theme ids");
+    for t in arce_base::tokens::THEMES.iter().skip(1) {
+        let spec = &themes[t.id];
+        assert_eq!(spec["label"].as_str(), Some(t.label), "{}.label", t.id);
+        check(&t.dark, spec["dark"].as_object().unwrap(), &format!("{}.dark", t.id));
+        match (&t.light, spec.get("light")) {
+            (Some(p), Some(m)) => check(p, m.as_object().unwrap(), &format!("{}.light", t.id)),
+            (None, None) => {}
+            _ => panic!("{}: light differs", t.id),
+        }
+    }
 }
 
 #[test]
@@ -559,11 +574,29 @@ fn contrast_ratio(a: &str, b: &str) -> f64 {
 #[test]
 fn tokens_contrast_wcag_aa() {
     let v = read_spec("tokens.json");
+    let mut all: Vec<(String, &serde_json::Map<String, Value>)> = vec![];
     for mode in ["light", "dark"] {
-        let palette = v[mode].as_object().unwrap();
+        all.push((mode.to_string(), v[mode].as_object().unwrap()));
+    }
+    for (id, t) in v["themes"].as_object().unwrap() {
+        for mode in ["light", "dark"] {
+            if let Some(p) = t.get(mode) {
+                all.push((format!("{id}.{mode}"), p.as_object().unwrap()));
+            }
+        }
+    }
+    for (mode, palette) in &all {
         let bg = palette["bg"].as_str().unwrap();
         let surface = palette["surface"].as_str().unwrap();
-        for name in ["muted", "faint"] {
+        // the colours of status and links on the page: at least 3:1 (WCAG 1.4.11), in every theme
+        if mode.contains('.') {
+            for name in ["accent", "green", "amber", "red"] {
+                let color = palette[name].as_str().unwrap();
+                let c = contrast_ratio(color, bg).min(contrast_ratio(color, surface));
+                assert!(c >= 3.0, "{mode}.{name} ({color}) contrast {c:.2} < 3");
+            }
+        }
+        for name in ["ink", "muted", "faint"] {
             let color = palette[name].as_str().unwrap();
             let c_bg = contrast_ratio(color, bg);
             let c_surface = contrast_ratio(color, surface);

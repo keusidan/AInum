@@ -66,6 +66,8 @@ const MODES: &[&str] = &["ask", "auto-edit", "plan", "yolo"];
 const AGENTS: &[&str] = &["auto", "general", "coding", "research", "artifact", "file-analysis"];
 const HTTP: &[&str] = &["always", "with_secrets", "never"];
 const THEMES: &[&str] = &["auto", "dark", "light", "none"];
+/// The ids of `arce_base::tokens::THEMES`, in its order (a test keeps the two the same).
+const THEME_NAMES: &[&str] = &["ainum", "tokyonight", "catppuccin", "nord", "gruvbox", "dracula", "solarized"];
 const THINK: &[&str] = &["full", "summary", "hidden"];
 
 pub const ROWS: &[Row] = &[
@@ -102,6 +104,7 @@ pub const ROWS: &[Row] = &[
     row(1, "compaction.at_percent", "Summarize at context usage (%)", Kind::Whole(30, 95)),
     row(1, "token_precheck.enabled", "Check tokens before sending", Kind::Bool),
     // Appearance
+    restart(row(2, "ui.theme_name", "Color theme", Kind::Choice(THEME_NAMES))),
     restart(row(2, "ui.theme", "Colors (auto / dark / light / none)", Kind::Choice(THEMES))),
     restart(row(2, "ui.tui", "Full-screen view", Kind::Bool)),
     row(2, "ui.mouse", "Mouse (scroll with the wheel)", Kind::Bool),
@@ -226,6 +229,12 @@ pub fn next_choice(options: &[&'static str], current: &str) -> &'static str {
 mod tests {
     use super::*;
     use crate::settings::{self, Settings};
+
+    #[test]
+    fn the_color_themes_offered_are_the_shared_ones() {
+        let ids: Vec<&str> = arce_base::tokens::THEMES.iter().map(|t| t.id).collect();
+        assert_eq!(THEME_NAMES, ids.as_slice());
+    }
 
     #[test]
     fn every_row_is_a_real_setting_with_a_value_of_the_right_shape() {

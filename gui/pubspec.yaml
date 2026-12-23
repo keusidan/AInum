@@ -43,7 +43,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/icon/thinking/
     - assets/brand/
 
   # Noto Sans JP from Google Fonts (SIL OFL 1.1, assets/fonts/OFL.txt). Bundled so Japanese text

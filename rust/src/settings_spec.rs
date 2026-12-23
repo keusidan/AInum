@@ -332,6 +332,8 @@ impl Default for PhoneSettings {
 pub struct UiSettings {
     /// `auto`, `dark`, `light`, `none`
     pub theme: String,
+    /// the colour theme (`tokens::THEMES`: `ainum`, `tokyonight`, `catppuccin`, …); `theme` picks its dark or light side
+    pub theme_name: String,
     pub markdown: bool,
     pub show_thinking: ShowThinking,
     /// the line with requests, tools, time and tokens after each reply
@@ -346,6 +348,7 @@ impl Default for UiSettings {
     fn default() -> Self {
         UiSettings {
             theme: "auto".into(),
+            theme_name: crate::tokens::DEFAULT_THEME.into(),
             markdown: true,
             show_thinking: ShowThinking::Full,
             run_summary: true,
