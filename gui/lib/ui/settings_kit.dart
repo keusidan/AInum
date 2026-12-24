@@ -121,6 +121,7 @@ class SettingsRows {
     String unit = '',
     int? min,
     int max = 1 << 31,
+    int? hint,
   }) {
     final floor = min ?? (values.contains(0) ? 0 : 1);
     final name = label ?? (v) => '$v';
@@ -135,7 +136,7 @@ class SettingsRows {
         InlineField(
           fieldKey: ValueKey('field-$key'),
           value: '$value',
-          hint: name(_defaults[key] is int ? _defaults[key]! as int : values.first),
+          hint: name(hint ?? (_defaults[key] is int ? _defaults[key]! as int : values.first)),
           width: 96,
           keyboardType: TextInputType.number,
           onChanged: (v) {
@@ -148,6 +149,24 @@ class SettingsRows {
       ]),
       below: NumberGuide(key: ValueKey('guide-$key'), value: value, values: values, label: name, unit: unit, onPick: (v) => set((x) => apply(x, v))),
     );
+  }
+
+  /// A fraction (1.0 = 100 %) typed as a whole percent, with guide values in percent under it, like [number].
+  Widget percent(
+    String key,
+    String title,
+    double value,
+    List<int> values,
+    AppSettings Function(AppSettings, double) apply, {
+    String subtitle = '',
+    String? info,
+    bool last = false,
+    int min = 0,
+    int max = 100,
+  }) {
+    final fallback = _defaults[key];
+    return number(key, title, (value * 100).round(), values, (x, v) => apply(x, v / 100),
+        subtitle: subtitle, info: info, last: last, unit: '%', min: min, max: max, hint: fallback is num ? (fallback * 100).round() : null);
   }
 
   /// A choice among a few named values.
@@ -614,65 +633,6 @@ class _SettingsTextRowState extends State<SettingsTextRow> {
             ),
           ),
           const SizedBox(height: 4),
-        ],
-      ),
-    );
-  }
-}
-
-/// A slider with its title and value (0 to 1, in 5 % steps).
-class SettingsSliderRow extends StatelessWidget {
-  const SettingsSliderRow({
-    super.key,
-    required this.title,
-    this.subtitle = '',
-    this.info,
-    required this.value,
-    required this.onChanged,
-    this.modified = false,
-    this.onReset,
-    this.last = false,
-  });
-
-  final String title;
-  final String subtitle;
-  final String? info;
-  final double value;
-  final ValueChanged<double> onChanged;
-  final bool modified;
-  final VoidCallback? onReset;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return SettingsRowFrame(
-      title: title,
-      last: last,
-      child: Column(
-        children: [
-          Row(
-            children: [
-              if (modified) ...[
-                Container(key: const ValueKey('modified-dot'), width: 6, height: 6, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-              ],
-              Flexible(child: Text(title, style: ts(context, 12, weight: FontWeight.w600, height: 1.35))),
-              if (info != null) InfoButton(info!, label: '$titleの説明'),
-              const Spacer(),
-              Text('${(value * 100).round()}%', style: ts(context, 11, weight: FontWeight.w600)),
-              if (modified && onReset != null) IconTap(key: const ValueKey('row-reset'), svg: ArceSvg.retry, size: 15, tooltip: '既定に戻す', onTap: onReset),
-            ],
-          ),
-          if (subtitle.isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(subtitle, style: ts(context, 12, color: c.muted, height: 1.4)),
-            ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(trackHeight: 3, overlayShape: SliderComponentShape.noOverlay),
-            child: Slider(value: value, onChanged: onChanged, divisions: 20),
-          ),
         ],
       ),
     );

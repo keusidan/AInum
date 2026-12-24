@@ -1,5 +1,6 @@
 import 'package:arce_ai/app.dart';
-import 'package:arce_ai/services/settings.dart' show ThinkingStyle;
+import 'package:arce_ai/services/app_controller.dart' show SettingsSection;
+import 'package:arce_ai/services/settings.dart' show AppSettings, ThinkingStyle;
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/thinking_icon.dart';
 import 'package:arce_ai_base/tokens.dart' as tokens;
@@ -74,6 +75,53 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const ValueKey('x-mark')), findsOneWidget);
       expect(find.byType(Image), findsNothing);
+    });
+  });
+
+  group('numbers typed in, with guide chips', () {
+    testWidgets('the text size is a percent typed freely (50 to 300), with chips; a typed size stays after a restart', (tester) async {
+      setSize(tester, const Size(1280, 1000));
+      final app = await makeApp(tester);
+      await tester.pumpWidget(ArceApp(app: app));
+      await tester.pump();
+      app.openSettings(SettingsSection.display);
+      // the page shows the thinking icons, which never stop moving
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final field = find.byKey(const ValueKey('field-fontScale'));
+      expect(field, findsOneWidget);
+      await tester.enterText(field, '140');
+      await tester.pump();
+      expect(app.settings.value.fontScale, closeTo(1.4, 1e-9), reason: 'a size that is not a chip is kept');
+      await tester.enterText(field, '900');
+      await tester.pump();
+      expect(app.settings.value.fontScale, closeTo(3.0, 1e-9), reason: 'only a size the screen cannot take is corrected');
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('guide-fontScale')), matching: find.byKey(const ValueKey('chip-150'))));
+      await tester.pump();
+      expect(app.settings.value.fontScale, closeTo(1.5, 1e-9));
+      expect(AppSettings.fromJson({...app.settings.value.toJson(), 'fontScale': 2.5}).fontScale, 2.5, reason: '250 % is read back as it was saved');
+    });
+
+    testWidgets('速度⇔精度 is typed in percent too, with a chip for each step of thinking', (tester) async {
+      setSize(tester, const Size(1280, 1000));
+      final app = await makeApp(tester);
+      await tester.pumpWidget(ArceApp(app: app));
+      await tester.pump();
+      app.openSettings(SettingsSection.basic);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('field-speedAccuracy'));
+      expect(field, findsOneWidget);
+      expect(find.byType(Slider), findsNothing, reason: 'the settings have a field, not a slider');
+      await tester.enterText(field, '42');
+      await tester.pump();
+      expect(app.settings.value.speedAccuracy, closeTo(.42, 1e-9));
+      await tester.enterText(field, '150');
+      await tester.pump();
+      expect(app.settings.value.speedAccuracy, closeTo(1, 1e-9));
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('guide-speedAccuracy')), matching: find.byKey(const ValueKey('chip-0'))));
+      await tester.pump();
+      expect(app.settings.value.speedAccuracy, 0);
     });
   });
 }

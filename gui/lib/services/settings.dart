@@ -1262,7 +1262,8 @@ class AppSettings {
       downloadConnections: whole('downloadConnections', d.downloadConnections),
       updateUseDelta: flag('updateUseDelta', d.updateUseDelta),
       resumeDownloadsOnStart: flag('resumeDownloadsOnStart', d.resumeDownloadsOnStart),
-      fontScale: decimal('fontScale', d.fontScale).clamp(0.7, 2.0),
+      // the settings take 50 to 300 %; beyond that the screen cannot be used
+      fontScale: decimal('fontScale', d.fontScale).clamp(0.5, 3.0),
       modelListAutoFetch: flag('modelListAutoFetch', d.modelListAutoFetch),
       modelListRefreshHours: whole('modelListRefreshHours', d.modelListRefreshHours).clamp(1, 720),
       fallbackEnabled: flag('fallbackEnabled', d.fallbackEnabled),

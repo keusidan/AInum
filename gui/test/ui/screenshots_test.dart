@@ -176,6 +176,17 @@ void main() {
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_models_wide_dark');
 
+    // the pages with the numbers typed in: 表示と通知 (text size) and チャットと作業 (速度⇔精度)
+    app = await _open(tester, key, const Size(1280, 800), dark: false, conversation: false);
+    app.openSettings(SettingsSection.display);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await _shot(tester, key, 'settings_display_wide_light');
+    app.openSettings(SettingsSection.basic);
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'settings_basic_wide_light');
+
     // the thinking mark: ten moments of its animation side by side, then the mark standing still, on each page
     for (final dark in [true, false]) {
       setSize(tester, const Size(760, 140));
