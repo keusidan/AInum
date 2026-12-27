@@ -147,6 +147,27 @@ void main() {
     });
   });
 
+  test('画像に対応するかを設定していないモデルは、ほかの提供元の一覧にある同じ系統のモデルに従う（送るときも同じ判断）', () async {
+    final s = await store();
+    await s.save(const ProviderConfig(
+      id: 'heabsy',
+      label: 'Heabsy',
+      baseUrl: 'https://heabsy.example/v1',
+      models: [ModelConfig(id: 'deepseek-v4.1-flash-1017-unc-fast', name: 'x')],
+    ));
+    await s.setKey('heabsy', 'sk-x');
+    await s.setActiveModel('heabsy', 'deepseek-v4.1-flash-1017-unc-fast');
+    expect(s.buildActive()!.capabilities.vision, isFalse, reason: 'nothing says it, and the name does not either');
+    await s.save(const ProviderConfig(
+      id: 'deepinfra',
+      label: 'DeepInfra',
+      baseUrl: 'https://deepinfra.example/v1',
+      catalog: [ModelInfo('deepseek-ai/DeepSeek-V4.1-Flash-1017', vision: true)],
+    ));
+    expect(s.buildActive()!.capabilities.vision, isTrue, reason: "another provider's list says its family takes images");
+    expect(s.activeModel!.vision, isNull, reason: 'nothing is saved: the user can still set it in the model');
+  });
+
   test('一覧にも設定にも無いモデルは選べない', () async {
     final s = await store();
     await s.save(orca());

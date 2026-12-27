@@ -1,6 +1,7 @@
 import 'model_availability.dart';
 import 'model_catalog.dart';
 import 'provider_config.dart';
+import 'vision_inference.dart';
 
 /// One model in a list: [key] is what the list reports when it is picked.
 class TreeLeaf {
@@ -116,6 +117,7 @@ abstract final class ModelTrees {
     String Function(String)? key,
     String? title,
     ModelMarks marks = ModelMarks.none,
+    Iterable<ProviderConfig> all = const [],
   }) {
     final saved = config.modelById(id);
     final info = config.catalogInfo(id);
@@ -125,7 +127,8 @@ abstract final class ModelTrees {
       subtitle: infoLine(
         context: saved?.contextTokens ?? info?.contextTokens,
         output: saved?.maxOutputTokens ?? info?.maxOutputTokens,
-        vision: saved?.vision ?? info?.vision,
+        // the same answer the chat acts on when an image is attached
+        vision: VisionInference.supports(config, id, all),
         reasoning: info?.reasoning,
       ),
       badge: saved != null ? '設定済み' : null,
@@ -260,6 +263,7 @@ abstract final class ModelTrees {
           key: (id) => '${provider.id}|$id',
           title: '${provider.label} · ${shownName(provider, model)}',
           marks: marks,
+          all: providers,
         ),
       );
     }
@@ -276,8 +280,13 @@ abstract final class ModelTrees {
           if (ModelCatalog.matches('$label $id', query)) id,
       ];
       if (ids.isEmpty) continue;
-      TreeLeaf leaf(String id) =>
-          _leaf(provider, id, key: (m) => '${provider.id}|$m', marks: marks);
+      TreeLeaf leaf(String id) => _leaf(
+        provider,
+        id,
+        key: (m) => '${provider.id}|$m',
+        marks: marks,
+        all: providers,
+      );
       if (ids.length <= flatLimit) {
         // no maker folders here, so the whole id is the title
         nodes.add(
@@ -292,6 +301,7 @@ abstract final class ModelTrees {
                   key: (m) => '${provider.id}|$m',
                   title: shownName(provider, id),
                   marks: marks,
+                  all: providers,
                 ),
             ],
           ),

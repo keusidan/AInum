@@ -98,7 +98,9 @@ abstract final class AttachmentReader {
     final type = imageType(bytes);
     if (type != null) {
       if (!acceptImages) {
-        throw AttachmentException('$name は画像です。いまのモデルは画像に対応していません');
+        throw AttachmentException(
+          '$name は画像です。いまのモデルは画像に対応していません（対応しているなら、モデルの設定の「画像を送る」をオンにしてください）',
+        );
       }
       if (bytes.length > maxImageBytes) {
         final mb = (bytes.length / 1048576).toStringAsFixed(1);

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../ai/cloudflare_gateway.dart';
 import '../ai/model_hints.dart';
 import '../ai/model_tree.dart';
+import '../ai/vision_inference.dart';
 import '../ai/openai_compatible.dart';
 import '../ai/provider.dart';
 import '../ai/provider_config.dart';
@@ -673,7 +674,7 @@ class _ModelEditorState extends State<ModelEditor> {
   ModelHint? get _hint => ModelHints.of(widget.model.id);
 
   /// Starts from what the chat would do now (the saved choice, or the guess from the name).
-  late bool _vision = widget.model.supportsImages;
+  late bool _vision = VisionInference.supports(widget.provider, widget.model.id, widget.app.providers.expandedProviders);
 
   @override
   void dispose() {

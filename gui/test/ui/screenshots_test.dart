@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -8,6 +9,7 @@ import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/tool_runtime.dart';
 import 'package:arce_ai/services/app_controller.dart';
 import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
+import 'package:arce_ai/ui/provider_widgets.dart' show pickAnyModel;
 import 'package:arce_ai/ui/theme.dart';
 import 'package:arce_ai/ui/thinking_icon.dart';
 import 'package:arce_ai_base/tokens.dart' as tokens show ArceTheme;
@@ -41,6 +43,12 @@ const _others = [
     catalog: [ModelInfo('accounts/fireworks/models/glm-5p3'), ModelInfo('accounts/fireworks/models/qwen4-coder')],
   ),
   ProviderConfig(id: 'groq', label: 'Groq', baseUrl: 'https://groq.example/openai/v1', models: [ModelConfig(id: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b-versatile')]),
+  ProviderConfig(
+    id: 'deepinfra',
+    label: 'deepinfra',
+    baseUrl: 'https://deepinfra.example/v1',
+    models: [ModelConfig(id: 'deepseek-ai/DeepSeek-V4.1-Flash', name: 'deepseek-ai/DeepSeek-V4.1-Flash', vision: true)],
+  ),
 ];
 
 const _conversation = [
@@ -175,6 +183,15 @@ void main() {
     app.goTo(AppPage.models);
     await tester.pumpAndSettle();
     await _shot(tester, key, 'shell_models_wide_dark');
+
+    // the model picker on a phone: a model whose own provider says nothing about images takes what another
+    // provider says about its family (heabsy's deepseek-v4.1-flash and deepinfra's DeepSeek-V4.1-Flash)
+    app = await _open(tester, key, const Size(390, 844), conversation: false);
+    unawaited(pickAnyModel(tester.element(find.byType(Scaffold).first), app));
+    await tester.pumpAndSettle();
+    await _shot(tester, key, 'model_picker_phone_dark');
+    Navigator.of(tester.element(find.text('モデルを選ぶ'))).pop();
+    await tester.pumpAndSettle();
 
     // the pages with the numbers typed in: 表示と通知 (text size) and チャットと作業 (速度⇔精度)
     app = await _open(tester, key, const Size(1280, 800), dark: false, conversation: false);

@@ -22,3 +22,4 @@ export 'src/ai/thinking_config.dart';
 export 'src/ai/thinking_inference.dart';
 export 'src/ai/titles.dart';
 export 'src/ai/token_budget.dart';
+export 'src/ai/vision_inference.dart';

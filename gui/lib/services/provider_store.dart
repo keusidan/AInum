@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai/cloudflare_gateway.dart';
 import '../ai/fallback.dart';
+import '../ai/vision_inference.dart';
 import '../ai/model_info.dart';
 import '../ai/openai_compatible.dart';
 import '../ai/provider.dart';
@@ -912,7 +913,9 @@ class ProviderStore extends ChangeNotifier {
     ModelConfig? model,
     http.Client? client,
   }) {
-    final picked = model ?? config.defaultModel;
+    final given = model ?? config.defaultModel;
+    // a model the user has not said takes images or not: what the providers' lists say about it or its family
+    final picked = given == null ? null : VisionInference.resolve(given, config, expandedProviders);
     // a model whose way of sending thinking the user has not chosen gets the guessed one
     final chosen = picked == null ? null : ThinkingInference.resolve(picked, baseUrl: config.baseUrl, catalog: _thinkingCatalog);
     final effectiveTimeout =

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../ai/model_availability.dart' show ModelAvailability;
 import '../ai/provider_config.dart';
+import '../ai/vision_inference.dart';
 import '../core/hub_ranking.dart';
 import '../core/coding_plan.dart';
 import '../core/engine.dart' show KvCacheType;
@@ -1264,7 +1265,7 @@ class _ModelRow extends StatelessWidget {
     final chips = <String>[
       if (context0 != null) _tokens(context0),
       if (info?.tools == true) 'ツール',
-      if ((model?.supportsImages ?? false) || info?.vision == true) '画像',
+      if (VisionInference.supports(config, id, app.providers.expandedProviders)) '画像',
       if (info?.reasoning == true || (model != null && model.thinking.format.name != 'none')) '思考',
       if (saved != null) '設定済み',
     ];
