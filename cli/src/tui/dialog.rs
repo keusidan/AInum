@@ -17,7 +17,7 @@ use super::text::{truncate, truncate_middle, width, wrap_plain};
 use super::transcript::count_spans;
 use crate::permissions::ToolKind;
 use crate::theme::Token;
-use crate::ui::{Approval, ApprovalRequest};
+use crate::ui::{Approval, ApprovalRequest, Question};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Risk {
@@ -345,10 +345,16 @@ impl ApprovalDialog {
     }
 }
 
-/// `ask_user`: a question with options and/or free text.
+/// `ask_user`: a question with options and/or free text; with several allowed, Space checks options.
 pub struct AskDialog {
     pub question: String,
     pub options: Vec<String>,
+    /// several options may be checked (Space), and Enter sends the checked ones
+    pub multi: bool,
+    /// the user's own words are taken besides the options
+    pub free: bool,
+    /// the options checked so far (multi only), by index
+    pub checked: Vec<bool>,
     reply: Option<Reply<Option<String>>>,
     pub selected: usize,
     pub input: Editor,
@@ -357,14 +363,25 @@ pub struct AskDialog {
 }
 
 impl AskDialog {
-    pub fn new(question: String, options: Vec<String>, reply: Reply<Option<String>>) -> AskDialog {
-        let typing = options.is_empty();
-        AskDialog { question, options, reply: Some(reply), selected: 0, input: Editor::new(), typing }
+    pub fn new(q: Question, reply: Reply<Option<String>>) -> AskDialog {
+        let typing = q.options.is_empty();
+        let free = q.free();
+        AskDialog {
+            checked: vec![false; q.options.len()],
+            multi: q.multi_select && !q.options.is_empty(),
+            free,
+            question: q.question,
+            options: q.options,
+            reply: Some(reply),
+            selected: 0,
+            input: Editor::new(),
+            typing,
+        }
     }
 
     pub fn detached(question: &str, options: &[&str]) -> AskDialog {
         let (tx, _rx) = std::sync::mpsc::channel();
-        AskDialog::new(question.into(), options.iter().map(|s| s.to_string()).collect(), Reply(tx))
+        AskDialog::new(Question::new(question, options.iter().map(|s| s.to_string()).collect()), Reply(tx))
     }
 
     fn answer(&mut self, a: Option<String>) -> Option<Option<String>> {
@@ -376,6 +393,12 @@ impl AskDialog {
 
     pub fn abandon(&mut self) {
         let _ = self.answer(None);
+    }
+
+    /// The checked options as one answer (the one under the cursor when none is checked).
+    fn picked(&self) -> Option<String> {
+        let chosen: Vec<&str> = self.options.iter().zip(&self.checked).filter(|(_, c)| **c).map(|(o, _)| o.as_str()).collect();
+        if chosen.is_empty() { self.options.get(self.selected).cloned() } else { Some(chosen.join(", ")) }
     }
 
     /// Some(answer) when the dialog is done.
@@ -396,7 +419,7 @@ impl AskDialog {
                     let t = self.input.text().trim().to_string();
                     if t.is_empty() { None } else { self.answer(Some(t)) }
                 } else {
-                    let o = self.options.get(self.selected).cloned();
+                    let o = if self.multi { self.picked() } else { self.options.get(self.selected).cloned() };
                     self.answer(o)
                 }
             }
@@ -408,14 +431,29 @@ impl AskDialog {
                 self.selected = (self.selected + 1).min(self.options.len().saturating_sub(1));
                 None
             }
+            KeyCode::Char(' ') if !self.typing && self.multi => {
+                if let Some(c) = self.checked.get_mut(self.selected) {
+                    *c = !*c;
+                }
+                None
+            }
             KeyCode::Char(c) if !ctrl => {
                 if !self.typing {
-                    // a number picks an option; anything else starts a free answer
+                    // a number picks an option (checks it, with several allowed); anything else starts a free answer
                     if let Some(n) = c.to_digit(10)
                         && n >= 1
                         && (n as usize) <= self.options.len()
                     {
-                        return self.answer(Some(self.options[n as usize - 1].clone()));
+                        let i = n as usize - 1;
+                        if self.multi {
+                            self.selected = i;
+                            self.checked[i] = !self.checked[i];
+                            return None;
+                        }
+                        return self.answer(Some(self.options[i].clone()));
+                    }
+                    if !self.free {
+                        return None;
                     }
                     self.typing = true;
                 }
@@ -439,6 +477,9 @@ impl AskDialog {
     }
 
     pub fn paste(&mut self, s: &str) {
+        if !self.free {
+            return;
+        }
         self.typing = true;
         self.input.insert_str(&s.replace('\n', " "));
     }
@@ -451,8 +492,15 @@ impl AskDialog {
         for (i, o) in self.options.iter().enumerate() {
             let sel = !self.typing && i == self.selected;
             let mark = if sel { "▸" } else { " " };
+            let check = if !self.multi {
+                ""
+            } else if self.checked[i] {
+                "[x] "
+            } else {
+                "[ ] "
+            };
             let st = if sel { styles.bold(Token::Accent) } else { styles.fg(Token::Ink) };
-            out.push(Line::from(Span::styled(truncate(&format!("{mark} {}. {o}", i + 1), w.saturating_sub(2)), st)));
+            out.push(Line::from(Span::styled(truncate(&format!("{mark} {}. {check}{o}", i + 1), w.saturating_sub(2)), st)));
         }
         if self.typing {
             out.push(Line::from(vec![
@@ -461,10 +509,12 @@ impl AskDialog {
                 Span::styled("▏", styles.fg(Token::Accent)),
             ]));
         }
-        let hint = if self.options.is_empty() {
-            "Enter to answer · Esc to cancel"
-        } else {
-            "↑↓ or a number to choose · type to answer freely · Enter · Esc to cancel"
+        let hint = match (self.options.is_empty(), self.multi, self.free) {
+            (true, _, _) => "Enter to answer · Esc to cancel",
+            (false, true, true) => "↑↓ · Space or a number to check · type to answer freely · Enter sends the checked · Esc to cancel",
+            (false, true, false) => "↑↓ · Space or a number to check · Enter sends the checked · Esc to cancel",
+            (false, false, true) => "↑↓ or a number to choose · type to answer freely · Enter · Esc to cancel",
+            (false, false, false) => "↑↓ or a number to choose · Enter · Esc to cancel",
         };
         out.push(Line::from(Span::styled(truncate(hint, w.saturating_sub(2)), styles.fg(Token::Faint))));
         out
@@ -655,7 +705,7 @@ mod tests {
     #[test]
     fn ask_picks_by_number_arrows_or_free_text_and_esc_gives_up() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut a = AskDialog::new("Which one?".into(), vec!["A".into(), "B".into()], Reply(tx));
+        let mut a = AskDialog::new(Question::new("Which one?", vec!["A".into(), "B".into()]), Reply(tx));
         assert_eq!(a.handle_key(kc('2')), Some(Some("B".into())));
         assert_eq!(rx.recv().unwrap(), Some("B".into()));
         let mut a = AskDialog::detached("q", &["A", "B"]);
@@ -669,6 +719,35 @@ mod tests {
         let mut a = AskDialog::detached("q", &[]);
         assert_eq!(a.handle_key(k(KeyCode::Enter)), None, "an empty answer is not an answer");
         assert_eq!(a.handle_key(k(KeyCode::Esc)), Some(None));
+    }
+
+    #[test]
+    fn several_choices_are_checked_and_sent_together_and_only_choices_when_free_text_is_off() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let q = Question { multi_select: true, ..Question::new("Which?", vec!["A".into(), "B".into(), "C".into()]) };
+        let mut a = AskDialog::new(q.clone(), Reply(tx));
+        assert_eq!(a.handle_key(kc(' ')), None, "Space checks the option under the cursor");
+        assert_eq!(a.handle_key(kc('3')), None, "a number checks too");
+        assert_eq!(a.checked, vec![true, false, true]);
+        assert_eq!(a.handle_key(k(KeyCode::Enter)), Some(Some("A, C".into())));
+        assert_eq!(rx.recv().unwrap(), Some("A, C".into()));
+        // nothing checked: the option under the cursor
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut a = AskDialog::new(q.clone(), Reply(tx));
+        a.handle_key(k(KeyCode::Down));
+        assert_eq!(a.handle_key(k(KeyCode::Enter)), Some(Some("B".into())));
+        // free text off: letters do nothing, a paste is ignored, a number still picks
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut a = AskDialog::new(Question { allow_free_input: false, ..Question::new("q", vec!["A".into(), "B".into()]) }, Reply(tx));
+        assert_eq!(a.handle_key(kc('x')), None);
+        a.paste("free words");
+        assert!(!a.typing && a.input.text().is_empty());
+        assert_eq!(a.handle_key(kc('2')), Some(Some("B".into())));
+        let st = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::None });
+        let a = AskDialog::new(q, Reply(std::sync::mpsc::channel().0));
+        let text: Vec<String> = a.lines(&st, 100).iter().map(|l| l.spans.iter().map(|s| s.content.to_string()).collect()).collect();
+        assert!(text.iter().any(|l| l.contains("1. [ ] A")), "{text:?}");
+        assert!(text.last().unwrap().contains("Space or a number to check"), "{text:?}");
     }
 
     #[test]

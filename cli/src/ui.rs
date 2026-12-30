@@ -52,6 +52,62 @@ pub struct ApprovalRequest {
     pub secret: bool,
 }
 
+/// An `ask_user` question: its text, the choices, whether several may be chosen, and whether an answer
+/// of the user's own words is taken besides the choices (always when there are none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub question: String,
+    pub options: Vec<String>,
+    pub multi_select: bool,
+    pub allow_free_input: bool,
+}
+
+impl Question {
+    /// A question that takes one choice or any answer.
+    pub fn new(question: impl Into<String>, options: Vec<String>) -> Question {
+        Question { question: question.into(), options, multi_select: false, allow_free_input: true }
+    }
+
+    /// Whether the user's own words are taken (there are no choices, or the question allows it).
+    pub fn free(&self) -> bool {
+        self.allow_free_input || self.options.is_empty()
+    }
+}
+
+/// What a typed line answers to a [Question].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// the answer as the model is told it (several choices joined with `, `)
+    Answer(String),
+    /// nothing was typed: no answer
+    Empty,
+    /// neither a choice nor an answer the question takes
+    Invalid,
+}
+
+/// Reads [line] as an answer to [q]: a number picks a choice; with several allowed, numbers separated by
+/// commas or spaces pick several; any other text is the user's own answer where the question takes one.
+pub fn typed_answer(q: &Question, line: &str) -> Typed {
+    let t = line.trim();
+    if t.is_empty() {
+        return Typed::Empty;
+    }
+    let picks: Option<Vec<usize>> = t
+        .split(|c: char| c == ',' || c == '、' || c.is_whitespace())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.parse::<usize>().ok().filter(|n| *n >= 1 && *n <= q.options.len()))
+        .collect();
+    if let Some(mut picks) = picks.filter(|p| !p.is_empty() && (q.multi_select || p.len() == 1)) {
+        picks.dedup();
+        let chosen: Vec<&str> = picks.iter().map(|n| q.options[n - 1].as_str()).collect();
+        return Typed::Answer(chosen.join(", "));
+    }
+    if let Some(o) = q.options.iter().find(|o| o.eq_ignore_ascii_case(t)) {
+        return Typed::Answer(o.clone());
+    }
+    if q.free() { Typed::Answer(t.to_string()) } else { Typed::Invalid }
+}
+
 #[derive(Clone, Debug)]
 pub struct PlanItem {
     pub step: String,
@@ -163,15 +219,15 @@ pub trait Ui: Send + Sync + 'static {
     /// Asks the user and waits for the answer (a terminal reads a line).
     fn approve(&self, req: &ApprovalRequest) -> Approval;
     /// Asks the user and waits for the answer (a terminal reads a line).
-    fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    fn ask(&self, q: &Question) -> Option<String>;
     /// [approve] as the controller calls it: the wait holds no runtime thread. The default runs
     /// [approve] on the blocking pool; a screen that answers through messages waits for them instead.
     fn approve_async(self: Arc<Self>, req: ApprovalRequest) -> Waiting<Approval> {
         Box::pin(async move { tokio::task::spawn_blocking(move || self.approve(&req)).await.unwrap_or(Approval::No(None)) })
     }
     /// [ask] as the controller calls it (see [approve_async]).
-    fn ask_async(self: Arc<Self>, question: String, options: Vec<String>) -> Waiting<Option<String>> {
-        Box::pin(async move { tokio::task::spawn_blocking(move || self.ask(&question, &options)).await.unwrap_or(None) })
+    fn ask_async(self: Arc<Self>, q: Question) -> Waiting<Option<String>> {
+        Box::pin(async move { tokio::task::spawn_blocking(move || self.ask(&q)).await.unwrap_or(None) })
     }
     fn plan(&self, items: &[PlanItem]);
     /// Markdown the user should see (a delegated plan, a file a developer wrote)
@@ -469,7 +525,7 @@ impl Ui for TerminalUi {
         }
     }
 
-    fn ask(&self, question: &str, options: &[String]) -> Option<String> {
+    fn ask(&self, q: &Question) -> Option<String> {
         if !self.interactive {
             return None;
         }
@@ -479,30 +535,29 @@ impl Ui for TerminalUi {
             self.end_thinking(&mut st);
             self.break_text_line(&mut st);
         }
-        let mut card = format!("{} {}\n", paint("╭ Question", Style::fg(Token::Accent)), paint(question, Style::fg(Token::Ink).bold()));
-        for (i, o) in options.iter().enumerate() {
+        let mut card = format!("{} {}\n", paint("╭ Question", Style::fg(Token::Accent)), paint(&q.question, Style::fg(Token::Ink).bold()));
+        for (i, o) in q.options.iter().enumerate() {
             card.push_str(&format!(
                 "{} {} {o}\n",
                 paint("│", Style::fg(Token::Accent)),
                 paint(&format!("{}.", i + 1), Style::fg(Token::Accent))
             ));
         }
-        let hint = if options.is_empty() { "Type your answer" } else { "A number, or any answer" };
-        card.push_str(&format!("{} {}\n", paint("╰", Style::fg(Token::Accent)), paint(hint, Style::fg(Token::Faint))));
-        eprint!("{card}{} ", paint("›", Style::fg(Token::Accent)));
-        let _ = std::io::stderr().flush();
-        let mut line = String::new();
-        if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
-            return None;
+        card.push_str(&format!("{} {}\n", paint("╰", Style::fg(Token::Accent)), paint(ask_hint(q), Style::fg(Token::Faint))));
+        eprint!("{card}");
+        loop {
+            eprint!("{} ", paint("›", Style::fg(Token::Accent)));
+            let _ = std::io::stderr().flush();
+            let mut line = String::new();
+            if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+                return None;
+            }
+            match typed_answer(q, &line) {
+                Typed::Answer(a) => return Some(a),
+                Typed::Empty => return None,
+                Typed::Invalid => eprintln!("{}", paint("Choose by number", Style::fg(Token::Amber))),
+            }
         }
-        let t = line.trim();
-        if let Ok(n) = t.parse::<usize>()
-            && n >= 1
-            && n <= options.len()
-        {
-            return Some(options[n - 1].clone());
-        }
-        (!t.is_empty()).then(|| t.to_string())
     }
 
     fn plan(&self, items: &[PlanItem]) {
@@ -633,8 +688,8 @@ impl Ui for JsonUi {
         self.emit(json!({ "type": "approval_refused", "tool": req.tool, "title": req.title }));
         Approval::No(Some("cannot approve in non-interactive mode (allow it with --mode or permissions.allow)".into()))
     }
-    fn ask(&self, question: &str, _options: &[String]) -> Option<String> {
-        self.emit(json!({ "type": "question_unanswered", "question": question }));
+    fn ask(&self, q: &Question) -> Option<String> {
+        self.emit(json!({ "type": "question_unanswered", "question": q.question }));
         None
     }
     fn plan(&self, items: &[PlanItem]) {
@@ -651,6 +706,17 @@ impl Ui for JsonUi {
                 json!({ "type": "reply_end", "ok": ok, "requests": meter.requests + meter.developer_requests, "tools": meter.tools }),
             );
         }
+    }
+}
+
+/// The line under a question that says how to answer it.
+pub fn ask_hint(q: &Question) -> &'static str {
+    match (q.options.is_empty(), q.multi_select, q.free()) {
+        (true, _, _) => "Type your answer",
+        (false, true, true) => "Numbers separated by commas, or any answer",
+        (false, true, false) => "Numbers separated by commas",
+        (false, false, true) => "A number, or any answer",
+        (false, false, false) => "A number",
     }
 }
 
@@ -678,6 +744,27 @@ mod tests {
         assert_eq!(thinking_headline("**Plan**\nstep one\n"), "Plan");
         assert_eq!(thinking_headline("a\n## Check tests\nb"), "Check tests");
         assert_eq!(thinking_headline("first\nlast\n"), "last");
+    }
+
+    #[test]
+    fn a_typed_line_picks_one_or_several_choices_or_is_the_users_own_answer() {
+        let mut q = Question::new("Which?", vec!["Rust".into(), "Go".into(), "Dart".into()]);
+        assert_eq!(typed_answer(&q, " 2 "), Typed::Answer("Go".into()));
+        assert_eq!(typed_answer(&q, "dart"), Typed::Answer("Dart".into()));
+        assert_eq!(typed_answer(&q, "1,3"), Typed::Answer("1,3".into()), "one choice only: the words are the answer");
+        assert_eq!(typed_answer(&q, ""), Typed::Empty);
+        q.multi_select = true;
+        assert_eq!(typed_answer(&q, "1, 3"), Typed::Answer("Rust, Dart".into()));
+        assert_eq!(typed_answer(&q, "3 1"), Typed::Answer("Dart, Rust".into()));
+        assert_eq!(typed_answer(&q, "Zig"), Typed::Answer("Zig".into()));
+        q.allow_free_input = false;
+        assert_eq!(typed_answer(&q, "Zig"), Typed::Invalid);
+        assert_eq!(typed_answer(&q, "4"), Typed::Invalid, "out of range");
+        assert_eq!(ask_hint(&q), "Numbers separated by commas");
+        // with no choices, any answer is taken whatever the flag says
+        let open = Question { allow_free_input: false, ..Question::new("Name?", vec![]) };
+        assert_eq!(typed_answer(&open, "Ada"), Typed::Answer("Ada".into()));
+        assert_eq!(ask_hint(&open), "Type your answer");
     }
 
     #[test]

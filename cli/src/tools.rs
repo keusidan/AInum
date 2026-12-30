@@ -228,8 +228,11 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         t(
             "ask_user",
-            "Ask the user a question and wait for the answer. Give options when there are a few clear choices.",
-            obj(json!({ "question": {"type":"string"}, "options": {"type":"array","items":{"type":"string"}} }), &["question"]),
+            "Ask the user a question and wait for the answer. Give options when there are a few clear choices; multi_select lets the user pick several (the answer lists them separated by commas); allow_free_input false takes only the options (the user's own words are taken otherwise).",
+            obj(
+                json!({ "question": {"type":"string"}, "options": {"type":"array","items":{"type":"string"}}, "multi_select": {"type":"boolean"}, "allow_free_input": {"type":"boolean"} }),
+                &["question"],
+            ),
         ),
         t(
             "update_plan",

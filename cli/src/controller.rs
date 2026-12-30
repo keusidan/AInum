@@ -120,6 +120,25 @@ pub struct Controller {
     pub keep_model: Option<Option<String>>,
 }
 
+/// The question an `ask_user` call asks: `question` (or `title`, the app's name for it), the choices
+/// (blank ones and repeats left out), `multi_select`, and `allow_free_input` (taken when not given).
+pub fn question_of(args: &Map<String, Value>) -> crate::ui::Question {
+    let text = ["question", "title"].iter().find_map(|k| args.get(*k).and_then(Value::as_str).filter(|t| !t.trim().is_empty()));
+    let mut options: Vec<String> = vec![];
+    for o in args.get("options").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let o = o.trim().to_string();
+        if !o.is_empty() && !options.contains(&o) {
+            options.push(o);
+        }
+    }
+    crate::ui::Question {
+        question: text.unwrap_or("").to_string(),
+        options,
+        multi_select: args.get("multi_select").and_then(Value::as_bool).unwrap_or(false),
+        allow_free_input: args.get("allow_free_input").and_then(Value::as_bool).unwrap_or(true),
+    }
+}
+
 /// What the planner is told after a `delegate` round besides the results: what to do next after an
 /// investigation, and that it asked for more workers ([asked]) than the setting allows ([max_workers]).
 pub fn round_note(investigate: bool, investigate_first: bool, asked: Option<usize>, max_workers: usize, stopped: bool) -> String {
@@ -1187,13 +1206,7 @@ impl Controller {
         }
         let (content, ok, external) = match name {
             "ask_user" => {
-                let q = args.get("question").and_then(Value::as_str).unwrap_or("").to_string();
-                let options: Vec<String> = args
-                    .get("options")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                    .unwrap_or_default();
-                let answer = self.ui.clone().ask_async(q, options).await;
+                let answer = self.ui.clone().ask_async(question_of(&args)).await;
                 match answer {
                     Some(a) => {
                         self.delegated.inputs += 1;
@@ -1918,6 +1931,15 @@ mod tests {
         assert!(round_note(false, true, Some(2), 4, false).is_empty());
         assert!(round_note(true, true, None, 4, true).is_empty(), "a stopped round says nothing more");
         assert!(round_note(true, false, None, 4, false).contains("build with phase"));
+    }
+
+    #[test]
+    fn ask_user_reads_the_apps_names_too() {
+        let a = |v: Value| v.as_object().unwrap().clone();
+        let q = question_of(&a(json!({"question": "Which?", "options": ["A", " ", "B", "A"]})));
+        assert_eq!(q, crate::ui::Question::new("Which?", vec!["A".into(), "B".into()]));
+        let q = question_of(&a(json!({"title": "Pick", "options": ["A", "B"], "multi_select": true, "allow_free_input": false})));
+        assert_eq!((q.question.as_str(), q.multi_select, q.allow_free_input), ("Pick", true, false));
     }
 
     fn limits() -> AttachLimits {

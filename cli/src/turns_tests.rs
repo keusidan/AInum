@@ -426,11 +426,29 @@ async fn ask_user_is_a_question_to_the_client() {
     let ask = c.asked("turn/ask").await;
     assert_eq!(ask["params"]["question"], "Which colour?");
     assert_eq!(ask["params"]["options"], json!(["red", "blue"]));
+    assert_eq!((ask["params"]["multiSelect"].clone(), ask["params"]["allowFreeInput"].clone()), (json!(false), json!(true)));
     assert_eq!(ask["params"]["turnId"], turn);
     c.answer(&ask, json!({"answer": "blue"})).await;
     let notes = c.turn(&turn).await;
     assert_eq!(completed(&notes)["params"]["status"], "completed");
     assert!(last_message_text(m.bodies().last().unwrap()).contains("The user answered: blue"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_user_with_several_choices_says_so_to_the_client() {
+    let call = json!({"title": "Which?", "options": ["a", "b", "c"], "multi_select": true, "allow_free_input": false});
+    let m = model(vec![tool_reply("ask_user", call), text_reply("ok")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "q2", "input": "pick", "cwd": home.work()})).await;
+    let ask = c.asked("turn/ask").await;
+    assert_eq!(ask["params"]["question"], "Which?", "the app's name for the question is read too");
+    assert_eq!((ask["params"]["multiSelect"].clone(), ask["params"]["allowFreeInput"].clone()), (json!(true), json!(false)));
+    c.answer(&ask, json!({"answer": "a, c"})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    assert!(last_message_text(m.bodies().last().unwrap()).contains("The user answered: a, c"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

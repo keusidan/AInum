@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::session::{PageRef, ShownBlock, ToolRun};
-use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, RunMeter, Ui, Waiting};
+use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, Question, RunMeter, Ui, Waiting};
 
 #[derive(Default)]
 struct Log {
@@ -126,14 +126,14 @@ impl Ui for ReplyLog {
     fn approve(&self, req: &ApprovalRequest) -> Approval {
         self.inner.approve(req)
     }
-    fn ask(&self, question: &str, options: &[String]) -> Option<String> {
-        self.inner.ask(question, options)
+    fn ask(&self, q: &Question) -> Option<String> {
+        self.inner.ask(q)
     }
     fn approve_async(self: Arc<Self>, req: ApprovalRequest) -> Waiting<Approval> {
         self.inner.clone().approve_async(req)
     }
-    fn ask_async(self: Arc<Self>, question: String, options: Vec<String>) -> Waiting<Option<String>> {
-        self.inner.clone().ask_async(question, options)
+    fn ask_async(self: Arc<Self>, q: Question) -> Waiting<Option<String>> {
+        self.inner.clone().ask_async(q)
     }
     fn plan(&self, items: &[PlanItem]) {
         self.inner.plan(items)

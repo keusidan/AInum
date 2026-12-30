@@ -536,12 +536,12 @@ impl App {
                 }
                 self.approval = Some(ApprovalDialog::new(req, reply));
             }
-            UiEvent::Ask { question, options, reply } => {
+            UiEvent::Ask { q, reply } => {
                 self.overlay = None;
                 if let Some(mut old) = self.ask.take() {
                     old.abandon();
                 }
-                self.ask = Some(AskDialog::new(question, options, reply));
+                self.ask = Some(AskDialog::new(q, reply));
             }
             UiEvent::Plan(items) => {
                 if items.len() != self.plan.len() || items.iter().zip(&self.plan).any(|(a, b)| a.step != b.step || a.status != b.status) {

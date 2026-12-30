@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::controller::Outcome;
 use crate::permissions::ToolKind;
-use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, RunMeter, Ui, Waiting};
+use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, Question, RunMeter, Ui, Waiting};
 
 /// Every peer gets its own number, so a turn knows which connection started it.
 static NEXT_PEER: AtomicU64 = AtomicU64::new(1);
@@ -304,7 +304,7 @@ impl Ui for RpcUi {
         // the controller asks through approve_async; nothing blocks on a client
         Approval::No(None)
     }
-    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+    fn ask(&self, _q: &Question) -> Option<String> {
         None
     }
     fn approve_async(self: Arc<Self>, req: ApprovalRequest) -> Waiting<Approval> {
@@ -315,10 +315,17 @@ impl Ui for RpcUi {
             read_decision(result.as_ref(), req.can_remember)
         })
     }
-    fn ask_async(self: Arc<Self>, question: String, options: Vec<String>) -> Waiting<Option<String>> {
+    fn ask_async(self: Arc<Self>, q: Question) -> Waiting<Option<String>> {
         Box::pin(async move {
             self.flush_start();
-            let params = json!({"sessionId": self.session, "turnId": self.turn, "question": question, "options": options});
+            let params = json!({
+                "sessionId": self.session,
+                "turnId": self.turn,
+                "question": q.question,
+                "options": q.options,
+                "multiSelect": q.multi_select,
+                "allowFreeInput": q.free(),
+            });
             let result = self.peer.request("turn/ask", params, &self.cancel).await;
             result.and_then(|r| r.get("answer").and_then(Value::as_str).map(str::to_string))
         })
@@ -352,7 +359,7 @@ impl Ui for QuietUi {
     fn approve(&self, _req: &ApprovalRequest) -> Approval {
         Approval::No(None)
     }
-    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+    fn ask(&self, _q: &Question) -> Option<String> {
         None
     }
     fn plan(&self, _items: &[PlanItem]) {}

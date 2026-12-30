@@ -21,7 +21,7 @@ use crate::controller::{Controller, Outcome};
 use crate::secrets::hosts;
 use crate::session;
 use crate::settings::{self, PermissionMode, Settings, UiExtras};
-use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, RunMeter, Ui};
+use crate::ui::{Approval, ApprovalRequest, Level, PlanItem, Question, RunMeter, Ui};
 
 /// What the controller tells the screen.
 pub enum UiEvent {
@@ -36,7 +36,7 @@ pub enum UiEvent {
     Notice(Level, String),
     Status(Option<String>),
     Approve { req: ApprovalRequest, reply: Reply<Approval> },
-    Ask { question: String, options: Vec<String>, reply: Reply<Option<String>> },
+    Ask { q: Question, reply: Reply<Option<String>> },
     Plan(Vec<PlanItem>),
     Shown(String),
     ReplyEnd { meter: RunMeter, ok: bool },
@@ -160,9 +160,9 @@ impl Ui for TuiUi {
         // the screen is gone (it quit): the safe answer is no
         rx.recv().unwrap_or(Approval::No(None))
     }
-    fn ask(&self, question: &str, options: &[String]) -> Option<String> {
+    fn ask(&self, q: &Question) -> Option<String> {
         let (tx, rx) = std_mpsc::channel();
-        self.emit(UiEvent::Ask { question: question.into(), options: options.to_vec(), reply: Reply(tx) });
+        self.emit(UiEvent::Ask { q: q.clone(), reply: Reply(tx) });
         rx.recv().unwrap_or(None)
     }
     fn plan(&self, items: &[PlanItem]) {
