@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_controller.dart';
@@ -109,10 +113,17 @@ class _HistoryPageState extends State<HistoryPage> {
                   padding: const EdgeInsets.only(top: 14),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: ChromeButton(
-                      label: 'この会話をコピー（Markdown）',
-                      onTap: () => app.copyConversationsMarkdown(hits.map((h) => h.meta.id).toList()),
-                    ),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      ChromeButton(
+                        label: 'この会話をコピー（Markdown）',
+                        onTap: () => app.copyConversationsMarkdown(hits.map((h) => h.meta.id).toList()),
+                      ),
+                      ChromeButton(
+                        key: const ValueKey('history-save-markdown'),
+                        label: 'Markdown で保存',
+                        onTap: () => saveConversationsMarkdown(app, hits.map((h) => h.meta.id).toList()),
+                      ),
+                    ]),
                   ),
                 ),
             ]),
@@ -120,5 +131,25 @@ class _HistoryPageState extends State<HistoryPage> {
         );
       },
     );
+  }
+}
+
+/// Saves the conversations [ids] as one Markdown file where the user picks in the save dialog (as `/export`
+/// writes one on the command line), and says so when it is saved.
+Future<void> saveConversationsMarkdown(AppController app, List<String> ids) async {
+  final text = await app.conversationsMarkdown(ids);
+  if (text == null) {
+    app.showToast('保存する会話がありません');
+    return;
+  }
+  try {
+    final saved = await FilePicker.saveFile(
+      fileName: app.markdownFileName(ids),
+      bytes: Uint8List.fromList(utf8.encode(text)),
+      mimeType: 'text/markdown',
+    );
+    if (saved != null) app.showToast('Markdown で保存しました');
+  } catch (e) {
+    app.showToast('保存できませんでした: $e');
   }
 }

@@ -1958,6 +1958,14 @@ class AppController extends ChangeNotifier {
 
   /// Copies the selected conversations to the clipboard as markdown.
   Future<void> copyConversationsMarkdown(List<String> ids) async {
+    final text = await conversationsMarkdown(ids);
+    if (text == null) return;
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
+  /// The conversations [ids] as one Markdown text (`# title`, then `## User` / `## Assistant` sections, a
+  /// `---` between two conversations), or null when none of them has a message.
+  Future<String?> conversationsMarkdown(List<String> ids) async {
     final parts = <String>[];
     for (final id in ids) {
       final snapshot = id == conversationId
@@ -1967,8 +1975,19 @@ class AppController extends ChangeNotifier {
       final title = conversations.where((c) => c.id == id).firstOrNull?.title ?? id;
       parts.add(_snapshotToMarkdown(title, snapshot.messages));
     }
-    if (parts.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: _joinWithNewlines(parts)));
+    if (parts.isEmpty) return null;
+    return _joinWithNewlines(parts);
+  }
+
+  /// The name a Markdown file of the conversations [ids] is offered under: the title of the only one (without
+  /// the characters a file name cannot hold), else `ainum-conversations.md`.
+  String markdownFileName(List<String> ids) {
+    if (ids.length == 1) {
+      final title = conversations.where((c) => c.id == ids.single).firstOrNull?.title ?? '';
+      final name = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (name.isNotEmpty) return '${name.length > 80 ? name.substring(0, 80).trim() : name}.md';
+    }
+    return 'ainum-conversations.md';
   }
 
   String _joinWithNewlines(List<String> lines) {

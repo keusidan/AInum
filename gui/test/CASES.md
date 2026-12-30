@@ -209,6 +209,7 @@ The history is a drawer below 1200 dp (the header's menu button opens it), a sid
 | HIST-039 | Searching after a conversation was deleted | A deleted conversation never shows up in the results, even if its messages match |
 | HIST-040 | The drawer at every size (360 to 1920 wide) and text size up to 2× | Nothing overflows; the bottom part scrolls instead of pushing the list away |
 | HIST-041 | Sending the first message of a new conversation | Once saved it is at the top of the list, titled with the first question, and lit as the open one |
+| HIST-042 | Tapping 「Markdown で保存」 on the history page | A save dialog offers one Markdown file of the listed conversations (named after the title when there is one; else `ainum-conversations.md`); 「Markdown で保存しました」 once saved, nothing when the dialog is closed |
 
 ## NAV — layout and navigation
 

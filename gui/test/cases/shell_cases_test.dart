@@ -563,6 +563,37 @@ void main() {
         expect(copied.single, isNot(contains('明日の天気')), reason: 'only the conversations in the list');
         expect(copied.single, allOf(contains('## User'), contains('## Assistant')));
       });
+
+      testWidgets('HIST-042 「Markdown で保存」 saves the listed conversations as one Markdown file the user names', (tester) async {
+        final picker = _SavePicker();
+        final before = FilePickerPlatform.instance;
+        FilePickerPlatform.instance = picker;
+        addTearDown(() => FilePickerPlatform.instance = before);
+        final app = await _open(tester, const Size(411, 860), saved: ['りんごの話', '明日の天気']);
+        app.goTo(AppPage.history);
+        await tester.pump();
+        final page = find.byType(HistoryPage);
+        await tester.enterText(find.descendant(of: page, matching: find.byType(TextField)), 'りんご');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('history-save-markdown')));
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(picker.saved, hasLength(1));
+        final (name, text, mime) = picker.saved.single;
+        expect(name, 'りんごの話.md', reason: 'one conversation: its title is the file name');
+        expect(mime, 'text/markdown');
+        expect(text, allOf(contains('# りんごの話'), contains('## User'), contains('## Assistant')));
+        expect(text, isNot(contains('明日の天気')), reason: 'only the conversations in the list');
+        expect(app.toast.value, 'Markdown で保存しました');
+        // the user closed the dialog: nothing is said
+        app.toast.value = null;
+        picker.answer = null;
+        await tester.tap(find.byKey(const ValueKey('history-save-markdown')));
+        await _settle(tester);
+        expect(app.toast.value, isNull);
+        expect(app.markdownFileName(app.conversations.map((c) => c.id).toList()), 'ainum-conversations.md');
+        await tester.pump(const Duration(seconds: 3));
+      });
     });
   });
 
@@ -1173,4 +1204,26 @@ void main() {
       expect(urls, ['http://127.0.0.1:1234/p/abc']);
     });
   });
+}
+
+/// A save dialog that keeps what it was asked to save and answers [answer] (null: the user closed it).
+final class _SavePicker extends FilePickerPlatform {
+  final saved = <(String, String, String)>[];
+  Uri? answer = Uri.file('/tmp/saved.md');
+
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    saved.add((fileName, utf8.decode(bytes), mimeType));
+    return answer;
+  }
 }
