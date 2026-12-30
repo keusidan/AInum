@@ -1088,16 +1088,19 @@ done
 }
 
 /// The names of the tools a request sent.
+#[cfg(unix)] // used by the tests that run an MCP server through sh
 fn tool_names(body: &Value) -> Vec<String> {
     body["tools"].as_array().into_iter().flatten().filter_map(|t| t["function"]["name"].as_str().map(str::to_string)).collect()
 }
 
 /// The system message of a request.
+#[cfg(unix)] // used by the tests that run an MCP server through sh
 fn system_text(body: &Value) -> String {
     body["messages"][0]["content"].as_str().unwrap_or("").to_string()
 }
 
 /// The answers of the tools in the last request, in order.
+#[cfg(unix)] // used by the tests that run an MCP server through sh
 fn tool_answers(body: &Value) -> Vec<String> {
     body["messages"]
         .as_array()
