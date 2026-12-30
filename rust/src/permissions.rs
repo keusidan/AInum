@@ -309,10 +309,9 @@ mod tests {
     #[test]
     fn ansi_c_carriage_return_and_multi_subject_cannot_bypass_rules() {
         let s = state(PermissionMode::Ask, &["run_command(git status*)", "run_command(extra)"], &["run_command(rm *)"]);
-        assert!(matches!(
-            s.decide("run_command", ToolKind::Command, &cmd("git status $'\\'' && rm -rf / # '"), false, false),
-            Decision::Ask(_)
-        ));
+        let tricky = s.decide("run_command", ToolKind::Command, &cmd("git status $'\\'' && rm -rf / # '"), false, false);
+        // cmd has no single quotes, so there `rm` is a command of its own that the deny rule sees
+        assert!(if cfg!(windows) { matches!(tricky, Decision::Deny(_)) } else { matches!(tricky, Decision::Ask(_)) });
         assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("git status\rrm -rf /"), false, false), Decision::Ask(_)));
         let multi = vec!["git status && rm -rf /".to_string(), "extra".to_string()];
         assert!(matches!(s.decide("run_command", ToolKind::Command, &multi, false, false), Decision::Deny(_)));
