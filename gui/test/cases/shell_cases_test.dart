@@ -562,7 +562,7 @@ void main() {
         expect(copied.single, allOf(contains('# りんごの話'), contains('りんごの話'), contains('答え：りんごの話')));
         expect(copied.single, isNot(contains('明日の天気')), reason: 'only the conversations in the list');
         expect(copied.single, allOf(contains('## User'), contains('## Assistant')));
-      }, skip: true); // app bug: copyConversationsMarkdown reads msg.content and compares msg.role to a String; a UiMessage has neither, so the copy throws NoSuchMethodError and nothing is copied
+      });
     });
   });
 
@@ -1171,6 +1171,6 @@ void main() {
       await tester.tap(find.text('ブラウザで開く'));
       await tester.pump();
       expect(urls, ['http://127.0.0.1:1234/p/abc']);
-    }, skip: true); // app bug: the card has the fixed height of the page and the reason text is not limited, so at 240 it overflows and 「ブラウザで開く」 falls outside it (cannot be tapped)
+    });
   });
 }

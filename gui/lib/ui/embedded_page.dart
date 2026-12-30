@@ -95,8 +95,10 @@ class _EmbeddedPageState extends State<EmbeddedPage> {
     final c = context.c;
     final controller = _controller;
     if (controller == null || _problem != null) {
+      // the page's height, taller when what it says needs more (a long reason in a fixed height pushed the button
+      // out of reach: case ART-023)
       return Container(
-        height: widget.height,
+        constraints: BoxConstraints(minHeight: widget.height),
         width: double.infinity,
         padding: const EdgeInsets.all(14),
         alignment: Alignment.center,
@@ -105,6 +107,8 @@ class _EmbeddedPageState extends State<EmbeddedPage> {
           Text(
             'このアプリの中では表示できませんでした${_problem == null ? '' : '（$_problem）'}',
             textAlign: TextAlign.center,
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
             style: ts(context, 11, color: c.muted, height: 1.5),
           ),
           const SizedBox(height: 10),

@@ -67,6 +67,11 @@ class _ChatPageState extends State<ChatPage> {
     final app = _app;
     if (app == null) return;
     _draft.value = AttachmentPolicy.compose(_input.text, _attachments, limits: app.settings.value.attachmentLimits);
+    if (_input.text.isEmpty) {
+      app.unsentText.remove(app.conversationId);
+    } else {
+      app.unsentText[app.conversationId] = _input.text;
+    }
   }
 
   bool get _desktop => const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform);
@@ -86,6 +91,9 @@ class _ChatPageState extends State<ChatPage> {
       _app = app..chat.addListener(_onChat);
       _lastCount = app.chat.state.messages.length;
       _followBottom = true;
+      // what was typed before another page was opened
+      final unsent = app.unsentText[app.conversationId];
+      if (unsent != null && _input.text.isEmpty) _input.text = unsent;
       // coming back from another page: show the latest messages, not the top of the list
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);

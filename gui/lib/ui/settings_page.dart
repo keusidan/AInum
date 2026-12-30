@@ -192,7 +192,14 @@ class _SettingsPageState extends State<SettingsPage> {
         // inside a page, back goes to the list; on the list it is the app's own
         canPop: page == null,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _back();
+          if (didPop) return;
+          // the same steps as the header's button: a provider open over the list closes first
+          final step = page == 'models' ? _innerBack.value : null;
+          if (step != null) {
+            step();
+          } else {
+            _back();
+          }
         },
         child: SettingsFocusScope(
           focus: _focus,

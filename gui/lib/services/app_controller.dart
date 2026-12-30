@@ -418,6 +418,10 @@ class AppController extends ChangeNotifier {
 
   AppPage page = AppPage.chat;
 
+  /// What is typed in the chat's input and not sent, per conversation (null: a new one). The chat page is built
+  /// anew when it comes back from another page, and reads it from here (case COMP-013).
+  final unsentText = <String?, String>{};
+
   /// Finds out what an online model can do (its limits, whether it sees images).
   final modelInfo = ModelInfoFetcher();
 
@@ -1976,15 +1980,15 @@ class AppController extends ChangeNotifier {
     return buffer.toString();
   }
 
-  String _snapshotToMarkdown(String title, List<dynamic> messages) {
+  String _snapshotToMarkdown(String title, List<UiMessage> messages) {
     final buffer = StringBuffer();
     buffer.writeln('# $title');
     buffer.writeln();
     for (final msg in messages) {
-      final role = msg.role == 'user' ? 'User' : 'Assistant';
-      buffer.writeln('## $role');
+      if (msg.text.trim().isEmpty) continue; // a reply that only ran tools has nothing to read
+      buffer.writeln(msg.role == Role.user ? '## User' : '## Assistant');
       buffer.writeln();
-      buffer.writeln(msg.content);
+      buffer.writeln(msg.text);
       buffer.writeln();
     }
     return buffer.toString();

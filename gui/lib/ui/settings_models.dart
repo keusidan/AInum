@@ -145,18 +145,22 @@ class _ModelsSettingsState extends State<ModelsSettings> {
               );
             }
             if (pane == null) return list;
+            final paneView = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (widget.back == null) _PaneBack(onBack: () => _open(null)),
+                _Pane(key: ValueKey(pane), app: app, rows: rows, pane: pane, checks: _checks, onChecked: () => setState(() {}), onGone: () => _open(null), wide: false),
+              ],
+            );
+            // inside the settings page, its own back (button and system back) closes the pane first; alone, the
+            // system back is caught here
+            if (widget.back != null) return paneView;
             return PopScope(
               canPop: false,
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop) _open(null);
               },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.back == null) _PaneBack(onBack: () => _open(null)),
-                  _Pane(key: ValueKey(pane), app: app, rows: rows, pane: pane, checks: _checks, onChecked: () => setState(() {}), onGone: () => _open(null), wide: false),
-                ],
-              ),
+              child: paneView,
             );
           },
         );
@@ -834,19 +838,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
   }
 
   Future<void> _addModel() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('モデルを追加'),
-        content: ArceTextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'モデル名', hintText: 'gpt-4o-mini')),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('やめる')),
-          TextButton(onPressed: () => Navigator.of(context).pop(controller.text.trim()), child: const Text('追加')),
-        ],
-      ),
-    );
-    controller.dispose();
+    final name = await showDialog<String>(context: context, builder: (context) => const _AddModelDialog());
     if (name == null || name.isEmpty) return;
     if (config.modelById(name) != null) {
       setState(() => _note = 'そのモデルはすでにあります');
@@ -1338,4 +1330,33 @@ class _Chip extends StatelessWidget {
       child: Text(text, style: ts(context, 11, color: color ?? c.muted)),
     );
   }
+}
+
+/// 「モデルを追加」: the name of a model. The dialog owns its text box, so the box lives as long as the dialog is
+/// drawn, its closing animation included (a box thrown away on the answer broke the frames after it).
+class _AddModelDialog extends StatefulWidget {
+  const _AddModelDialog();
+
+  @override
+  State<_AddModelDialog> createState() => _AddModelDialogState();
+}
+
+class _AddModelDialogState extends State<_AddModelDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('モデルを追加'),
+        content: ArceTextField(controller: _controller, autofocus: true, decoration: const InputDecoration(labelText: 'モデル名', hintText: 'gpt-4o-mini')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('やめる')),
+          TextButton(onPressed: () => Navigator.of(context).pop(_controller.text.trim()), child: const Text('追加')),
+        ],
+      );
 }

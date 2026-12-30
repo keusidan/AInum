@@ -310,7 +310,7 @@ The 生成物 page lists the finished code blocks of the conversation on the scr
 | ART-014 | The address of a page shown inside the app | Served by the app on 127.0.0.1 at an address no other app can guess, sandboxed (no same-origin access) |
 | ART-015 | The setting 「HTML・SVG の高さ」 | The page takes that height; 0 removes 「表示」 (「ブラウザ」 stays) |
 | ART-016 | An SVG block | 「表示」 shows it in a plain page; other languages have no 「表示」 |
-| ART-017 | The page cannot be shown inside the app (no WebView) | The card, at the page's height, says 「このアプリの中では表示できませんでした（reason）」 and 「ブラウザで開く」 opens the address in the browser |
+| ART-017 | The page cannot be shown inside the app (no WebView) | The card, at least the page's height, says 「このアプリの中では表示できませんでした（reason）」 and 「ブラウザで開く」 opens the address in the browser |
 | ART-018 | A page the tool show wrote into a reply | A card with the page's title and buttons, not the JSON and no copy button; it shows the page that was written |
 | ART-019 | A page of a port or of a workspace folder | The card names 127.0.0.1:port/path or /workspace/folder; a workspace page is served from its folder (its files load) |
 | ART-020 | A workspace page that does not exist | Nothing is drawn and a toast says 「ワークスペースに、そのページがありません」 |

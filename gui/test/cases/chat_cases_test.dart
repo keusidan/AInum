@@ -244,10 +244,6 @@ ConversationSnapshot _waiting(QuestionTile tile, {McpCall? tool}) => Conversatio
       nextId: 2,
     );
 
-/// A test of a case the app does not keep yet: it is skipped, and the reason says what is wrong. testWidgets takes
-/// only a bool, so the reason is written here.
-bool _appBug(String reason) => true;
-
 /// The reply text the chat shows last.
 String _lastText(ChatController chat) => chat.state.messages.last.text;
 
@@ -674,7 +670,7 @@ void main() {
       expect(chat.state.messages.where((m) => m.role == Role.user).last.text, 'Rust');
       engine.finish();
       await tester.pump();
-    }, skip: _appBug('typing in 自由入力 alone does not wake 決定: the card is not built again until an option is tapped'));
+    });
 
     testWidgets('CHAT-052 while a reply is written the send button is 停止; it stops the reply and the send button comes back', (tester) async {
       final app = await _app(tester);
@@ -857,10 +853,7 @@ void main() {
       expect(line().style?.color, ArceColors.dark.faint);
       final base = total();
       await context((base / .9).round());
-      // the line is counted again when something is typed (a change of the model alone does not count it again)
-      await _type(tester, 'a');
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump();
+      // counted again when the model's context changes, with nothing typed
       expect(line().style?.color, ArceColors.dark.amber);
       expect(line().data, matches(RegExp(r'（文脈の (8|9)\d%）')));
       await _type(tester, 'あ' * 3000);
@@ -1115,7 +1108,7 @@ void main() {
       app.goTo(AppPage.chat);
       await tester.pumpAndSettle();
       expect(_inputText(tester), '書きかけの質問');
-    }, skip: _appBug('the chat page is built anew when it comes back, and the typed text is lost'));
+    });
 
     testWidgets('COMP-014 text typed while a reply is written stays in the input after the reply ends', (tester) async {
       final app = await _app(tester);

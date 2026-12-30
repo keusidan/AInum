@@ -435,7 +435,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('provider-tile-gem')), findsNothing, reason: 'then the list of settings pages');
-    }, skip: true); // app bug: the system back on a phone leaves モデル設定 for the settings list at once (the settings page's PopScope ignores the inner back that its header button takes)
+    });
 
     testWidgets('MODEL-021 会話のモデル names the provider and model that answer (or the device model) and opens モデルを選ぶ', (tester) async {
       final app = await _app(tester);
@@ -693,7 +693,7 @@ void main() {
       expect(app.providers.byId('oth')!.models, hasLength(3));
       await add('   ');
       expect(app.providers.byId('oth')!.models, hasLength(3), reason: 'an empty name adds nothing');
-    }, skip: true); // app bug: the 追加 dialog's TextEditingController is disposed while the dialog is still closing ("A TextEditingController was used after being disposed")
+    });
 
     testWidgets('MODEL-044 more than eight models: a search narrows the list, and オンのみ leaves out the ones switched off', (tester) async {
       final app = await _app(tester);

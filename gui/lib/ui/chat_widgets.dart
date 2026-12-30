@@ -1049,6 +1049,8 @@ class _QuestionCardState extends State<QuestionCard> {
             const SizedBox(height: 10),
             ArceTextField(
               controller: _free,
+              // 「決定」 wakes as soon as there is text, with no option picked
+              onChanged: (_) => setState(() {}),
               style: ts(context, 12),
               decoration: InputDecoration(
                 isDense: true,
@@ -1141,6 +1143,8 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
     widget.draft.addListener(_schedule);
     widget.app.chat.addListener(_schedule);
     widget.app.settings.addListener(_schedule);
+    // another model (or its context size) changes the share of the context
+    widget.app.providers.addListener(_schedule);
     _schedule();
   }
 
@@ -1150,6 +1154,7 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
     widget.draft.removeListener(_schedule);
     widget.app.chat.removeListener(_schedule);
     widget.app.settings.removeListener(_schedule);
+    widget.app.providers.removeListener(_schedule);
     super.dispose();
   }
 
