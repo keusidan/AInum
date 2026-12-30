@@ -328,6 +328,11 @@ impl Runner {
                 let _ = self.jobs.send(Job::RemoveSaved(entry));
             }
             Effect::Notify(seq) | Effect::Copy(seq) => crate::notify::write(&seq),
+            Effect::Open(at) => {
+                if let Err(e) = crate::tools::show::open_in_browser(&at) {
+                    let _ = self.tx.send(AppEvent::Ui(UiEvent::Notice(Level::Warn, format!("Could not open {at}: {e}"))));
+                }
+            }
             Effect::CancelReply => {
                 if let Some(c) = &self.cancel {
                     c.cancel();

@@ -62,6 +62,8 @@ pub enum Effect {
     Notify(String),
     /// put text on the clipboard through the terminal: the `OSC 52` sequence to write between two frames
     Copy(String),
+    /// open an address (a page the model showed) in the browser
+    Open(String),
     Quit,
     /// ask the provider's `/models` (a test, and the list of models)
     Probe(String),

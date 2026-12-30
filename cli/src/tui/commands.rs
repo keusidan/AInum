@@ -235,6 +235,13 @@ pub async fn run(c: &mut Controller, text: &str, cancel: &CancellationToken) -> 
             None => say("Nothing to undo".into()),
         },
         "/retry" => Ok(Cmd::Retry),
+        "/pages" => say(crate::tools::show::pages_command(&c.session.dir.join("pages"), rest, &crate::tools::show::open_in_browser)
+            .map_err(anyhow::Error::msg)?),
+        "/preview" => {
+            let reply = crate::repl::last_reply(c);
+            say(crate::tools::show::preview_command(&c.session.dir.join("pages"), &reply, rest, &crate::tools::show::open_in_browser)
+                .map_err(anyhow::Error::msg)?)
+        }
         "/continue" => Ok(Cmd::Continue),
         "/new" | "/clear" => {
             c.session = Session::create(&c.paths.sessions_dir(), &c.cwd, &c.settings.model, c.session.ephemeral)?;

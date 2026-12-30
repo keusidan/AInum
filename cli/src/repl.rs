@@ -36,6 +36,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/retry", "Write the last reply again"),
     ("/continue", "Go on with the last reply from where it stopped"),
     ("/copy", "Copy the last reply (/copy <n>: its nth code block) to the clipboard"),
+    ("/pages", "The pages shown in this session (/pages <n> opens one)"),
+    ("/preview", "Open the last HTML or SVG block of the reply as a page (/preview <n>)"),
     ("/new", "Start a new session"),
     ("/sessions", "List sessions (/sessions <word> to search)"),
     ("/resume", "Open a session (/resume <id>; with no id, list them)"),
@@ -367,6 +369,17 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         "/retry" => {
             start(c, Start::Regenerate).await;
         }
+        "/pages" => match crate::tools::show::pages_command(&c.session.dir.join("pages"), rest, &crate::tools::show::open_in_browser) {
+            Ok(text) => println!("{text}"),
+            Err(e) => c.ui.notice(Level::Warn, &e),
+        },
+        "/preview" => {
+            let reply = last_reply(c);
+            match crate::tools::show::preview_command(&c.session.dir.join("pages"), &reply, rest, &crate::tools::show::open_in_browser) {
+                Ok(text) => println!("{}", muted(&text)),
+                Err(e) => c.ui.notice(Level::Warn, &e),
+            }
+        }
         "/copy" => {
             let reply = c.session.history.iter().rev().find_map(|m| match m {
                 Message::Assistant { content, .. } if !content.trim().is_empty() => Some(content.as_str()),
@@ -542,6 +555,19 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// The text of the model's last reply ("" before the first).
+pub fn last_reply(c: &Controller) -> String {
+    c.session
+        .history
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Message::Assistant { content, .. } if !content.trim().is_empty() => Some(content.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn list_models(c: &Controller) {

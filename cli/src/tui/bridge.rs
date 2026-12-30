@@ -64,6 +64,11 @@ pub enum UiEvent {
     },
     /// the model read the first n texts sent while the reply ran
     SteerRead(usize),
+    /// a page the `show` tool made: its title and the address to open it at
+    Page {
+        title: String,
+        address: String,
+    },
 }
 
 /// The way back for a question the controller waits on.
@@ -201,6 +206,10 @@ impl Ui for TuiUi {
     }
     fn steered(&self, count: usize) {
         self.emit(UiEvent::SteerRead(count));
+    }
+    fn page(&self, title: &str, path: &str, url: Option<&str>) {
+        let address = crate::tools::show::address((!path.is_empty()).then(|| std::path::Path::new(path)), url);
+        self.emit(UiEvent::Page { title: title.into(), address });
     }
 }
 

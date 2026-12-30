@@ -146,6 +146,130 @@ fn save(dir: &Path, title: &str, ext: &str, text: &str) -> std::io::Result<PathB
     Ok(path)
 }
 
+/// Where a page is opened: the address a program serves it at, else its file as a `file://` address.
+pub fn address(path: Option<&Path>, url: Option<&str>) -> String {
+    if let Some(u) = url.filter(|u| !u.is_empty()) {
+        return u.to_string();
+    }
+    match path {
+        Some(p) => reqwest::Url::from_file_path(p).map(|u| u.to_string()).unwrap_or_else(|_| p.display().to_string()),
+        None => String::new(),
+    }
+}
+
+/// The pages saved in a session's folder ([dir]), oldest first.
+pub fn saved_pages(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> =
+        std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()).unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// The blocks of [markdown] that can be shown as a page: fenced `html`, `htm` or `svg` blocks, or blocks
+/// whose text starts as a page or a picture does. Each with the file extension it is saved under.
+pub fn page_blocks(markdown: &str) -> Vec<(&'static str, String)> {
+    let mut out = vec![];
+    let mut open: Option<(String, String, Vec<&str>)> = None;
+    for line in markdown.lines() {
+        let t = line.trim_start();
+        match &mut open {
+            None => {
+                if let Some(rest) = t.strip_prefix("```") {
+                    let fence = format!("```{}", rest.chars().take_while(|c| *c == '`').collect::<String>());
+                    let lang = rest.trim_start_matches('`').trim().to_lowercase();
+                    open = Some((fence, lang, vec![]));
+                }
+            }
+            Some((fence, lang, body)) => {
+                if t.starts_with(fence.as_str()) && t.trim().chars().all(|c| c == '`') {
+                    let text = body.join("\n");
+                    let head = text.trim_start().to_lowercase();
+                    let ext = match lang.as_str() {
+                        "html" | "htm" => Some("html"),
+                        "svg" => Some("svg"),
+                        _ if head.starts_with("<!doctype html") || head.starts_with("<html") => Some("html"),
+                        _ if head.starts_with("<svg") || (head.starts_with("<?xml") && head.contains("<svg")) => Some("svg"),
+                        _ => None,
+                    };
+                    if let Some(ext) = ext {
+                        out.push((ext, text));
+                    }
+                    open = None;
+                } else {
+                    body.push(line);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Saves a page the user asked to preview into the session's folder ([dir]), as the tool saves its pages.
+pub fn save_preview(dir: &Path, ext: &str, text: &str) -> std::io::Result<PathBuf> {
+    save(dir, "preview", ext, text)
+}
+
+/// Opens [target] (an address or a file) with the system's own opener, without waiting and without
+/// letting it write on the screen.
+pub fn open_in_browser(target: &str) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut cmd = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", ""]);
+        c
+    } else {
+        Command::new("xdg-open")
+    };
+    cmd.arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+}
+
+/// `/pages [n]`: the pages of the session ([dir]) with their addresses, or page n opened with [open].
+pub fn pages_command(dir: &Path, arg: &str, open: &dyn Fn(&str) -> std::io::Result<()>) -> Result<String, String> {
+    let pages = saved_pages(dir);
+    if pages.is_empty() {
+        return Ok("No pages in this session yet".into());
+    }
+    let arg = arg.trim();
+    if arg.is_empty() {
+        let lines: Vec<String> = pages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("{:>3}. {}  {}", i + 1, p.file_name().unwrap_or_default().to_string_lossy(), address(Some(p), None)))
+            .collect();
+        return Ok(format!("{}\nOpen one with /pages <n>", lines.join("\n")));
+    }
+    let n: usize = arg.parse().map_err(|_| "Use /pages to list the pages, /pages <n> to open one".to_string())?;
+    let page = n.checked_sub(1).and_then(|i| pages.get(i)).ok_or_else(|| format!("There are {} page(s)", pages.len()))?;
+    let at = address(Some(page), None);
+    open(&at).map_err(|e| format!("Could not open {at}: {e}"))?;
+    Ok(format!("Opened {at}"))
+}
+
+/// `/preview [n]`: the last HTML or SVG block of [reply] (or its nth) saved as a page of the session
+/// ([dir]) and opened with [open].
+pub fn preview_command(dir: &Path, reply: &str, arg: &str, open: &dyn Fn(&str) -> std::io::Result<()>) -> Result<String, String> {
+    let blocks = page_blocks(reply);
+    if blocks.is_empty() {
+        return Err("The last reply has no HTML or SVG code block".into());
+    }
+    let arg = arg.trim();
+    let i = if arg.is_empty() {
+        blocks.len() - 1
+    } else {
+        let n: usize = arg.parse().map_err(|_| "Use /preview, or /preview <n> for the nth HTML or SVG block".to_string())?;
+        n.checked_sub(1).filter(|i| *i < blocks.len()).ok_or_else(|| format!("The last reply has {} HTML or SVG block(s)", blocks.len()))?
+    };
+    let (ext, text) = &blocks[i];
+    let path = save_preview(dir, ext, text).map_err(|e| format!("Could not save the page: {e}"))?;
+    let at = address(Some(&path), None);
+    match open(&at) {
+        Ok(()) => Ok(format!("Saved and opened {at}")),
+        Err(e) => Ok(format!("Saved {at} (could not open it: {e})")),
+    }
+}
+
 fn listening(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(1500)).is_ok()
 }
@@ -267,6 +391,51 @@ mod tests {
 
     fn args(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_page_is_opened_at_its_address_and_the_blocks_of_a_reply_can_be_previewed() {
+        assert_eq!(address(Some(Path::new("/tmp/a b.html")), None), "file:///tmp/a%20b.html");
+        assert_eq!(address(Some(Path::new("/tmp/a.html")), Some("http://127.0.0.1:8000/")), "http://127.0.0.1:8000/");
+        let md = "See:\n```html\n<p>a</p>\n```\n```js\nx()\n```\n```\n<svg width='1'/>\n```\n```\n<!DOCTYPE html><b>b</b>\n```";
+        let blocks = page_blocks(md);
+        assert_eq!(
+            blocks,
+            vec![
+                ("html", "<p>a</p>".to_string()),
+                ("svg", "<svg width='1'/>".to_string()),
+                ("html", "<!DOCTYPE html><b>b</b>".to_string())
+            ]
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let p = save_preview(&dir.path().join("pages"), "svg", "<svg/>").unwrap();
+        assert_eq!(p.file_name().unwrap(), "001-preview.svg");
+        assert_eq!(saved_pages(&dir.path().join("pages")), vec![p]);
+        assert!(saved_pages(&dir.path().join("none")).is_empty());
+    }
+
+    #[test]
+    fn pages_lists_and_opens_and_preview_saves_the_last_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let pages = dir.path().join("pages");
+        let opened = std::cell::RefCell::new(vec![]);
+        let open = |at: &str| {
+            opened.borrow_mut().push(at.to_string());
+            Ok(())
+        };
+        assert_eq!(pages_command(&pages, "", &open).unwrap(), "No pages in this session yet");
+        let reply = "```html\n<p>one</p>\n```\n```svg\n<svg/>\n```";
+        let said = preview_command(&pages, reply, "", &open).unwrap();
+        assert!(said.starts_with("Saved and opened file://") && said.ends_with("001-preview.svg"), "{said}");
+        preview_command(&pages, reply, "1", &open).unwrap();
+        assert_eq!(std::fs::read_to_string(pages.join("002-preview.html")).unwrap(), "<p>one</p>");
+        assert!(preview_command(&pages, reply, "3", &open).unwrap_err().contains("2 HTML or SVG"));
+        assert!(preview_command(&pages, "no code", "", &open).is_err());
+        let list = pages_command(&pages, "", &open).unwrap();
+        assert!(list.contains("  1. 001-preview.svg  file://") && list.contains("  2. 002-preview.html"), "{list}");
+        assert!(pages_command(&pages, "2", &open).unwrap().ends_with("002-preview.html"));
+        assert_eq!(opened.borrow().len(), 3);
+        assert!(pages_command(&pages, "9", &open).is_err());
     }
 
     #[test]

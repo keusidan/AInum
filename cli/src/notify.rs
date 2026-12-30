@@ -62,6 +62,11 @@ pub fn configure(ui: &UiSettings) {
     *CONFIGURED.lock().unwrap_or_else(|p| p.into_inner()) = Some(ui.clone());
 }
 
+/// The settings given to [configure] (None before that).
+pub fn configured() -> Option<UiSettings> {
+    CONFIGURED.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
 /// Writes [sequence] where the terminal reads it: standard output when it is a terminal, else standard
 /// error when that is one; nothing otherwise (a pipe gets no escapes).
 pub fn write(sequence: &str) {

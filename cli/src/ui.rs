@@ -420,6 +420,31 @@ impl Ui for TerminalUi {
         st.thinking_started = None;
     }
 
+    fn page(&self, title: &str, path: &str, url: Option<&str>) {
+        let at = crate::tools::show::address((!path.is_empty()).then(|| std::path::Path::new(path)), url);
+        if at.is_empty() {
+            return;
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            self.clear_status(&mut st);
+            self.end_thinking(&mut st);
+            self.break_text_line(&mut st);
+        }
+        let name = if title.trim().is_empty() { "Page" } else { title.trim() };
+        self.side(&format!(
+            "{} {} {}\n",
+            paint("◆", Style::fg(Token::Accent2)),
+            paint(name, Style::fg(Token::Ink).bold()),
+            paint(&at, Style::fg(Token::Accent))
+        ));
+        if crate::notify::configured().is_some_and(|ui| ui.open_pages)
+            && let Err(e) = crate::tools::show::open_in_browser(&at)
+        {
+            self.side(&format!("  {}\n", paint(&format!("could not open it: {e}"), Style::fg(Token::Amber))));
+        }
+    }
+
     fn tool_start(&self, name: &str, summary: &str) {
         let mut st = self.state.lock().unwrap();
         self.clear_status(&mut st);

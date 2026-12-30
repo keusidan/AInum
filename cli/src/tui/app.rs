@@ -304,6 +304,7 @@ impl App {
     pub fn on_event(&mut self, e: AppEvent) -> Vec<Effect> {
         let fx = match e {
             AppEvent::Term(_) => vec![],
+            AppEvent::Ui(UiEvent::Page { title, address }) => self.page(title, address),
             AppEvent::Ui(u) => {
                 let note = self.notice_for(&u);
                 self.on_ui(u);
@@ -417,6 +418,17 @@ impl App {
             self.tr.push(Block::System { text: format!("Opened the session (messages: {n})") });
         }
         self.tr.scroll.to_bottom();
+    }
+
+    /// A page the model showed: its address in the conversation, and opened when `ui.open_pages` is on.
+    fn page(&mut self, title: String, address: String) -> Vec<Effect> {
+        if address.is_empty() {
+            return vec![];
+        }
+        self.tr.close_open();
+        let name = if title.trim().is_empty() { "Page".to_string() } else { title.trim().to_string() };
+        self.tr.push(Block::Notice { level: Level::Info, text: format!("{name}: {address}  (/pages lists the pages of this session)") });
+        if self.snap.settings.ui.open_pages { vec![Effect::Open(address)] } else { vec![] }
     }
 
     /// The bell or notification an event of the controller asks for (approval, a question), as `ui.notify` says.
@@ -595,6 +607,9 @@ impl App {
             UiEvent::Shown(markdown) => {
                 self.tr.close_open();
                 self.tr.push(Block::Shown { markdown });
+            }
+            UiEvent::Page { title, address } => {
+                self.page(title, address);
             }
             UiEvent::SteerRead(n) => {
                 for text in self.steered.drain(..n.min(self.steered.len())).collect::<Vec<_>>() {
@@ -1709,6 +1724,20 @@ mod tests {
         assert!(a.message().unwrap().contains("Copied code block 1"));
         assert_eq!(a.submit_text("/copy"), vec![Effect::Copy(crate::clip::osc52("run:\n```sh\nls\n```"))]);
         assert!(!a.busy(), "no job");
+    }
+
+    #[test]
+    fn a_shown_page_says_its_address_and_opens_when_the_setting_says_so() {
+        let mut a = app();
+        let page = |a: &mut App| {
+            a.on_event(AppEvent::Ui(UiEvent::Page { title: "Chart".into(), address: "file:///s/pages/001-Chart.html".into() }))
+        };
+        assert!(page(&mut a).is_empty());
+        assert!(
+            a.tr.blocks().any(|b| matches!(b, Block::Notice { text, .. } if text.starts_with("Chart: file:///s/pages/001-Chart.html")))
+        );
+        a.snap.settings.ui.open_pages = true;
+        assert_eq!(page(&mut a), vec![Effect::Open("file:///s/pages/001-Chart.html".into())]);
     }
 
     #[test]
