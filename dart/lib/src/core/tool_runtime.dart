@@ -152,6 +152,9 @@ class DefaultToolRuntime implements ToolRuntime {
       'add_provider is answered by the user, not run as a tool',
     ),
     McpCall() => throw StateError('MCP tools are run by the MCP runtime'),
+    ToolSearch() => throw StateError(
+      'tool_search is answered by the chat, which holds the definitions',
+    ),
     Delegate() => throw StateError(
       'delegate is run by the coding mode, which holds the developer model',
     ),

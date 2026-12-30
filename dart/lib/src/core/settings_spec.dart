@@ -264,12 +264,12 @@ abstract final class AgentSettings {
     ),
     'mcpOnDemand': SettingSpec(
       key: 'mcpOnDemand',
-      label: 'MCP の道具が多いとき、定義を送らず、必要なときに探して呼ぶ',
+      label: 'MCP の道具とあまり使わない内蔵の道具の定義を毎回は送らず、モデルが必要なときに読み込む',
       kind: SettingKind.flag,
     ),
     'mcpOnDemandTokens': SettingSpec(
       key: 'mcpOnDemandTokens',
-      label: 'MCP の道具の定義がこの大きさ（トークン）を超えたら、探して呼ぶ方式にする（0 で常に）',
+      label: '道具の定義がこの大きさ（トークン）を超えるときだけ、探して呼ぶ方式にする（0 で常に）',
       kind: SettingKind.whole,
       min: 0,
       max: 100000,

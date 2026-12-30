@@ -171,7 +171,7 @@ class AppSettings {
     this.hiddenModels = const [],
     this.shellSecrets = const [],
     this.mcpOnDemand = true,
-    this.mcpOnDemandTokens = 2000,
+    this.mcpOnDemandTokens = 0,
     this.shellTimeoutSeconds = 120,
     this.shellMaxTimeoutSeconds = 600,
     this.shellMaxOutputChars = 20000,
@@ -555,8 +555,10 @@ class AppSettings {
   /// names and where the values come from are here; the values are in the secure storage.
   final List<ShellSecret> shellSecrets;
 
-  /// Offer `mcp_find` / `mcp_describe` / `mcp_call` instead of every MCP tool's definition when the
-  /// definitions would take more than [mcpOnDemandTokens] tokens of every request (0: always).
+  /// Give tool details on demand: the MCP tools and the app's less-used tools are listed one line each, and
+  /// the model loads a tool's definition with `tool_search` when it wants to call it (see `OnDemandTools`).
+  /// With [mcpOnDemandTokens] above 0, only when their definitions would take more than that many tokens of
+  /// every request (0: always). The command line keeps them as `tools.on_demand` and `tools.on_demand_tokens`.
   final bool mcpOnDemand;
   final int mcpOnDemandTokens;
 
@@ -1444,6 +1446,8 @@ class AppSettings {
     modelParamsB: modelParamsB,
     agentOverride: agentOverride.isEmpty ? null : agentOverride,
     aiAgentSelection: aiAgentSelection,
+    toolsOnDemand: mcpOnDemand,
+    toolsOnDemandTokens: mcpOnDemandTokens,
   );
 
   static double? _set(double value) => value < 0 ? null : value;
@@ -1564,6 +1568,9 @@ class SettingsStore extends ChangeNotifier {
   /// command line's keys.
   static const _cliSharedMigratedKey = 'settings.cli.shared.migrated';
 
+  /// Set once a save from before 2.3.31 has had its old default size for tool details on demand (2000) replaced.
+  static const _onDemandDefaultKey = 'settings.onDemand.defaultZero';
+
   /// The settings changed and are not in the command line's file yet.
   bool _guiDirty = false;
   Future<void>? _guiWriting;
@@ -1635,6 +1642,15 @@ class SettingsStore extends ChangeNotifier {
         // an install from before the container's name changed keeps the container it has
         saved.putIfAbsent('desktopContainerName', () => DesktopShellSettings.legacyContainer);
         store._value = AppSettings.fromJson(saved);
+        // the size for giving tool details on demand was 2000 tokens by default before 2.3.31 and is 0
+        // (always) now: a save that still has the old default takes the new one, once
+        if (store._prefs.getBool(_onDemandDefaultKey) != true) {
+          if (saved['mcpOnDemandTokens'] == 2000) {
+            store._value = store._value.copyWith(mcpOnDemandTokens: 0);
+            await store._prefs.setString(_key, jsonEncode(store._value.toJson()));
+          }
+          await store._prefs.setBool(_onDemandDefaultKey, true);
+        }
       } catch (_) {
         // a damaged save must not block the app; the defaults apply
       }

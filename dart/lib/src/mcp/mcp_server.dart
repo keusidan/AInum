@@ -9,6 +9,7 @@ class McpServerConfig {
     required this.url,
     this.enabled = true,
     this.approveWrites = true,
+    this.alwaysLoad = false,
   });
 
   /// Stable id, also part of every tool name (`mcp_<id>__<tool>`). Never contains `__`.
@@ -24,6 +25,10 @@ class McpServerConfig {
   /// Ask the user before running a tool that changes something outside the device.
   final bool approveWrites;
 
+  /// Send every tool of this server in full with each request, even when tool details are given on demand
+  /// (「いつも全部渡す」). Off by default: the model loads a tool of the server when it needs it.
+  final bool alwaysLoad;
+
   String get tokenRef => 'mcp_token_$id';
 
   bool get isComplete =>
@@ -36,12 +41,14 @@ class McpServerConfig {
     String? url,
     bool? enabled,
     bool? approveWrites,
+    bool? alwaysLoad,
   }) => McpServerConfig(
     id: id,
     name: name ?? this.name,
     url: url ?? this.url,
     enabled: enabled ?? this.enabled,
     approveWrites: approveWrites ?? this.approveWrites,
+    alwaysLoad: alwaysLoad ?? this.alwaysLoad,
   );
 
   Map<String, Object?> toJson() => {
@@ -50,6 +57,7 @@ class McpServerConfig {
     'url': url,
     'enabled': enabled,
     'approveWrites': approveWrites,
+    'alwaysLoad': alwaysLoad,
   };
 
   factory McpServerConfig.fromJson(Map<String, Object?> json) {
@@ -62,6 +70,7 @@ class McpServerConfig {
       approveWrites: json['approveWrites'] is bool
           ? json['approveWrites']! as bool
           : true,
+      alwaysLoad: json['alwaysLoad'] == true,
     );
   }
 }

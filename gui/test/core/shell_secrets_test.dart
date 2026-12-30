@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:arce_ai/core/protocol.dart';
 import 'package:arce_ai/core/shell_secrets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,32 +49,44 @@ void main() {
   });
 
   group('mcp_call', () {
-    test('a call to a server\'s tool through mcp_call is that tool\'s call from then on', () {
-      const wrapped = McpCall('mcp_call', {
-        'tool': 'mcp_github__push_files',
+    final allowed = [
+      const ToolDefinition(name: 'mcp_call', description: '', parameters: {}),
+      const ToolDefinition(name: 'mcp_github__push_files', description: '', parameters: {}),
+      const ToolDefinition(name: 'mcp_a__b', description: '', parameters: {}),
+      Protocol.runCommand,
+      Protocol.ciStatus,
+      Protocol.updateSettings,
+      Protocol.getWeather,
+    ];
+    ParseResult through(Map<String, Object?> arguments) =>
+        ToolCallParser.parse(jsonEncode({'name': 'mcp_call', 'arguments': arguments}), allowed);
+
+    test('a call to a tool through mcp_call is that tool\'s call from then on', () {
+      final parsed = through({
+        'name': 'mcp_github__push_files',
         'arguments': {'path': 'a'},
       });
-      final call = wrapped.unwrapped;
+      final call = (parsed as ParseOk).call as McpCall;
       expect(call.name, 'mcp_github__push_files');
       expect(call.arguments, {'path': 'a'});
       expect(ToolApproval.needsApproval(call.name, call.arguments), isTrue, reason: 'the approval sees the real tool');
       expect(ToolApproval.canRemember(call.name), isTrue);
+      // the first on-demand way wrote "tool"; a held-back app tool is parsed as itself
+      final old = through({'tool': 'mcp_github__push_files'});
+      expect(((old as ParseOk).call as McpCall).arguments, isEmpty);
+      final weather = through({
+        'name': 'get_weather',
+        'arguments': {'location': 'Tokyo'},
+      });
+      expect(((weather as ParseOk).call as GetWeather).location, 'Tokyo');
     });
 
-    test('the app\'s own tools cannot be reached through it', () {
-      for (final tool in [Protocol.runCommandName, Protocol.ciStatusName, 'update_settings', 'mcp_call', 'mcp_x', 'mcp___x', 'mcp_x__']) {
-        final call = McpCall('mcp_call', {'tool': tool, 'arguments': {'command': 'rm -rf /'}});
-        expect(identical(call.unwrapped, call), isTrue, reason: tool);
+    test('the app\'s own tools that are always sent cannot be reached through it', () {
+      for (final tool in [Protocol.runCommandName, 'update_settings', 'mcp_call', 'mcp_x', 'mcp___x', 'mcp_x__', 'mcp_nobody__x']) {
+        expect(through({'name': tool, 'arguments': {'command': 'rm -rf /'}}), isA<ParseInvalid>(), reason: tool);
       }
-      const noTool = McpCall('mcp_call', {'arguments': {}});
-      expect(identical(noTool.unwrapped, noTool), isTrue);
-    });
-
-    test('missing or odd arguments become none; another call is returned as it is', () {
-      expect(const McpCall('mcp_call', {'tool': 'mcp_a__b'}).unwrapped.arguments, isEmpty);
-      expect(const McpCall('mcp_call', {'tool': 'mcp_a__b', 'arguments': 'x'}).unwrapped.arguments, isEmpty);
-      const other = McpCall('mcp_a__b', {'x': 1});
-      expect(identical(other.unwrapped, other), isTrue);
+      expect(through({'arguments': {}}), isA<ParseInvalid>());
+      expect(through({'name': 'mcp_a__b', 'arguments': 'x'}), isA<ParseInvalid>(), reason: 'arguments must be an object');
     });
   });
 

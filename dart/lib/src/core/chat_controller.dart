@@ -6,6 +6,7 @@ import 'attachments.dart';
 import 'compaction.dart';
 import 'engine.dart';
 import 'generation.dart';
+import 'on_demand_tools.dart';
 import 'prompt.dart';
 import 'protocol.dart';
 import 'run_progress.dart';
@@ -268,6 +269,8 @@ class GenerationSettings {
     this.toolRepeatLimit = ChatController.repeatToolLimit,
     this.attachments = const AttachmentLimits(),
     this.compaction = const CompactionSettings(),
+    this.toolsOnDemand = true,
+    this.toolsOnDemandTokens = 0,
   });
 
   final String? tone;
@@ -297,6 +300,13 @@ class GenerationSettings {
 
   /// When and how a long conversation is made shorter.
   final CompactionSettings compaction;
+
+  /// Hold back the details of the MCP tools and of the app's less-used tools until the model loads one
+  /// (see `OnDemandTools`); off sends every tool in full.
+  final bool toolsOnDemand;
+
+  /// Hold them back only when their definitions would be more than this many tokens (0: always).
+  final int toolsOnDemandTokens;
 
   /// An extra instruction for the model that answers; empty for none.
   final String extraPrompt;
@@ -363,16 +373,22 @@ class ConversationSnapshot {
     required this.messages,
     required this.history,
     required this.nextId,
+    this.loadedTools = const [],
   });
 
   final List<UiMessage> messages;
   final List<ChatMessage> history;
   final int nextId;
 
+  /// The tools the model loaded with `tool_search` (see `OnDemandTools`): sent in full until the
+  /// conversation is summarized.
+  final List<String> loadedTools;
+
   Map<String, Object?> toJson() => {
     'messages': [for (final m in messages) m.toJson()],
     'history': [for (final h in history) h.toJson()],
     'nextId': nextId,
+    if (loadedTools.isNotEmpty) 'loadedTools': loadedTools,
   };
 
   factory ConversationSnapshot.fromJson(Map<String, Object?> json) =>
@@ -386,6 +402,10 @@ class ConversationSnapshot {
             ChatMessage.fromJson((h as Map).cast()),
         ],
         nextId: json['nextId'] as int,
+        loadedTools: [
+          for (final name in (json['loadedTools'] as List?) ?? const [])
+            if (name is String) name,
+        ],
       );
 }
 
@@ -629,6 +649,22 @@ class ChatController {
   /// file name instead.
   final Map<String, ImageData> _images = {};
   int _nextId = 0;
+
+  /// The held-back tools the model loaded (see `OnDemandTools`), in the order it loaded them.
+  final Set<String> _loadedTools = {};
+
+  /// The tools of the agent and of [_extraTools] as the next request offers them: the less-used ones held
+  /// back as the settings say, except those the model loaded.
+  ToolPlan _toolPlan(GenerationSettings config, List<ToolDefinition> tools) =>
+      OnDemandTools.plan(
+        tools,
+        enabled: config.toolsOnDemand,
+        tokens: config.toolsOnDemandTokens,
+        loaded: _loadedTools,
+      );
+
+  /// The held-back tools the model loaded, in order (see `OnDemandTools`).
+  List<String> get loadedTools => List.unmodifiable(_loadedTools);
   AgentDefinition? _agent;
 
   /// The request the agent is chosen for; selection runs lazily at the start of generation.
@@ -722,6 +758,7 @@ class ChatController {
     messages: _state.messages,
     history: List.of(_history),
     nextId: _nextId,
+    loadedTools: List.of(_loadedTools),
   );
 
   void restore(ConversationSnapshot snapshot) {
@@ -732,6 +769,9 @@ class ChatController {
     _sawExternal = _historyHasExternal(snapshot.history);
     _images.clear();
     _nextId = snapshot.nextId;
+    _loadedTools
+      ..clear()
+      ..addAll(snapshot.loadedTools);
     // Choose the agent again for the restored conversation, from its last request.
     _agent = null;
     final lastUser = snapshot.messages.lastWhere(
@@ -773,13 +813,15 @@ class ChatController {
         ? const <ToolDefinition>[]
         : await _extraTools();
     final canDelegate = delegateEnabled?.call() ?? false;
-    final tools = [
+    // only what is sent is counted: a held-back tool is one line of the instructions
+    final plan = _toolPlan(config, [
       for (final t in agent.tools)
         if ((config.searchEnabled || t != Protocol.webSearch) &&
             (t != Protocol.delegate || canDelegate))
           t,
       ...extra,
-    ];
+    ]);
+    final tools = plan.sent;
     final instructions = [
       'Current role: ${agent.displayName}. ${agent.instructions}',
       if (canDelegate &&
@@ -789,6 +831,7 @@ class ChatController {
       if (config.maxChars > 0)
         'Keep each reply under ${config.maxChars} characters.',
       if (config.extraPrompt.isNotEmpty) config.cleanExtraPrompt(),
+      if (plan.instructions.isNotEmpty) plan.instructions,
     ];
     final thinking = config.effectiveThinking(_state.thinkingEnabled);
     String build(List<ChatMessage> history, List<ToolDefinition> toolList) =>
@@ -1200,16 +1243,14 @@ class ChatController {
         : await _extraTools();
     if (_disposed) return;
     final canDelegate = delegateEnabled?.call() ?? false;
-    final tools = [
+    // every tool this turn allows; each request offers them as [_toolPlan] says
+    final allTools = [
       for (final t in agent.tools)
         if ((config.searchEnabled || t != Protocol.webSearch) &&
             (t != Protocol.delegate || canDelegate))
           t,
       ...extra,
     ];
-    final schema = tools.isEmpty
-        ? null
-        : jsonEncodeSchema(Protocol.toolCallSchema(tools));
     final retry = RetryPolicy(config.retryLimit);
     final instructions = [
       'Current role: ${agent.displayName}. ${agent.instructions}',
@@ -1272,11 +1313,13 @@ class ChatController {
       final thinking =
           config.effectiveThinking(_state.thinkingEnabled) &&
           roundPrefill.isEmpty;
+      // what this request offers: a tool the model loaded in the last round is sent in full now
+      var plan = _toolPlan(config, allTools);
       // a long conversation is made shorter before the request that would not fit
       final room = await _makeRoom(
         config,
-        tools,
-        instructions,
+        plan.sent,
+        [...instructions, if (plan.onDemand) plan.instructions],
         thinking,
         actor,
       );
@@ -1285,7 +1328,13 @@ class ChatController {
         activities.add(ToolActivity('Compaction', room));
         _replace(id, (m) => m.copyWith(activities: List.of(activities)));
         _store(snapshot(), generating: true);
+        // a summary forgets the loaded tools: the model searches again
+        plan = _toolPlan(config, allTools);
       }
+      final tools = plan.sent;
+      final schema = tools.isEmpty
+          ? null
+          : jsonEncodeSchema(Protocol.toolCallSchema(tools));
       final prompt = ChatMlPromptBuilder.build(
         _history,
         tools,
@@ -1293,7 +1342,10 @@ class ChatController {
         thinking,
         assistantPrefill: roundPrefill,
         thinkingPrefill: roundThinkingPrefill,
-        extraInstructions: instructions,
+        extraInstructions: [
+          ...instructions,
+          if (plan.onDemand) plan.instructions,
+        ],
       );
       final request = GenerateRequest(
         prompt: prompt,
@@ -1347,7 +1399,7 @@ class ChatController {
         }
         final parsed = result.toolCallJson == null
             ? null
-            : ToolCallParser.parse(result.toolCallJson!, tools);
+            : ToolCallParser.parse(result.toolCallJson!, plan.callable);
         var semanticError = parsed is ParseInvalid ? parsed.reason : null;
         unusableReason = null;
         if (semanticError != null &&
@@ -1376,14 +1428,15 @@ class ChatController {
 
       final parsed = result.toolCallJson == null
           ? null
-          : ToolCallParser.parse(result.toolCallJson!, tools);
-      // a call that went through mcp_call is the server's own tool from here on: the card, the memory of
-      // tools that are not asked about again and the run all see the real tool
-      final call = parsed is ParseOk
-          ? (parsed.call is McpCall
-                ? (parsed.call as McpCall).unwrapped
-                : parsed.call)
-          : null;
+          : ToolCallParser.parse(result.toolCallJson!, plan.callable);
+      // a call that went through mcp_call is the tool's own call from here on (the parser saw to it): the
+      // card, the memory of tools that are not asked about again and the run all see the real tool
+      final call = parsed is ParseOk ? parsed.call : null;
+      // a held-back tool the model called by its name runs (with the same checks) and is loaded
+      final called = call == null
+          ? null
+          : OnDemandTools.calledName(result.toolCallJson!);
+      if (called != null && plan.isHeld(called)) _loadedTools.add(called);
       if (unusableReason != null) {
         unusableCalls++;
         // the broken call is not kept in the history (a provider would be sent JSON it cannot read);
@@ -1583,7 +1636,15 @@ class ChatController {
           );
           final (toolStage, toolDetail) = _toolStage(call);
           meter.stage(toolStage, detail: toolDetail);
-          final outcome = await _toolRuntime.run(call);
+          final ToolOutcome outcome;
+          if (call is ToolSearch) {
+            // answered here: the chat holds the definitions, and loads what was found for the next request
+            final found = OnDemandTools.search(plan, call);
+            _loadedTools.addAll(found.loaded);
+            outcome = found.outcome;
+          } else {
+            outcome = await _toolRuntime.run(call);
+          }
           if (_disposed) return;
           meter.toolRun();
           if (_isExternal(call)) _sawExternal = true;
@@ -1696,6 +1757,8 @@ class ChatController {
     _history
       ..clear()
       ..addAll(replaced);
+    // the loaded tools go with the part that was summarized: the model searches again
+    _loadedTools.clear();
     return '会話の前半（${older.length} 件）を要約しました（約 ${_tokens(before)} → ${_tokens(used())} トークン）';
   }
 
@@ -1726,6 +1789,7 @@ class ChatController {
       _history
         ..clear()
         ..addAll(replaced);
+      _loadedTools.clear();
       _store(snapshot(), generating: false);
       return '会話の前半（${older.length} 件）を要約しました。次の返信から、この要約を使います';
     } finally {
@@ -2003,6 +2067,10 @@ class ChatController {
     GetWeather() => ('天気を調べています', call.location),
     GetTime() => ('時刻を調べています', call.timezone ?? ''),
     McpCall() => ('ツールを実行しています', call.name),
+    ToolSearch() => (
+      '道具を探しています',
+      [...call.names, if (call.query.isNotEmpty) call.query].join('、'),
+    ),
     Delegate() => (
       'coding に依頼しています',
       [for (final t in call.tasks) t.title]
@@ -2023,6 +2091,7 @@ class ChatController {
       'update_settings:${call.changes.map((c) => '${c.key}=${c.value}').join(',')}',
     AddProvider() => 'add_provider:${call.draft.baseUrl}',
     McpCall() => '${call.name}:${jsonEncode(call.arguments)}',
+    ToolSearch() => 'tool_search:${call.query}|${call.names.join(',')}',
     Delegate() =>
       'delegate:${call.summary}|${[for (final t in call.tasks) '${t.revise ?? ''}/${t.title}/${t.instructions}'].join('|')}',
   };

@@ -218,6 +218,7 @@ class _ServerEditorState extends State<_ServerEditor> {
   );
   late bool _enabled = widget.existing?.enabled ?? true;
   late bool _approveWrites = widget.existing?.approveWrites ?? true;
+  late bool _alwaysLoad = widget.existing?.alwaysLoad ?? false;
 
   /// Ready-made servers: the address and what the token is. The tools a server offers (and which of
   /// them write) are asked of the server itself.
@@ -250,6 +251,7 @@ class _ServerEditorState extends State<_ServerEditor> {
       url: url,
       enabled: _enabled,
       approveWrites: _approveWrites,
+      alwaysLoad: _alwaysLoad,
     );
     await widget.app.settings.update(
       (s) => s.copyWith(
@@ -337,6 +339,24 @@ class _ServerEditorState extends State<_ServerEditor> {
               value: _approveWrites,
               onChanged: (v) => setState(() => _approveWrites = v),
             ),
+            // the switch row is a ListTile: 48 high or more, as the rows above; the label names what it does
+            Semantics(
+              label: 'いつも全部渡す: このサーバーの道具の定義を、毎回すべてモデルに送る',
+              child: SwitchListTile(
+                key: const ValueKey('mcp-always-load'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'いつも全部渡す',
+                  style: ts(context, 11, weight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '探して呼ぶ方式でも、このサーバーの道具は定義を毎回すべて送ります（よく使うサーバー向け。送る文は大きくなります）',
+                  style: ts(context, 11, color: c.muted),
+                ),
+                value: _alwaysLoad,
+                onChanged: (v) => setState(() => _alwaysLoad = v),
+              ),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -423,8 +443,8 @@ class _ApprovedTools extends StatelessWidget {
   }
 }
 
-/// How the MCP tools reach the model: every definition in every request, or three small tools that
-/// look a tool up when it is needed (so a server with dozens of tools does not fill the context).
+/// How the tool details reach the model: every definition in every request, or one line per tool and the
+/// definition only when the model loads the tool (so a server with dozens of tools does not fill the context).
 class _OnDemand extends StatelessWidget {
   const _OnDemand({required this.app});
 
@@ -436,13 +456,14 @@ class _OnDemand extends StatelessWidget {
     final rows = SettingsRows(s, (f) => unawaited(app.settings.update(f)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       rows.toggle('mcpOnDemand', '探して呼ぶ', s.mcpOnDemand, (x, v) => x.copyWith(mcpOnDemand: v),
-          info: 'MCP の道具の定義が合わせて ${s.mcpOnDemandTokens == 0 ? '0' : '約 ${s.mcpOnDemandTokens}'} トークンを超えるとき、毎回の送信に定義を載せず、'
-              'モデルに mcp_find（探す）・mcp_describe（定義を読む）・mcp_call（呼ぶ）の 3 つだけを渡します。'
-              'モデルは、必要になった道具をそのとき探して呼びます（送る文が小さくなります）。'
-              '書き込みの確認と「次から確認しない」は、呼んだ道具そのものに効きます。'
-              '小さなモデルは、探してから呼ぶ手順を守れないことがあります。そのときはオフにしてください。'),
+          info: 'MCP の道具と、あまり使わない内蔵の道具（web_search・get_weather・get_time・http_request・show・phone・'
+              'ci_status・add_provider）の定義を毎回は送らず、名前と説明 1 行だけを指示に載せます'
+              '${s.mcpOnDemandTokens == 0 ? '' : '（定義が合わせて約 ${s.mcpOnDemandTokens} トークンを超えるときだけ）'}。'
+              'モデルは使いたい道具を tool_search で読み込み、次の送信からその道具を直接呼びます（mcp_call でも呼べます）。'
+              '読み込んだ道具は会話を要約するまで残ります。書き込みの確認と「次から確認しない」は、呼んだ道具そのものに効きます。'
+              'サーバーごとに「いつも全部渡す」にもできます。オフにすると、すべての定義を毎回送ります。'),
       rows.number('mcpOnDemandTokens', '切り替える大きさ', s.mcpOnDemandTokens, const [0, 1000, 2000, 5000, 10000], (x, v) => x.copyWith(mcpOnDemandTokens: v),
-          label: (v) => v == 0 ? '常に' : '$v', info: '道具の定義がこのトークン数を超えたら、探して呼ぶ方式にします。', last: true),
+          label: (v) => v == 0 ? '常に' : '$v', info: '定義が合わせてこのトークン数を超えるときだけ、探して呼ぶ方式にします。0（常に）なら、いつもそうします。', last: true),
     ]);
   }
 }

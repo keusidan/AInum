@@ -91,6 +91,9 @@ abstract final class CliShared {
     const CliSharedKey('shellMaxTimeoutSeconds', ['limits', 'command_max_timeout_secs'], 1800),
     const CliSharedKey('shellMaxOutputChars', ['limits', 'command_max_output_chars'], 30000),
     const CliSharedKey('mcpTimeoutSeconds', ['limits', 'mcp_timeout_secs'], 60),
+    // tool details only when the model wants to call them
+    const CliSharedKey('mcpOnDemand', ['tools', 'on_demand'], true),
+    CliSharedKey('mcpOnDemandTokens', const ['tools', 'on_demand_tokens'], 0, toApp: (v) => _int(v, 0) < 0 ? 0 : _int(v, 0)),
     // the phone tool
     const CliSharedKey('phoneEnabled', ['phone', 'enabled'], false),
     const CliSharedKey('phoneAdb', ['phone', 'adb'], 'adb'),

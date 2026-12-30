@@ -231,7 +231,7 @@ void main() {
 
   test('MCP on demand, the notifications and the summary of long conversations are settings, with defaults and ranges', () {
     const d = AppSettings();
-    expect((d.mcpOnDemand, d.mcpOnDemandTokens), (true, 2000));
+    expect((d.mcpOnDemand, d.mcpOnDemandTokens), (true, 0), reason: 'tool details on demand, always');
     expect((d.notifyNeedsYou, d.notifyDone, d.notifyFailed, d.notifyOnlyAway), (true, true, true, true));
     expect((d.compactEnabled, d.compactAtPercent, d.compactKeepTurns), (true, 80, 4));
     for (final key in ['mcpOnDemand', 'mcpOnDemandTokens', 'notifyNeedsYou', 'notifyDone', 'notifyFailed', 'notifyOnlyAway', 'compactEnabled', 'compactAtPercent', 'compactKeepTurns', 'compactSummaryChars', 'compactToolResultChars']) {
@@ -415,6 +415,15 @@ void main() {
           .gpuLayers(gpuAvailable: false),
       0,
     );
+  });
+
+  test('SET-116 a save with the old default size for tool details on demand (2000) takes the new one (0, always), once', () async {
+    SharedPreferences.setMockInitialValues({'settings.v1': jsonEncode({'mcpOnDemandTokens': 2000, 'mcpOnDemand': true})});
+    final store = await SettingsStore.load();
+    expect(store.value.mcpOnDemandTokens, 0);
+    await store.update((s) => s.copyWith(mcpOnDemandTokens: 2000));
+    final again = await SettingsStore.load();
+    expect(again.value.mcpOnDemandTokens, 2000, reason: 'chosen again after the change: it stays');
   });
 
   test('the store saves changes and loads them next time', () async {

@@ -564,13 +564,57 @@ void main() {
         await toastsOut(tester);
       });
 
-      testWidgets('SET-072 探して呼ぶ is a switch; 切り替える大きさ has a chip 常に for 0', (tester) async {
+      testWidgets('SET-072 SET-116 探して呼ぶ is a switch, on by default; 切り替える大きさ is 常に (0) by default and has chips', (tester) async {
         final app = await openPage(tester, 'chat');
+        expect(app.settings.value.mcpOnDemand, isTrue);
+        expect(app.settings.value.mcpOnDemandTokens, 0);
+        expect(tester.widget<InfoButton>(inRow('探して呼ぶ', find.byType(InfoButton))).text, contains('あまり使わない内蔵の道具'), reason: 'the info says it covers the built-in tools too');
         await flip(tester, '探して呼ぶ');
         expect(app.settings.value.mcpOnDemand, isFalse);
+        expect(app.settings.value.toGeneration(null).toolsOnDemand, isFalse, reason: 'the chat is told');
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('guide-mcpOnDemandTokens')), matching: find.text('2000')));
+        await tester.pump();
+        expect(app.settings.value.mcpOnDemandTokens, 2000);
+        expect(app.settings.value.toGeneration(null).toolsOnDemandTokens, 2000);
         await tester.tap(find.descendant(of: find.byKey(const ValueKey('guide-mcpOnDemandTokens')), matching: find.text('常に')));
         await tester.pump();
         expect(app.settings.value.mcpOnDemandTokens, 0);
+      });
+
+      testWidgets('SET-115 the server editor: いつも全部渡す is off by default, saved as alwaysLoad, shown again when editing, and named for a screen reader', (tester) async {
+        final handle = tester.ensureSemantics();
+        final app = await openPage(tester, 'chat', size: const Size(390, 4000));
+        await tester.ensureVisible(find.text('MCP サーバーを追加'));
+        await tester.tap(find.text('MCP サーバーを追加'));
+        await tester.pumpAndSettle();
+        final always = find.byKey(const ValueKey('mcp-always-load'));
+        expect(always, findsOneWidget);
+        expect(tester.widget<SwitchListTile>(always).value, isFalse);
+        expect(tester.getSize(always).height, greaterThanOrEqualTo(48), reason: 'as high as the other rows on a phone');
+        expect(find.bySemanticsLabel(RegExp('いつも全部渡す')), findsWidgets);
+        await tester.enterText(find.widgetWithText(ArceTextField, '名前'), 'よく使う');
+        await tester.enterText(find.widgetWithText(ArceTextField, 'URL'), 'https://mcp.example.com/mcp');
+        // off: saving does not ask the server (no network in a test)
+        await tester.tap(find.widgetWithText(SwitchListTile, 'このサーバーを使う'));
+        await tester.ensureVisible(always);
+        await tester.tap(always);
+        await tester.pump();
+        await tester.tap(find.text('保存'));
+        await settle(tester);
+        expect(app.settings.value.mcpServers.single.alwaysLoad, isTrue);
+        expect(app.settings.value.toJson()['mcpServers'], [containsPair('alwaysLoad', true)], reason: 'the command line reads it from gui.mcpServers');
+
+        await tester.ensureVisible(find.text('編集'));
+        await tester.tap(find.text('編集'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('mcp-always-load'))).value, isTrue);
+        await tester.tap(find.byKey(const ValueKey('mcp-always-load')));
+        await tester.pump();
+        await tester.tap(find.text('保存'));
+        await settle(tester);
+        expect(app.settings.value.mcpServers.single.alwaysLoad, isFalse);
+        await toastsOut(tester);
+        handle.dispose();
       });
     });
 

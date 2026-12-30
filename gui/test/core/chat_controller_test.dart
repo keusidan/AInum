@@ -481,7 +481,9 @@ void main() {
       final empty = await chat.promptParts('');
       expect(empty.conversation, isEmpty);
       expect(empty.draft, isEmpty);
-      expect(empty.tools, contains('mcp_x__list_things'));
+      expect(empty.tools, isNot(contains('mcp_x__list_things')), reason: 'an MCP tool is held back: only what is sent is counted');
+      expect(empty.tools, contains(Protocol.toolSearchName));
+      expect(empty.system, contains('- mcp_x__list_things: lists things'));
       expect(empty.system, contains('Rules'));
 
       await chat.send('Dart でコードを書いて');
@@ -500,7 +502,7 @@ void main() {
       final engine = ScriptedEngine([('一つ目', FinishReason.eog)]);
       final chat = ChatController(engine);
       final first = await chat.promptParts('こんにちは');
-      expect(first.tools, allOf(contains('ask_user'), isNot(contains('mcp_'))));
+      expect(first.tools, allOf(contains('ask_user'), isNot(contains('"name":"web_search"'))), reason: 'web_search is one of the app\'s held-back tools');
       await chat.send('こんにちは');
       final second = await chat.promptParts('こんにちは');
       expect(second.conversation.length, greaterThan(first.conversation.length));
@@ -688,17 +690,18 @@ void main() {
         ran.add(call is McpCall ? call.name : call.runtimeType.toString());
         return const ToolOutcome('pushed', ToolActivity('MCP', 'gh: push_files'));
       });
-      const viaCall = '<tool_call>\n{"name":"mcp_call","arguments":{"tool":"mcp_gh__push_files","arguments":{"path":"a"}}}\n</tool_call>';
+      const viaCall = '<tool_call>\n{"name":"mcp_call","arguments":{"name":"mcp_gh__push_files","arguments":{"path":"a"}}}\n</tool_call>';
       final engine = ScriptedEngine([(viaCall, FinishReason.eog), ('送りました', FinishReason.eog)]);
       final chat = ChatController(
         engine,
         toolRuntime: runtime,
-        // the server's own tool is not in the request: only mcp_call stands for it
-        extraTools: () async => [ToolDefinition(name: Protocol.mcpCallName, description: 'x', parameters: Protocol.mcpCallParameters)],
+        // the server's own tool is held back: mcp_call reaches it without loading it
+        extraTools: () async => [pushTool],
         mcpApproval: (name, [args = const {}]) => name == 'mcp_gh__push_files',
         rememberTool: (name) async => remembered.add(name),
       );
       await chat.send('送って');
+      expect(engine.requests.first.tools.map((t) => t.name), allOf(contains(Protocol.mcpCallName), isNot(contains('mcp_gh__push_files'))));
       expect(ran, isEmpty, reason: 'nothing runs before the user says so');
       expect(chat.state.pendingTool!.name, 'mcp_gh__push_files', reason: 'the card is for the real tool');
       expect(chat.state.pendingTool!.arguments, {'path': 'a'});
@@ -707,23 +710,25 @@ void main() {
       await chat.answer([ToolApproval.approveAlways], null);
       expect(ran, ['mcp_gh__push_files']);
       expect(remembered, ['mcp_gh__push_files'], reason: 'the tool is remembered, not the wrapper');
+      expect(chat.loadedTools, isEmpty, reason: 'mcp_call does not load the tool');
     });
 
-    test('mcp_call cannot reach the app\'s own tools: run_command through it is an ordinary, unknown call', () async {
+    test('mcp_call cannot reach the app\'s own tools: run_command through it is refused, and the model is told', () async {
       final ran = <String>[];
       final runtime = _Runtime((call) {
         ran.add(call is McpCall ? call.name : call.runtimeType.toString());
         return const ToolOutcome('x', ToolActivity('MCP', 'x'));
       });
-      const sneaky = '<tool_call>\n{"name":"mcp_call","arguments":{"tool":"run_command","arguments":{"command":"ls"}}}\n</tool_call>';
+      const sneaky = '<tool_call>\n{"name":"mcp_call","arguments":{"name":"run_command","arguments":{"command":"ls"}}}\n</tool_call>';
       final engine = ScriptedEngine([(sneaky, FinishReason.eog), ('終わり', FinishReason.eog)]);
       final chat = ChatController(
         engine,
         toolRuntime: runtime,
-        extraTools: () async => [ToolDefinition(name: Protocol.mcpCallName, description: 'x', parameters: Protocol.mcpCallParameters)],
+        extraTools: () async => [shellTool, pushTool],
       );
       await chat.send('実行して');
-      expect(ran, ['mcp_call'], reason: 'it reaches the runtime as mcp_call, which refuses it: never as run_command');
+      expect(ran, isEmpty, reason: 'never run as run_command');
+      expect(engine.requests[1].prompt, contains('mcp_call calls only the tools whose details are held back'));
     });
 
     test('CHAT-046 「次から確認しない」 runs the tool and tells the app to remember it; 実行する alone does not', () async {

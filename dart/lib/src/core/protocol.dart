@@ -13,11 +13,16 @@ class ToolDefinition {
     required this.name,
     required this.description,
     required this.parameters,
+    this.alwaysSend = false,
   });
 
   final String name;
   final String description;
   final Map<String, Object?> parameters;
+
+  /// Sent in full with every request even when tool details are given on demand: a tool of an MCP server
+  /// the user set to always send all its tools (see `OnDemandTools`).
+  final bool alwaysSend;
 }
 
 class QuestionTile {
@@ -182,22 +187,16 @@ class McpCall extends ToolCall {
 
   final String name;
   final Map<String, Object?> arguments;
+}
 
-  /// The call a server's tool gets when the model went through `mcp_call` (the on-demand way: the
-  /// tool's own definition was not in the request). Everything after the parse (the approval card, the
-  /// list of tools that are not asked about again, the run) then sees the real tool, not the wrapper.
-  /// Only an MCP server's tool can be reached this way (`mcp_<server>__<tool>`): never the app's own
-  /// tools (`run_command`, `update_settings` ...). Any other call is returned as it is.
-  McpCall get unwrapped {
-    if (name != Protocol.mcpCallName) return this;
-    final tool = arguments['tool'];
-    if (tool is! String || !Protocol.isServerTool(tool)) return this;
-    final inner = arguments['arguments'];
-    return McpCall(
-      tool,
-      inner is Map ? inner.cast<String, Object?>() : const {},
-    );
-  }
+/// `tool_search`: the model asks for the details of tools that were held back from the request (see
+/// `OnDemandTools`). [query] is words to look for in a tool's name, description and parameter names; [names]
+/// are exact names to load. Either may be empty. The old `mcp_find` and `mcp_describe` arrive as this too.
+class ToolSearch extends ToolCall {
+  const ToolSearch({this.query = '', this.names = const []});
+
+  final String query;
+  final List<String> names;
 }
 
 sealed class ParseResult {
@@ -218,7 +217,7 @@ class ParseInvalid extends ParseResult {
 abstract final class Protocol {
   /// Bumped whenever a tool schema changes. Stored with each generation so a regeneration
   /// can tell whether it runs under the same protocol as the original.
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   static final askUser = ToolDefinition(
     name: 'ask_user',
@@ -563,36 +562,57 @@ abstract final class Protocol {
           (call.arguments['action'] == 'start' ||
               call.arguments['action'] == 'send'));
 
-  /// The three tools that stand for every MCP server's tools when their definitions would be too big
-  /// to send each time: look for a tool, read its definition, call it.
-  static const mcpFindName = 'mcp_find';
-  static const mcpDescribeName = 'mcp_describe';
+  /// Looks up tools whose details were held back from the request, and loads them: from the next request on
+  /// they are offered in full (see `OnDemandTools`).
+  static const toolSearchName = 'tool_search';
+
+  /// Calls a held-back tool by its name without loading it (the fallback of the on-demand way).
   static const mcpCallName = 'mcp_call';
 
-  static final mcpFindParameters = _objectSchema(
+  /// The tools of the first on-demand way (before 2.3.31). They are never offered now; a conversation that
+  /// still calls them is answered as `tool_search` (`mcp_find {query}` and `mcp_describe {tool}`).
+  static const mcpFindName = 'mcp_find';
+  static const mcpDescribeName = 'mcp_describe';
+
+  /// The app's own tools that most replies do not use: their details are held back like an MCP server's
+  /// tools, and the model loads one with `tool_search` when it needs it. Every other tool of the app is
+  /// always sent in full.
+  static const onDemandBuiltins = {
+    'show',
+    'phone',
+    'http_request',
+    'web_search',
+    'get_weather',
+    'get_time',
+    'ci_status',
+    'add_provider',
+  };
+
+  /// Whether [name] may be held back and reached through `tool_search` or `mcp_call`: a tool of an MCP
+  /// server, or one of [onDemandBuiltins]. Never `run_command`, `update_settings` and the like.
+  static bool isOnDemandTool(String name) =>
+      isServerTool(name) || onDemandBuiltins.contains(name);
+
+  static final toolSearchParameters = _objectSchema(
     required: [],
     properties: {
       'query': {'type': 'string'},
-      'server': {'type': 'string'},
-    },
-  );
-
-  static final mcpDescribeParameters = _objectSchema(
-    required: ['tool'],
-    properties: {
-      'tool': {'type': 'string'},
+      'names': {
+        'type': 'array',
+        'items': {'type': 'string'},
+      },
     },
   );
 
   static final mcpCallParameters = _objectSchema(
-    required: ['tool'],
+    required: ['name'],
     properties: {
-      'tool': {'type': 'string'},
+      'name': {'type': 'string'},
       'arguments': {'type': 'object'},
     },
   );
 
-  /// Whether [name] is `mcp_<server>__<tool>`: a tool of an MCP server (not the on-demand tools above).
+  /// Whether [name] is `mcp_<server>__<tool>`: a tool of an MCP server (not `mcp_call` and the like).
   static bool isServerTool(String name) {
     if (!name.startsWith('mcp_')) return false;
     final at = name.indexOf('__', 4);
@@ -1038,13 +1058,21 @@ abstract final class ToolCallParser {
 
     final name = decoded['name'];
     if (name is! String) return const ParseInvalid('missing tool name');
-    if (allowed.every((t) => t.name != name)) {
+    // the old names of tool_search are accepted wherever tool_search is offered
+    final alias =
+        name == Protocol.mcpFindName || name == Protocol.mcpDescribeName;
+    final offered = alias ? Protocol.toolSearchName : name;
+    if (allowed.every((t) => t.name != offered)) {
       return ParseInvalid("tool '$name' is not allowed here");
     }
     final args = decoded['arguments'];
     if (args is! Map) return const ParseInvalid('missing arguments');
 
     try {
+      if (name == Protocol.toolSearchName || alias) {
+        return _parseToolSearch(name, args);
+      }
+      if (name == Protocol.mcpCallName) return _parseMcpCall(args, allowed);
       if (name == Protocol.askUser.name) return _parseAskUser(args);
       if (name == Protocol.webSearch.name) {
         final q = _requiredText(args, 'query');
@@ -1088,6 +1116,53 @@ abstract final class ToolCallParser {
     } on _WrongType catch (e) {
       return ParseInvalid('argument has the wrong type: ${e.key}');
     }
+  }
+
+  /// `tool_search {query, names}`; `mcp_find {query}` and `mcp_describe {tool}` (or `{name}`) are the same.
+  static ParseResult _parseToolSearch(String name, Map<dynamic, dynamic> args) {
+    if (name == Protocol.mcpDescribeName) {
+      final tool = _requiredText(args, 'name') ?? _requiredText(args, 'tool');
+      return ParseOk(ToolSearch(names: [?tool]));
+    }
+    final query = _requiredText(args, 'query') ?? '';
+    final raw = args['names'];
+    if (raw != null && raw is! List) throw _WrongType('names');
+    final names = <String>[
+      for (final item in (raw as List?) ?? const [])
+        if (item is String && item.trim().isNotEmpty) item.trim(),
+    ];
+    return ParseOk(ToolSearch(query: query, names: names));
+  }
+
+  /// `mcp_call {name, arguments}` (`tool` is read for `name` too, as the first on-demand way wrote it): the
+  /// held-back tool itself, parsed as if the model had called it directly, so everything after the parse
+  /// (the approval card, the tools that are not asked about again, the run) sees the real tool. Only a tool
+  /// that can be held back is reached this way ([Protocol.isOnDemandTool]): never `run_command`,
+  /// `update_settings` and the like.
+  static ParseResult _parseMcpCall(
+    Map<dynamic, dynamic> args,
+    List<ToolDefinition> allowed,
+  ) {
+    final inner = _requiredText(args, 'name') ?? _requiredText(args, 'tool');
+    if (inner == null) {
+      return const ParseInvalid(
+        'mcp_call needs "name": the full name of a tool, as the instructions or tool_search list it',
+      );
+    }
+    if (!Protocol.isOnDemandTool(inner)) {
+      return ParseInvalid(
+        "mcp_call calls only the tools whose details are held back; call '$inner' directly",
+      );
+    }
+    if (allowed.every((t) => t.name != inner)) {
+      return ParseInvalid("tool '$inner' is not available");
+    }
+    final arguments = args['arguments'];
+    if (arguments != null && arguments is! Map) throw _WrongType('arguments');
+    return parse(
+      jsonEncode({'name': inner, 'arguments': arguments ?? const {}}),
+      allowed,
+    );
   }
 
   static String? _requiredText(Map<dynamic, dynamic> args, String key) {

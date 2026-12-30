@@ -123,9 +123,8 @@ class McpTools {
     this.approved = const {},
     this.shell = ShellSettings.defaults,
     this.secrets = const {},
-    this.onDemand = false,
-    this.onDemandTokens = 2000,
-    this.resultMaxChars = 15000,
+    this.onDemand = true,
+    this.onDemandTokens = 0,
     LinuxEnvironment? environment,
     bool? shellSupported,
     ShellSessionManager? sessionManager,
@@ -216,14 +215,10 @@ class McpTools {
   /// command the user approved, and is taken out of what that command printed.
   final Map<String, String> secrets;
 
-  /// Offer `mcp_find` / `mcp_describe` / `mcp_call` instead of every server's tools when those
-  /// definitions would be bigger than [onDemandTokens] (0: always): the model looks a tool up when it
-  /// needs one, and the request stays small.
+  /// Whether the chat gives tool details on demand (see `OnDemandTools`), and the size in tokens above which
+  /// it does (0: always). The chat decides what is held back; here they only say what a server costs.
   final bool onDemand;
   final int onDemandTokens;
-
-  /// How long what `mcp_find` and `mcp_describe` answer may be, in characters.
-  final int resultMaxChars;
 
   static const prefix = 'mcp_';
   static const separator = '__';
@@ -445,8 +440,9 @@ class McpTools {
   Future<List<List<McpTool>?>> _toolsOfAll(List<McpServerClient> servers) =>
       Future.wait([for (final server in servers) _toolsOf(server)]);
 
-  /// The tools of all reachable servers in the app's own form. When they are too big to send each
-  /// time (see [onDemand]), the three tools that look them up and call them stand in for them.
+  /// The app's own tools and the tools of all reachable servers, in the app's own form and in full. The chat
+  /// holds back what it gives on demand; a server set to always send its tools marks them
+  /// [ToolDefinition.alwaysSend].
   Future<List<ToolDefinition>> definitions() async {
     final out = <ToolDefinition>[
       if (shell.enabled && _shellSupported)
@@ -472,20 +468,9 @@ class McpTools {
       Protocol.ciStatus,
     ];
     final lists = await _toolsOfAll(_servers);
-    final reachable = <(McpServerClient, List<McpTool>)>[
-      for (var i = 0; i < _servers.length; i++)
-        if (lists[i] case final tools?) (_servers[i], tools),
-    ];
-    final total = TokenBudget.estimate(
-      _definitionText([for (final (_, tools) in reachable) ...tools]),
-    );
-    final lazy =
-        onDemand &&
-        reachable.any((r) => r.$2.isNotEmpty) &&
-        (onDemandTokens <= 0 || total > onDemandTokens);
-    if (lazy) return [...out, ..._onDemandTools(reachable)];
-    for (final (server, tools) in reachable) {
-      for (final tool in tools) {
+    for (var i = 0; i < _servers.length; i++) {
+      final server = _servers[i];
+      for (final tool in lists[i] ?? const <McpTool>[]) {
         out.add(
           ToolDefinition(
             name: toolName(server.config.id, tool.name),
@@ -493,47 +478,12 @@ class McpTools {
                 ? 'MCP tool ${tool.name} (${server.config.name})'
                 : '${tool.description.trim()}\n(MCP tool: ${tool.name} / server: ${server.config.name})',
             parameters: tool.parameters,
+            alwaysSend: server.config.alwaysLoad,
           ),
         );
       }
     }
     return out;
-  }
-
-  /// `mcp_find`, `mcp_describe` and `mcp_call`, with the servers written into the first one's description
-  /// (the model cannot look up what exists unless it is told that something does).
-  List<ToolDefinition> _onDemandTools(
-    List<(McpServerClient, List<McpTool>)> reachable,
-  ) {
-    final servers = [
-      for (final (server, tools) in reachable)
-        '${server.config.id} (${server.config.name}, ${tools.length} tools)',
-    ].join('; ');
-    return [
-      ToolDefinition(
-        name: Protocol.mcpFindName,
-        description:
-            'Look for a tool of the MCP servers that are connected: $servers. Without query it lists every '
-            'tool with a short description; with query, only the tools whose name or description contains it '
-            '(case does not matter); server limits it to one server by its id. The tools are not described '
-            'in this request: find one here, read its definition with mcp_describe, then call it with mcp_call.',
-        parameters: Protocol.mcpFindParameters,
-      ),
-      ToolDefinition(
-        name: Protocol.mcpDescribeName,
-        description:
-            'The full description and parameters of one MCP tool, by the name mcp_find gave. '
-            'Read it before the first call to a tool.',
-        parameters: Protocol.mcpDescribeParameters,
-      ),
-      ToolDefinition(
-        name: Protocol.mcpCallName,
-        description:
-            'Call an MCP tool by the name mcp_find gave, with arguments as its definition says. A tool that '
-            'changes something outside the device is shown to the user for approval first.',
-        parameters: Protocol.mcpCallParameters,
-      ),
-    ];
   }
 
   /// Human-readable list for the settings screen, for one server.
@@ -546,7 +496,11 @@ class McpTools {
     final tools = await _toolsOf(server);
     if (tools == null) return '接続できません';
     if (tools.isEmpty) return 'ツールが1つも公開されていません';
-    return '${tools.length} 個のツール（毎回の送信に約 ${TokenBudget.estimate(_definitionText(tools))} トークン）: ${tools.map((t) => t.name).join(', ')}';
+    final tokens = TokenBudget.estimate(_definitionText(tools));
+    final cost = _heldBack(server, tokens)
+        ? '定義は使うときだけ送ります。全部で約 $tokens トークン'
+        : '毎回の送信に約 $tokens トークン';
+    return '${tools.length} 個のツール（$cost）: ${tools.map((t) => t.name).join(', ')}';
   }
 
   /// What the tools of one server add to every request, as text: the tokens are counted from it.
@@ -555,12 +509,29 @@ class McpTools {
       '${tool.name} ${tool.description} ${jsonEncode(tool.parameters)}',
   ].join('\n');
 
-  /// How many tokens the tools of server [id] add to every request; null when it cannot be reached.
+  /// Whether the tools of [server], [tokens] in all, are held back from the requests: given on demand, the
+  /// server does not send all its tools, and they are more than the size set (about: the chat counts the
+  /// held-back tools of every server together).
+  bool _heldBack(McpServerClient server, int tokens) =>
+      onDemand &&
+      !server.config.alwaysLoad &&
+      (onDemandTokens <= 0 || tokens > onDemandTokens);
+
+  /// How many tokens the tools of server [id] add to every request: their definitions, or the line of each in
+  /// the instructions when they are held back; null when it cannot be reached.
   Future<int?> overheadTokens(String id) async {
     final server = _serverById(id);
     if (server == null) return null;
     final tools = await _toolsOf(server);
-    return tools == null ? null : TokenBudget.estimate(_definitionText(tools));
+    if (tools == null) return null;
+    final tokens = TokenBudget.estimate(_definitionText(tools));
+    if (!_heldBack(server, tokens)) return tokens;
+    return TokenBudget.estimate(
+      [
+        for (final tool in tools)
+          '- ${toolName(server.config.id, tool.name)}: ${_firstLine(tool.description, 80)}',
+      ].join('\n'),
+    );
   }
 
   Future<ToolOutcome> run(McpCall call) async {
@@ -570,13 +541,10 @@ class McpTools {
     if (call.name == Protocol.httpRequestName) return _http.run(call.arguments);
     if (call.name == Protocol.showName) return _show.run(call.arguments);
     if (call.name == Protocol.phoneName) return _phone.run(call.arguments);
-    if (call.name == Protocol.mcpFindName) return _find(call.arguments);
-    if (call.name == Protocol.mcpDescribeName)
-      return _describeTool(call.arguments);
     if (call.name == Protocol.mcpCallName) {
-      // the chat turns a good mcp_call into the server's own call before it gets here
+      // the chat's parser turns a good mcp_call into the tool's own call before it gets here
       return const ToolOutcome(
-        'mcp_call needs "tool": the full name of an MCP tool, as mcp_find lists it (mcp_<server>__<tool>).',
+        'mcp_call needs "name": the full name of a tool, as the instructions or tool_search list it.',
         ToolActivity('MCP', 'mcp_call の道具名が読めませんでした', failed: true),
       );
     }
@@ -610,94 +578,11 @@ class McpTools {
     }
   }
 
-  // ---------------------------------------------------------------- on demand
+  // ---------------------------------------------------------------- the settings screen
 
   static String _firstLine(String text, int max) {
     final line = text.trim().split('\n').first.trim();
     return line.length <= max ? line : '${line.substring(0, max - 1)}…';
-  }
-
-  String _cut(String text) => text.length <= resultMaxChars
-      ? text
-      : '${text.substring(0, resultMaxChars)}\n[… ${text.length - resultMaxChars} characters left out]';
-
-  /// `mcp_find`: the tools that match, as lines of `name: description`.
-  Future<ToolOutcome> _find(Map<String, Object?> arguments) async {
-    final query = '${arguments['query'] ?? ''}'.trim().toLowerCase();
-    final only = '${arguments['server'] ?? ''}'.trim();
-    final lines = <String>[];
-    var total = 0;
-    final unreachable = <String>[];
-    final asked = [
-      for (final server in _servers)
-        if (only.isEmpty || server.config.id == only) server,
-    ];
-    final lists = await _toolsOfAll(asked);
-    for (var i = 0; i < asked.length; i++) {
-      final server = asked[i];
-      final tools = lists[i];
-      if (tools == null) {
-        unreachable.add(server.config.name);
-        continue;
-      }
-      for (final tool in tools) {
-        total++;
-        final name = toolName(server.config.id, tool.name);
-        if (query.isNotEmpty &&
-            !'${tool.name} ${tool.description}'.toLowerCase().contains(query))
-          continue;
-        final about = _firstLine(tool.description, 140);
-        lines.add(about.isEmpty ? name : '$name: $about');
-      }
-    }
-    final head =
-        '${lines.length} of $total tools${query.isEmpty ? '' : ' match "$query"'}'
-        '${unreachable.isEmpty ? '' : '. Not reachable: ${unreachable.join(', ')}'}';
-    if (lines.isEmpty) {
-      return ToolOutcome(
-        '$head. Try another word, or call mcp_find without query to list everything.',
-        ToolActivity('MCP', '道具を探しました（${query.isEmpty ? 'すべて' : query}）: 該当なし'),
-      );
-    }
-    return ToolOutcome(
-      _cut('$head:\n${lines.join('\n')}'),
-      ToolActivity(
-        'MCP',
-        '道具を探しました（${query.isEmpty ? 'すべて' : query}）: ${lines.length} 件',
-      ),
-    );
-  }
-
-  /// `mcp_describe`: one tool's description and parameters.
-  Future<ToolOutcome> _describeTool(Map<String, Object?> arguments) async {
-    final name = '${arguments['tool'] ?? ''}'.trim();
-    final parsed = parseName(name);
-    final server = parsed == null ? null : _serverById(parsed.$1);
-    if (parsed == null || server == null) {
-      return ToolOutcome(
-        'No such tool: "$name". Use the name as mcp_find lists it (mcp_<server>__<tool>).',
-        ToolActivity('MCP', '道具が見つかりません: $name', failed: true),
-      );
-    }
-    final tools = await _toolsOf(server);
-    McpTool? tool;
-    for (final candidate in tools ?? const <McpTool>[]) {
-      if (candidate.name == parsed.$2) tool = candidate;
-    }
-    if (tool == null) {
-      return ToolOutcome(
-        tools == null
-            ? 'The server ${server.config.name} cannot be reached.'
-            : 'No such tool: "$name".',
-        ToolActivity('MCP', '道具が見つかりません: $name', failed: true),
-      );
-    }
-    final text =
-        'name: $name\n${tool.description.trim()}\nparameters (JSON Schema): ${jsonEncode(tool.parameters)}';
-    return ToolOutcome(
-      _cut(text),
-      ToolActivity('MCP', '定義を読みました: ${tool.name}'),
-    );
   }
 
   // ---------------------------------------------------------------- ci_status

@@ -109,6 +109,9 @@ The conversation view: messages, thinking, tools, questions, stop and retry, err
 | CHAT-086 | A tool card of a chat on the command line, tapped | It opens to what the tool did: the change to a file as a diff (added lines green, removed lines red), all a command printed (the last 20,000 characters), or the plan's steps as a checklist (✓ done, ▶ going on, ・ to do); a card with nothing more does not open |
 | CHAT-087 | A chat on the command line asks to approve a call it can save (a command, a file path, an MCP tool) | The card also offers 「実行する（保存して今後は確認しない）」; it is answered as `acceptAlways`, and the command line keeps it as an allow rule or a trusted tool. A call it cannot save (a settings change, outside the folder, with a secret) does not offer it |
 | CHAT-088 | The model on the command line asks with several choices, or with choices only | The card lets the user tick several (they reach the model joined with ", "), or offers no typed answer when only the choices are allowed; a question with no choices always takes a typed answer |
+| CHAT-089 | A chat with MCP tools (or the app's less-used tools: web_search, get_weather, get_time, http_request, show, phone, ci_status, add_provider), 探して呼ぶ on | The request lists them one line each in the instructions instead of their definitions; the model loads one with tool_search (names, or words to look for: the best 5) and from the next request it is sent in full and called directly; a held-back tool called by its name runs with the same checks (a writing tool still waits for its card) and is loaded; mcp_call calls one without loading it; the old mcp_find / mcp_describe are answered as tool_search |
+| CHAT-090 | The token line in a chat with held-back tools | Only what is sent is counted: a held-back tool is its line in 指示, a loaded one is in 道具 |
+| CHAT-091 | A conversation whose model loaded tools is closed and opened again, or summarized | Opened again, the loaded tools are still sent in full; after a summary they are held back again (the model searches again) |
 
 ## COMP — composer
 
@@ -506,7 +509,7 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-069 | 「編集」 on a server | 「MCP サーバーを編集」 with its fields filled and no presets; saving keeps its id |
 | SET-070 | The delete button of a server | It asks first; 「やめる」 keeps it; 「削除」 removes it, its token and the secrets that read its token, and says 「削除しました」 |
 | SET-071 | 「接続を確かめる」 in the editor of a new server | 「保存してから確認してください」 |
-| SET-072 | 探して呼ぶ and 切り替える大きさ | The switch is saved; 切り替える大きさ has a chip 「常に」 for 0 |
+| SET-072 | 探して呼ぶ and 切り替える大きさ | The switch is saved; the info says it covers the MCP tools and the less-used built-in tools; 切り替える大きさ has chips, 「常に」 for 0 |
 | SET-073 | Tools that were allowed with 「次から確認しない」 | 「確認しない道具」 lists them (server · tool); 「外す（また確認する）」 takes one out; nothing is listed when there are none |
 | SET-074 | ページと端末 | ページを表示する and スマホを操作する are switches; in the 詳細, ページを自動で開く is a switch and 「adb プログラム」 is saved trimmed (empty is 「adb」) |
 | SET-075 | The 検索 page | 共通 (件数, 待ち), 使う順番, ローカル (SearXNG, ほかのサーバー, サーバーを追加), オンライン API (検索 API を追加), キー不要 (DuckDuckGo); a local API is with the local ones, an online one with the online ones |
@@ -549,6 +552,9 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-112 | The app's chats run on the command line: 返信の最大文字数, 分担モードの 先に調べる and 分担数の上限 | They show the command line's keys `max_reply_chars`, `coding.investigate_first` and `coding.max_workers` (0, on and 4 when the file says nothing), and a change is written there, not in the table `gui` |
 | SET-113 | The app's chats run on the command line: タイトルを考える, タイトルのモデル, AI が役割を選ぶ | They show and write the command line's own keys `title.auto`, `title.model`, `agent_auto`, not the app's table `gui` |
 | SET-114 | A file whose title or agent choice is only in the app's table `gui` (from before) | The app still reads it (as the command line does), and the next write moves a non-default value into the command line's key |
+| SET-115 | The MCP server editor: 「いつも全部渡す」 | Off by default; on is saved (`alwaysLoad` in the server's settings, which the command line reads too) and shown on when edited again; that server's tools are then sent in full with every request; the switch row is 48 high on a phone and a screen reader says what it does |
+| SET-116 | 探して呼ぶ and 切り替える大きさ, the defaults | On and 「常に」 (0) by default; the chat sends every tool in full when it is off, and holds tools back only above the size when one is set; a save that still has the old default size (2000) takes 0, once |
+| SET-117 | The app's chats run on the command line: 探して呼ぶ and 切り替える大きさ | They show and write the command line's own keys `tools.on_demand` and `tools.on_demand_tokens` (on and 0 when the file says nothing), not the table `gui` |
 
 ## SEC — secrets
 

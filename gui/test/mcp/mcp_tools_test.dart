@@ -111,90 +111,44 @@ void main() {
     // thirty tools with long descriptions: the definitions alone are thousands of tokens
     final many = [for (var i = 0; i < 30; i++) _tool('tool_$i', 'Does thing number $i. ${'It does it with great care and detail. ' * 12}')];
 
-    test('definitions too big to send each time are replaced by the three tools that look a tool up and call it', () async {
-      final client = _FakeClient(many);
-      final tools = McpTools([_server('big', client, name: 'Big Server')], onDemand: true, onDemandTokens: 2000);
-      final names = [for (final d in await tools.definitions()) d.name];
-      expect(names, containsAll([Protocol.mcpFindName, Protocol.mcpDescribeName, Protocol.mcpCallName]));
-      expect(names.where((n) => n.startsWith('mcp_big__')), isEmpty, reason: 'no definition of the server\'s own tools');
-      final find = (await tools.definitions()).firstWhere((d) => d.name == Protocol.mcpFindName);
-      expect(find.description, contains('big (Big Server, 30 tools)'), reason: 'the model is told that something exists');
+    test('every tool is given in full: the chat decides what it holds back; mcp_find and mcp_describe are gone', () async {
+      final tools = McpTools([_server('big', _FakeClient(many), name: 'Big Server')]);
+      final defs = await tools.definitions();
+      expect(defs.where((d) => d.name.startsWith('mcp_big__')), hasLength(30));
+      expect(defs.map((d) => d.name), isNot(contains(anyOf(Protocol.mcpFindName, Protocol.mcpDescribeName))));
+      expect(defs.where((d) => d.alwaysSend), isEmpty);
     });
 
-    test('small definitions, the setting off, or no tools: everything goes as before', () async {
-      final few = _FakeClient([_tool('a', 'x'), _tool('b', 'y')]);
-      final small = McpTools([_server('s', few)], onDemand: true, onDemandTokens: 2000);
-      expect([for (final d in await small.definitions()) d.name], containsAll(['mcp_s__a', 'mcp_s__b']));
-      expect([for (final d in await small.definitions()) d.name], isNot(contains(Protocol.mcpFindName)));
-
-      final off = McpTools([_server('big', _FakeClient(many))], onDemand: false);
-      expect((await off.definitions()).where((d) => d.name.startsWith('mcp_big__')), hasLength(30));
-
-      final none = McpTools(const [], onDemand: true, onDemandTokens: 0);
-      expect([for (final d in await none.definitions()) d.name], isNot(contains(Protocol.mcpFindName)));
-    });
-
-    test('a threshold of 0 means always', () async {
-      final tools = McpTools([_server('s', _FakeClient([_tool('a', 'x')]))], onDemand: true, onDemandTokens: 0);
-      expect([for (final d in await tools.definitions()) d.name], contains(Protocol.mcpFindName));
-    });
-
-    test('mcp_find lists the tools with a short description, or only those that match, or one server\'s', () async {
+    test('a server set to always send all its tools marks them so, and the settings screen says what each costs', () async {
       final tools = McpTools([
-        _server('a', _FakeClient([_tool('push_files', 'Push files to a repository.\nMore text.'), _tool('read_file', 'Read a file')])),
-        _server('b', _FakeClient([_tool('push_notes', 'Push a note')])),
+        McpServerClient(const McpServerConfig(id: 'fav', name: 'Fav', url: 'https://fav.example/mcp', alwaysLoad: true), _FakeClient(many)),
+        _server('other', _FakeClient(many)),
       ]);
-      final all = await tools.run(const McpCall(Protocol.mcpFindName, {}));
-      expect(all.response, startsWith('3 of 3 tools'));
-      expect(all.response, contains('mcp_a__push_files: Push files to a repository.'));
-      expect(all.response, isNot(contains('More text')), reason: 'the first line only');
-
-      final push = await tools.run(const McpCall(Protocol.mcpFindName, {'query': 'PUSH'}));
-      expect(push.response, startsWith('2 of 3 tools match "push"'));
-      expect(push.response, isNot(contains('read_file')));
-
-      final one = await tools.run(const McpCall(Protocol.mcpFindName, {'query': 'push', 'server': 'b'}));
-      expect(one.response, contains('mcp_b__push_notes'));
-      expect(one.response, isNot(contains('mcp_a__')));
-
-      final none = await tools.run(const McpCall(Protocol.mcpFindName, {'query': 'zzz'}));
-      expect(none.response, contains('0 of 3 tools match'));
-    });
-
-    test('what mcp_find and mcp_describe answer is cut at the length the user set', () async {
-      final tools = McpTools([_server('big', _FakeClient(many))], resultMaxChars: 500);
-      final found = await tools.run(const McpCall(Protocol.mcpFindName, {}));
-      expect(found.response, contains('characters left out'));
-      expect(found.response.length, lessThan(700));
-    });
-
-    test('mcp_describe gives the definition of one tool, and says when there is none', () async {
-      final tools = McpTools([_server('a', _FakeClient([_tool('push_files', 'Push files.')]))]);
-      final ok = await tools.run(const McpCall(Protocol.mcpDescribeName, {'tool': 'mcp_a__push_files'}));
-      expect(ok.response, contains('name: mcp_a__push_files'));
-      expect(ok.response, contains('Push files.'));
-      expect(ok.response, contains('"path":{"type":"string"}'));
-      expect(ok.activity.failed, isFalse);
-
-      for (final bad in ['mcp_a__nothing', 'mcp_zzz__x', 'run_command', '']) {
-        final out = await tools.run(McpCall(Protocol.mcpDescribeName, {'tool': bad}));
-        expect(out.activity.failed, isTrue, reason: bad);
-        expect(out.response, contains('No such tool'));
-      }
+      final defs = await tools.definitions();
+      expect(defs.where((d) => d.name.startsWith('mcp_fav__')).every((d) => d.alwaysSend), isTrue);
+      expect(defs.where((d) => d.name.startsWith('mcp_other__')).any((d) => d.alwaysSend), isFalse);
+      expect(await tools.describe('fav'), contains('毎回の送信に約'));
+      expect(await tools.describe('other'), contains('定義は使うときだけ送ります'));
+      expect(await tools.overheadTokens('other'), lessThan((await tools.overheadTokens('fav'))! ~/ 3));
+      final off = McpTools([_server('other', _FakeClient(many))], onDemand: false);
+      expect(await off.describe('other'), contains('毎回の送信に約'));
     });
 
     test('a tool called through mcp_call runs on its server, and is asked about like itself', () async {
       final client = _FakeClient([_tool('push_files', 'Push files.')]);
-      final tools = McpTools([_server('a', client)], onDemand: true, onDemandTokens: 0);
-      const wrapped = McpCall(Protocol.mcpCallName, {'tool': 'mcp_a__push_files', 'arguments': {'path': 'x'}});
-      final call = wrapped.unwrapped;
+      final tools = McpTools([_server('a', client)]);
+      final parsed = ToolCallParser.parse(
+        jsonEncode({'name': Protocol.mcpCallName, 'arguments': {'name': 'mcp_a__push_files', 'arguments': {'path': 'x'}}}),
+        [...await tools.definitions(), const ToolDefinition(name: Protocol.mcpCallName, description: '', parameters: {})],
+      );
+      final call = (parsed as ParseOk).call as McpCall;
       expect(tools.approvalRequired(call.name, call.arguments), isTrue, reason: 'a push still waits for the user');
       final out = await tools.run(call);
       expect(client.calls.single.$1, 'push_files');
       expect(client.calls.single.$2, {'path': 'x'});
       expect(out.response, 'done: push_files');
       // a wrapper that was not turned into a real call has nothing to run
-      final loose = await tools.run(const McpCall(Protocol.mcpCallName, {'tool': 'run_command'}));
+      final loose = await tools.run(const McpCall(Protocol.mcpCallName, {'name': 'run_command'}));
       expect(loose.activity.failed, isTrue);
     });
   });
@@ -410,20 +364,6 @@ void main() {
       first.waiting.single.complete([_tool('a', 'A')]);
       final names = [for (final d in await pending) d.name].where((n) => n.startsWith('mcp_')).toList();
       expect(names, ['mcp_one__a', 'mcp_two__b']);
-    });
-
-    test('mcp_find asks the servers at the same time too, and names the ones it cannot reach', () async {
-      final up = _ScriptedClient();
-      final down = _ScriptedClient()..fail = true;
-      final tools = McpTools([_server('up', up), _server('down', down, name: 'Down')]);
-      final pending = tools.run(const McpCall(Protocol.mcpFindName, {}));
-      await Future<void>.delayed(Duration.zero);
-      expect(up.asked, 1);
-      expect(down.asked, 1);
-      up.waiting.single.complete([_tool('a', 'A')]);
-      final out = await pending;
-      expect(out.response, contains('mcp_up__a'));
-      expect(out.response, contains('Not reachable: Down'));
     });
 
     test('a server that failed is left out until the wait has passed, then asked again', () async {

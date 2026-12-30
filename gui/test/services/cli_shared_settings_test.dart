@@ -24,6 +24,8 @@ class _Source implements CliSettingsSource {
 
 void main() {
   test('every shared key names an app setting, and the command line defaults read as app values', () {
+    expect(CliShared.read(CliSettings.empty())['mcpOnDemand'], isTrue);
+    expect(CliShared.read(CliSettings.empty())['mcpOnDemandTokens'], 0);
     final app = const AppSettings().toJson();
     for (final k in CliShared.keys) {
       expect(app.containsKey(k.app), isTrue, reason: '${k.app} is a field of the app settings');
@@ -119,6 +121,25 @@ void main() {
       expect(doc.valueAt(const ['coding', 'investigate_first']), isFalse);
       expect(doc.valueAt(const ['coding', 'max_workers']), 2);
       for (final key in ['maxChars', 'codingInvestigateFirst', 'codingMaxWorkers']) {
+        expect(doc.gui?.containsKey(key), isFalse, reason: '$key is not kept twice');
+      }
+    });
+
+    test('SET-117 探して呼ぶ and 切り替える大きさ are the command line\'s tools.on_demand and tools.on_demand_tokens', () async {
+      final empty = _Source('[gui]\nmcpOnDemand = false\nmcpOnDemandTokens = 2000\n');
+      final defaults = await SettingsStore.load(cliSettings: empty, commandLineChats: true);
+      expect(defaults.value.mcpOnDemand, isTrue, reason: 'the command line default when the file says nothing, not the app\'s old copy');
+      expect(defaults.value.mcpOnDemandTokens, 0);
+
+      final source = _Source('[tools]\non_demand = false\non_demand_tokens = 3000\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.value.mcpOnDemand, isFalse);
+      expect(store.value.mcpOnDemandTokens, 3000);
+      await store.update((s) => s.copyWith(mcpOnDemand: true, mcpOnDemandTokens: 0));
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueAt(const ['tools', 'on_demand']), isTrue);
+      expect(doc.valueAt(const ['tools', 'on_demand_tokens']), 0);
+      for (final key in ['mcpOnDemand', 'mcpOnDemandTokens']) {
         expect(doc.gui?.containsKey(key), isFalse, reason: '$key is not kept twice');
       }
     });

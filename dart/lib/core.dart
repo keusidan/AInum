@@ -12,6 +12,7 @@ export 'src/core/http_get.dart';
 export 'src/core/markdown_lite.dart';
 export 'src/core/hub_ranking.dart';
 export 'src/core/model_catalog.dart';
+export 'src/core/on_demand_tools.dart';
 export 'src/core/page_blocks.dart';
 export 'src/core/plan_graph.dart';
 export 'src/core/prompt.dart';

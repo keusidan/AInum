@@ -1027,7 +1027,6 @@ class AppController extends ChangeNotifier {
     ),
     onDemand: settings.value.mcpOnDemand,
     onDemandTokens: settings.value.mcpOnDemandTokens,
-    resultMaxChars: settings.value.mcpResultMaxChars,
   );
 
   /// Every item that holds a key or a token, each with an id made from its name: the
@@ -2621,6 +2620,7 @@ class _SettingsToolRuntime implements ToolRuntime {
           '- ${server.name.isEmpty ? server.id : server.name} (id=${server.id})'
           ' = ${server.url}、${server.enabled ? '有効' : '無効'}'
           '、書き込み前の確認: ${server.approveWrites ? 'あり' : 'なし'}'
+          '${server.alwaysLoad ? '、道具の定義: いつも全部渡す' : ''}'
           '、トークン: ${_settings.mcpTokenOf(server.id).isEmpty ? '未設定' : '設定済み'}\n',
         );
       }

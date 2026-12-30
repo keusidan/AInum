@@ -872,7 +872,8 @@ void main() {
       // counted again when the model's context changes, with nothing typed
       expect(line().style?.color, ArceColors.dark.amber);
       expect(line().data, matches(RegExp(r'（文脈の (8|9)\d%）')));
-      await _type(tester, 'あ' * 3000);
+      // a little more than the context: a third of what is sent already (one あ is about one token)
+      await _type(tester, 'あ' * (base * .35).round());
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(line().style?.color, ArceColors.dark.red);
