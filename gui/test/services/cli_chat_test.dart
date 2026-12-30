@@ -385,6 +385,41 @@ void main() {
       expect(c.state.task, TaskState.cancelled);
     });
 
+    test('CHAT-087 an approval the command line can save offers 「保存して今後は確認しない」, answered as acceptAlways', () async {
+      final c = chat(id: 'abc');
+      unawaited(c.send('run it'));
+      await _settle();
+      final saved = server.ask('turn/approve', {'sessionId': 'abc', 'turnId': 't1', 'tool': 'run_command', 'title': r'$ cargo test', 'kind': 'command', 'canSave': true});
+      await _settle();
+      expect(c.state.pendingQuestion?.options, contains(CliApprovalChoice.approveAlways));
+      await c.answer([CliApprovalChoice.approveAlways], null);
+      expect((await saved)['result'], {'decision': 'acceptAlways'});
+      final plain = server.ask('turn/approve', {'sessionId': 'abc', 'turnId': 't1', 'tool': 'run_command', 'title': r'$ rm x', 'kind': 'command'});
+      await _settle();
+      expect(c.state.pendingQuestion?.options, isNot(contains(CliApprovalChoice.approveAlways)));
+      await c.answer([CliApprovalChoice.reject], null);
+      expect((await plain)['result'], {'decision': 'decline'});
+    });
+
+    test('CHAT-088 a question with several choices, or choices only, is shown as the command line asks it', () async {
+      final c = chat(id: 'abc');
+      unawaited(c.send('go'));
+      await _settle();
+      final multi = server.ask('turn/ask', {'sessionId': 'abc', 'turnId': 't1', 'question': 'Which tests?', 'options': ['unit', 'e2e', 'ui'], 'multiSelect': true, 'allowFreeInput': false});
+      await _settle();
+      final tile = c.state.pendingQuestion!;
+      expect(tile.multiSelect, isTrue);
+      expect(tile.allowFreeInput, isFalse);
+      await c.answer(['unit', 'ui'], null);
+      expect((await multi)['result'], {'answer': 'unit, ui'});
+      final open = server.ask('turn/ask', {'sessionId': 'abc', 'turnId': 't1', 'question': 'Anything else?'});
+      await _settle();
+      expect(c.state.pendingQuestion?.allowFreeInput, isTrue, reason: 'no choices: a typed answer');
+      expect(c.state.pendingQuestion?.multiSelect, isFalse);
+      await c.answer(const [], 'no');
+      expect((await open)['result'], {'answer': 'no'});
+    });
+
     test('a card the command line no longer waits for goes; a question is answered as a message', () async {
       final c = chat(id: 'abc');
       unawaited(c.send('go'));

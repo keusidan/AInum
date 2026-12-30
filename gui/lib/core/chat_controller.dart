@@ -201,6 +201,7 @@ class CommandLineApproval {
     this.detail = '',
     this.reason = '',
     this.canRemember = false,
+    this.canSave = false,
     this.kind = '',
     this.outside = false,
     this.secret = false,
@@ -221,6 +222,9 @@ class CommandLineApproval {
   /// Whether "do not ask again in this conversation" can be offered (never for a command).
   final bool canRemember;
 
+  /// Whether "save it, never ask again" can be offered: an allow rule or a trusted MCP tool in the settings.
+  final bool canSave;
+
   /// What the call does: `read`, `write`, `command`, `network`, `interaction`, `settings` or `mcp`.
   final String kind;
 
@@ -238,6 +242,7 @@ class CommandLineApproval {
       detail: text('detail'),
       reason: text('reason'),
       canRemember: params['canRemember'] == true,
+      canSave: params['canSave'] == true,
       kind: text('kind'),
       outside: params['outside'] == true,
       secret: params['secret'] == true,

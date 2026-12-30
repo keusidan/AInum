@@ -11,10 +11,12 @@ import 'app_server.dart';
 
 /// The labels of the card that asks to approve what the command line wants to do. The first and the third
 /// are the ones the app's own card has; the second lets the command line run the same thing again in this
-/// conversation without asking; the last says no and stops the whole reply.
+/// conversation without asking; [approveAlways] saves it so the command line never asks about it again; the
+/// last says no and stops the whole reply.
 abstract final class CliApprovalChoice {
   static const approve = ToolApproval.approve;
   static const approveForSession = '実行する（この会話では次から確認しない）';
+  static const approveAlways = '実行する（保存して今後は確認しない）';
   static const reject = ToolApproval.reject;
   static const rejectAndStop = '拒否して止める';
 
@@ -23,6 +25,7 @@ abstract final class CliApprovalChoice {
 
   /// The `decision` the command line takes for the button [selected].
   static String decisionOf(List<String> selected) {
+    if (selected.contains(approveAlways)) return 'acceptAlways';
     if (selected.contains(approveForSession) || selected.contains(ToolApproval.approveAlways)) return 'acceptForSession';
     if (selected.contains(approve)) return 'accept';
     return 'decline';
@@ -524,6 +527,7 @@ class CliChatController extends ChatController {
         options: [
           CliApprovalChoice.approve,
           if (approval.canRemember) CliApprovalChoice.approveForSession,
+          if (approval.canSave) CliApprovalChoice.approveAlways,
           CliApprovalChoice.reject,
           CliApprovalChoice.rejectAndStop,
         ],
@@ -544,8 +548,9 @@ class CliChatController extends ChatController {
       final tile = QuestionTile(
         title: question is String ? question : '',
         options: options.take(QuestionTile.maxOptions).toList(),
-        allowFreeInput: true,
-        multiSelect: false,
+        // a question with no choices always takes a typed answer
+        allowFreeInput: request.params['allowFreeInput'] != false || options.isEmpty,
+        multiSelect: request.params['multiSelect'] == true && options.length > 1,
       );
       _replace(id, (m) => m.withQuestion(tile));
       meter.stage('答えを待っています');
