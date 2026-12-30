@@ -202,7 +202,14 @@ class CliChatController extends ChatController {
   bool _newParagraph = false;
   bool _stopAsked = false;
   String? _errorNotice;
+  /// The change a tool made to a file (`turn/toolDiff`), by tool, until the tool ends.
   final _diffs = <String, String>{};
+
+  /// What a tool printed (`turn/toolOutput`), by tool, until the tool ends.
+  final _outputs = <String, StringBuffer>{};
+
+  /// The steps of the last plan (`turn/plan`), for the card of the `update_plan` that sent it.
+  String _plan = '';
   final _waiting = <_Waiting>[];
 
   /// Texts given to the reply with `turn/steer`, shown as the user's message when the model goes on.
@@ -418,6 +425,8 @@ class CliChatController extends ChatController {
     _stopAsked = false;
     _errorNotice = null;
     _diffs.clear();
+    _outputs.clear();
+    _plan = '';
     _steered.clear();
     _toolEnded = false;
     _newParagraph = false;
@@ -599,20 +608,32 @@ class CliChatController extends ChatController {
         updateState((s) => s.copyWith(task: TaskState.generation));
         _steer();
       case 'turn/toolOutput':
+        final name = p['name'];
         final line = p['line'];
-        if (line is String && line.trim().isNotEmpty) meter.detail(line.trim());
+        if (line is! String) return;
+        if (line.trim().isNotEmpty) meter.detail(line.trim());
+        if (name is String) _keepOutput(name, line);
       case 'turn/toolDiff':
         final name = p['name'];
         final diff = p['diff'];
-        if (name is String && diff is String) _diffs[name] = _diffStat(diff);
+        if (name is String && diff is String) _diffs[name] = diff;
       case 'turn/toolEnd':
         final name = p['name'] is String ? p['name'] as String : 'tool';
         final summary = p['summary'] is String ? p['summary'] as String : name;
-        final diff = _diffs.remove(name);
+        final diff = _diffs.remove(name) ?? '';
+        final output = _outputs.remove(name)?.toString().trimRight() ?? '';
+        final stat = _diffStat(diff);
+        final plan = name == 'update_plan' ? _plan : '';
         _ensureReply();
         _activities = [
           ..._activities,
-          ToolActivity(name, diff == null || diff.isEmpty ? summary : '$summary（$diff）', failed: p['ok'] != true),
+          ToolActivity(
+            name,
+            stat.isEmpty ? summary : '$summary（$stat）',
+            failed: p['ok'] != true,
+            // the card opens to the change, else to what the tool printed, else to the plan
+            detail: diff.trim().isNotEmpty ? diff.trimRight() : (output.isNotEmpty ? output : plan),
+          ),
         ];
         _toolEnded = true;
         meter.toolRun();
@@ -635,7 +656,10 @@ class CliChatController extends ChatController {
         if (message is String && message.trim().isNotEmpty) meter.detail(message.trim());
       case 'turn/plan':
         final items = p['items'];
-        if (items is List) meter.detail(_planLine(items));
+        if (items is List) {
+          meter.detail(_planLine(items));
+          _plan = planChecklist(items);
+        }
       case 'turn/shown':
         final markdown = p['markdown'];
         if (markdown is! String || markdown.trim().isEmpty) return;
@@ -841,6 +865,31 @@ class CliChatController extends ChatController {
       unawaited(send(text));
     }
   }
+
+  /// The most of a tool's output a card keeps (the start is dropped past it, as a terminal scrolls).
+  static const maxOutputChars = 20000;
+
+  void _keepOutput(String name, String line) {
+    final out = _outputs.putIfAbsent(name, StringBuffer.new);
+    out.writeln(line);
+    if (out.length > maxOutputChars * 2) {
+      final text = out.toString();
+      out
+        ..clear()
+        ..write('…\n${text.substring(text.length - maxOutputChars)}');
+    }
+  }
+
+  /// The steps of a plan as a checklist, one to a line: ✓ done, ▶ going on, ・ still to do.
+  static String planChecklist(List<dynamic> items) => [
+    for (final i in items)
+      if (i is Map && i['step'] is String)
+        '${switch ('${i['status'] ?? ''}') {
+          'completed' || 'done' => '✓',
+          'in_progress' => '▶',
+          _ => '・',
+        }} ${i['step']}',
+  ].join('\n');
 
   /// `+3 −1` for a unified diff.
   static String _diffStat(String diff) {

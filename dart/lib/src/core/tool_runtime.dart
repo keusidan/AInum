@@ -25,6 +25,7 @@ class ToolActivity {
     this.summary, {
     this.links = const [],
     this.failed = false,
+    this.detail = '',
   });
 
   final String tool;
@@ -32,11 +33,23 @@ class ToolActivity {
   final List<Link> links;
   final bool failed;
 
+  /// What the card opens to, besides [links]: the change a tool made to a file (a unified diff, its lines
+  /// starting with `+` and `-`), what a command printed, or the steps of a plan. Empty when there is none.
+  final String detail;
+
+  /// Whether [detail] is a diff (it has a `@@` hunk or `+++`/`---` file lines).
+  bool get detailIsDiff =>
+      detail.contains('\n@@') ||
+      detail.startsWith('@@') ||
+      detail.startsWith('--- ') ||
+      detail.contains('\n+++ ');
+
   Map<String, Object?> toJson() => {
     'tool': tool,
     'summary': summary,
     'links': [for (final l in links) l.toJson()],
     'failed': failed,
+    if (detail.isNotEmpty) 'detail': detail,
   };
 
   factory ToolActivity.fromJson(Map<String, Object?> json) => ToolActivity(
@@ -47,6 +60,7 @@ class ToolActivity {
         Link.fromJson((l as Map).cast()),
     ],
     failed: json['failed'] as bool? ?? false,
+    detail: json['detail'] is String ? json['detail'] as String : '',
   );
 }
 

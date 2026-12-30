@@ -824,7 +824,7 @@ class _ActivityViewState extends State<ActivityView> {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(ArceColors.cardRadius),
-            onTap: a.links.isEmpty ? null : () => setState(() => _open = !_open),
+            onTap: a.links.isEmpty && a.detail.isEmpty ? null : () => setState(() => _open = !_open),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
@@ -838,11 +838,12 @@ class _ActivityViewState extends State<ActivityView> {
                       style: ts(context, 13, color: textColor, height: 1.65),
                     ),
                   ),
-                  if (a.links.isNotEmpty) ArceIcon(_open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
+                  if (a.links.isNotEmpty || a.detail.isNotEmpty) ArceIcon(_open ? ArceSvg.chevronUp : ArceSvg.chevronDown, size: 15, color: c.muted),
                 ],
               ),
             ),
           ),
+          if (_open && a.detail.isNotEmpty) ActivityDetail(activity: a),
           if (_open)
             for (final link in a.links)
               InkWell(
@@ -870,6 +871,55 @@ class _ActivityViewState extends State<ActivityView> {
                 ),
               ),
         ],
+      ),
+    );
+  }
+}
+
+/// What a tool card opens to besides its sources: the change a tool made (a diff, its added lines green and its
+/// removed lines red), what a command printed, or the steps of a plan. In a box of limited height that scrolls,
+/// in a fixed-width font; the text can be selected.
+class ActivityDetail extends StatelessWidget {
+  const ActivityDetail({super.key, required this.activity});
+
+  final ToolActivity activity;
+
+  /// The colour of one line of a diff (null: the usual one).
+  static Color? diffColour(ArceColors c, String line) {
+    if (line.startsWith('+++') || line.startsWith('---')) return c.muted;
+    if (line.startsWith('+')) return c.green;
+    if (line.startsWith('-')) return c.red;
+    if (line.startsWith('@@')) return c.accent;
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final diff = activity.detailIsDiff;
+    final style = ts(context, 12, color: c.ink, height: 1.5, family: 'monospace');
+    final lines = activity.detail.split('\n');
+    return Container(
+      key: const ValueKey('activity-detail'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      constraints: const BoxConstraints(maxHeight: 280),
+      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.cardRadius), border: Border.all(color: c.line)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SelectableText.rich(
+            TextSpan(children: [
+              for (var i = 0; i < lines.length; i++)
+                TextSpan(
+                  text: i == lines.length - 1 ? lines[i] : '${lines[i]}\n',
+                  style: diff ? TextStyle(color: diffColour(c, lines[i])) : null,
+                ),
+            ]),
+            style: style,
+          ),
+        ),
       ),
     );
   }

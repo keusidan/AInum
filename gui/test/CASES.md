@@ -106,6 +106,7 @@ The conversation view: messages, thinking, tools, questions, stop and retry, err
 | CHAT-083 | The command line asks for approval and the user presses 「拒否して止める」 | The command line gets a no (with the reason typed on the card), then the reply is stopped |
 | CHAT-084 | 「元に戻す」 under the last reply that used tools, in a chat on the command line (PC, Android) | The command line puts back the files of the last turn that changed any (as `/undo`) and tells the model; a line says which files, or 「元に戻すファイルの変更はありません」; the app's own loop (iOS, browser) shows no 「元に戻す」 |
 | CHAT-085 | The token line in a chat on the command line (PC, Android) | Its parts are the command line's own count (`/context`): 指示 and 道具 are its instructions and tool definitions (MCP servers' too), 会話 the conversation it keeps, 文脈 the model's window; counted again when the conversation or the model changes |
+| CHAT-086 | A tool card of a chat on the command line, tapped | It opens to what the tool did: the change to a file as a diff (added lines green, removed lines red), all a command printed (the last 20,000 characters), or the plan's steps as a checklist (✓ done, ▶ going on, ・ to do); a card with nothing more does not open |
 
 ## COMP — composer
 

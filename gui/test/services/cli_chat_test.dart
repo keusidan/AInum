@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:arce_ai/core/chat_controller.dart';
 import 'package:arce_ai/core/generation.dart';
+import 'package:arce_ai/core/tool_runtime.dart';
 import 'package:arce_ai/engine/demo_engine.dart';
 import 'package:arce_ai/services/app_server.dart';
 import 'package:arce_ai/services/cli_chat.dart';
@@ -603,6 +604,40 @@ void main() {
         {'sessionId': 'abc'},
       ]);
       expect(await chat().approvedTools(), isEmpty, reason: 'a new conversation has none');
+    });
+
+    test('CHAT-086 a tool card keeps the change it made, all a command printed, and the steps of a plan', () async {
+      final c = chat(id: 'abc');
+      unawaited(c.send('fix it'));
+      await _settle();
+      server
+        ..event('abc', 't1', 'turn/toolStart', {'name': 'edit_file', 'summary': 'src/a.rs'})
+        ..event('abc', 't1', 'turn/toolDiff', {'name': 'edit_file', 'diff': '--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n'})
+        ..event('abc', 't1', 'turn/toolEnd', {'name': 'edit_file', 'ok': true, 'summary': 'edited src/a.rs'})
+        ..event('abc', 't1', 'turn/toolStart', {'name': 'run_command', 'summary': r'$ cargo test'})
+        ..event('abc', 't1', 'turn/toolOutput', {'name': 'run_command', 'line': 'running 2 tests'})
+        ..event('abc', 't1', 'turn/toolOutput', {'name': 'run_command', 'line': 'test result: ok'})
+        ..event('abc', 't1', 'turn/toolEnd', {'name': 'run_command', 'ok': true, 'summary': 'exit 0'})
+        ..event('abc', 't1', 'turn/toolStart', {'name': 'update_plan', 'summary': 'plan'})
+        ..event('abc', 't1', 'turn/plan', {
+          'items': [
+            {'step': 'read the code', 'status': 'completed'},
+            {'step': 'fix the bug', 'status': 'in_progress'},
+            {'step': 'run the tests', 'status': 'pending'},
+          ],
+        })
+        ..event('abc', 't1', 'turn/toolEnd', {'name': 'update_plan', 'ok': true, 'summary': 'Plan updated.'})
+        ..event('abc', 't1', 'turn/completed', {'status': 'completed', 'meter': {}});
+      await _settle();
+      final a = c.state.messages.last.activities;
+      expect(a.map((x) => x.summary), ['edited src/a.rs（+1 −1）', 'exit 0', 'Plan updated.']);
+      expect(a[0].detail, '--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new');
+      expect(a[0].detailIsDiff, isTrue);
+      expect(a[1].detail, 'running 2 tests\ntest result: ok');
+      expect(a[1].detailIsDiff, isFalse);
+      expect(a[2].detail, '✓ read the code\n▶ fix the bug\n・ run the tests');
+      // kept with the conversation
+      expect(ToolActivity.fromJson(a[0].toJson()).detail, a[0].detail);
     });
 
     test('compaction runs on the command line', () async {
