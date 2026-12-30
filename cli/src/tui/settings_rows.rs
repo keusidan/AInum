@@ -69,6 +69,7 @@ const THEMES: &[&str] = &["auto", "dark", "light", "none"];
 /// The ids of `arce_base::tokens::THEMES`, in its order (a test keeps the two the same).
 const THEME_NAMES: &[&str] = &["ainum", "tokyonight", "catppuccin", "nord", "gruvbox", "dracula", "solarized"];
 const THINK: &[&str] = &["full", "summary", "hidden"];
+const NOTIFY: &[&str] = &["off", "bell", "osc9", "osc777"];
 
 pub const ROWS: &[Row] = &[
     // Models
@@ -88,12 +89,15 @@ pub const ROWS: &[Row] = &[
     row(0, "coding.enabled", "Coding mode (split into tasks)", Kind::Bool),
     row(0, "coding.max_tasks", "Max tasks", Kind::Whole(1, 64)),
     row(0, "coding.parallel", "Tasks run at once", Kind::Whole(1, 64)),
+    row(0, "coding.investigate_first", "Coding mode: investigate before building", Kind::Bool),
+    row(0, "coding.max_workers", "Coding mode: most parts at once", Kind::Whole(1, 16)),
     // Chat & Coding
     row(1, "mode", "Approval mode", Kind::Choice(MODES)),
     row(1, "", "View approval mode and rules", Kind::OpenPermissions),
     row(1, "agent", "Agent", Kind::Choice(AGENTS)),
     row(1, "tone", "Tone", Kind::Text),
     row(1, "extra_prompt", "Extra instructions", Kind::Text),
+    row(1, "max_reply_chars", "Max reply length in characters (0: no limit)", Kind::Whole(0, 1_000_000)),
     row(1, "limits.max_tool_rounds", "Tool call limit", Kind::Whole(1, 1000)),
     row(1, "limits.repeat_limit", "Stop after this many identical calls", Kind::Whole(2, 100)),
     row(1, "limits.command_timeout_secs", "Command timeout (s)", Kind::Whole(1, 86_400)),
@@ -113,9 +117,17 @@ pub const ROWS: &[Row] = &[
     row(2, "ui.run_summary", "Summary line after each reply", Kind::Bool),
     row(2, "ui.code_fold_lines", "Fold code after N lines (0: never)", Kind::Whole(0, 10_000)),
     row(2, "ui.token_line", "Token count line before sending", Kind::Bool),
+    row(2, "ui.notify", "Notify (off / bell / osc9 / osc777)", Kind::Choice(NOTIFY)),
+    row(2, "ui.notify_needs_you", "Notify: approval or an answer is needed", Kind::Bool),
+    row(2, "ui.notify_done", "Notify: a reply ended", Kind::Bool),
+    row(2, "ui.notify_failed", "Notify: a reply failed", Kind::Bool),
+    row(2, "ui.open_pages", "Open shown pages in the browser", Kind::Bool),
     // Data & Privacy
     row(3, "title_max_chars", "Max session name chars", Kind::Whole(8, 200)),
     row(3, "limits.attach_max_chars", "Max attachment chars", Kind::Whole(1000, 100_000_000)),
+    row(3, "limits.attach_max_files", "Max attachments per message", Kind::Whole(1, 20)),
+    row(3, "limits.attach_total_chars", "Max chars of all attachments", Kind::Whole(1000, 100_000_000)),
+    row(3, "limits.attach_image_mb", "Max picture size (MB)", Kind::Whole(1, 20)),
     row(3, "limits.read_max_chars", "Max chars read from a file", Kind::Whole(1000, 100_000_000)),
     row(3, "search.enabled", "Use web search", Kind::Bool),
     row(3, "search.searxng_url", "Search destination (SearXNG)", Kind::Text),
@@ -156,6 +168,8 @@ pub const ROWS: &[Row] = &[
     row(5, "limits.mcp_timeout_secs", "MCP timeout (s)", Kind::Whole(1, 3600)),
     row(5, "mcp.lazy_threshold", "Defer MCP tools above this count", Kind::Whole(1, 10_000)),
     row(5, "limits.parallel_reads", "Parallel reads", Kind::Whole(1, 64)),
+    row(5, "ui.update_check", "Check for updates at start", Kind::Bool),
+    row(5, "ui.update_check_hours", "Hours between update checks", Kind::Whole(1, 720)),
     row(5, "", "Version", Kind::Info(InfoKind::Version)),
     row(5, "", "Settings file (user)", Kind::Info(InfoKind::UserFile)),
     row(5, "", "Settings file (project)", Kind::Info(InfoKind::ProjectFile)),

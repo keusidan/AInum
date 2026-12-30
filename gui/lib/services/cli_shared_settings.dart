@@ -74,6 +74,10 @@ abstract final class CliShared {
     const CliSharedKey('codingReviewRounds', ['coding', 'review_rounds'], 1),
     const CliSharedKey('codingDeveloperMaxTokens', ['coding', 'developer_max_tokens'], 0),
     const CliSharedKey('codingResultChars', ['coding', 'result_chars'], 12000),
+    // the reply length cap, and 分担's investigation round and 分担数 cap
+    const CliSharedKey('maxChars', ['max_reply_chars'], 0),
+    const CliSharedKey('codingInvestigateFirst', ['coding', 'investigate_first'], true),
+    const CliSharedKey('codingMaxWorkers', ['coding', 'max_workers'], 4),
     // limits
     const CliSharedKey('maxToolRounds', ['limits', 'max_tool_rounds'], 30),
     const CliSharedKey('toolRepeatLimit', ['limits', 'repeat_limit'], 3),

@@ -120,6 +120,25 @@ pub struct Controller {
     pub keep_model: Option<Option<String>>,
 }
 
+/// What the planner is told after a `delegate` round besides the results: what to do next after an
+/// investigation, and that it asked for more workers ([asked]) than the setting allows ([max_workers]).
+pub fn round_note(investigate: bool, investigate_first: bool, asked: Option<usize>, max_workers: usize, stopped: bool) -> String {
+    let mut out = String::new();
+    if let Some(n) = asked.filter(|n| *n > max_workers) {
+        out.push_str(&format!(
+            "\nYou asked for {n} workers; the setting allows {max_workers} (coding.max_workers). If the work needs more, propose it to the user: they can raise it in the settings.\n"
+        ));
+    }
+    if investigate && !stopped {
+        out.push_str(if investigate_first {
+            "\nNothing is built yet. Now combine these reports into the design and show it to the user: the diagram, what each part does, the risks, and the number of workers. Then ask with ask_user whether to build it (for example Build it / Change the design, with free input) and wait. If they want changes, revise and investigate again; if they approve, call delegate with phase \"build\" and the same task ids. The user already sees the reports: do not copy them.\n"
+        } else {
+            "\nNothing is built yet. Read the reports and build with phase \"build\" and the same task ids.\n"
+        });
+    }
+    out
+}
+
 /// What a model-written title is made from: the first message, the first reply, and the model that wrote it.
 #[derive(Clone, Debug)]
 pub struct PendingTitle {
@@ -154,6 +173,20 @@ pub fn demo_provider() -> ProviderConfig {
         models: vec![ModelConfig { id: "arce-demo".into(), name: "ARCE demo".into(), ..Default::default() }],
         ..Default::default()
     }
+}
+
+/// What the settings add to the instructions: the two rounds of the coding mode when its parts are
+/// investigated first ([coding]: the coding mode is on for this reply), and the reply length cap.
+pub fn reply_rules(settings: &Settings, coding: bool) -> String {
+    let mut out = String::new();
+    if coding && settings.coding.investigate_first {
+        out.push_str("\n\n");
+        out.push_str(&delegation::rounds_instructions(settings.coding.max_workers));
+    }
+    if settings.max_reply_chars > 0 {
+        out.push_str(&format!("\n\nKeep each reply under {} characters.", settings.max_reply_chars));
+    }
+    out
 }
 
 fn canonical(v: &Value) -> String {
@@ -252,7 +285,8 @@ impl Controller {
 
     pub fn system_prompt(&self, agent: &Agent, model: &ModelConfig) -> String {
         let ids = self.book().ids();
-        prompt::build(&prompt::PromptParts {
+        let coding = self.coding_ready() && agent.id == agents::CODING.id;
+        let mut text = prompt::build(&prompt::PromptParts {
             base: None,
             settings: &self.settings,
             agent,
@@ -262,9 +296,11 @@ impl Controller {
             instructions: &self.instructions,
             model_prompt: &model.prompt,
             secret_ids: &ids,
-            coding_ready: self.coding_ready() && agent.id == agents::CODING.id,
+            coding_ready: coding,
             mcp_lazy: self.mcp.lazy,
-        })
+        });
+        text.push_str(&reply_rules(&self.settings, coding));
+        text
     }
 
     pub fn tool_specs(&self, agent: &Agent) -> Vec<ToolSpec> {
@@ -895,6 +931,8 @@ impl Controller {
                 self.pending_title = Some(PendingTitle { question: input.to_string(), answer: String::new(), model: String::new() });
             }
         }
+        // the user wrote: a design that waits for their answer is answered now
+        self.delegated.inputs += 1;
         let msg = if images.is_empty() { Message::user(text) } else { Message::user_with_images(text, images) };
         if let Err(e) = self.session.push(msg) {
             return Err(Outcome::Failed(format!("cannot save the session: {e}")));
@@ -1084,7 +1122,10 @@ impl Controller {
                     .unwrap_or_default();
                 let answer = self.ui.clone().ask_async(q, options).await;
                 match answer {
-                    Some(a) => (format!("The user answered: {a}"), true, false),
+                    Some(a) => {
+                        self.delegated.inputs += 1;
+                        (format!("The user answered: {a}"), true, false)
+                    }
                     None => (
                         "The user cannot answer now (non-interactive). Decide with the most reasonable choice and say which.".into(),
                         false,
@@ -1425,6 +1466,16 @@ impl Controller {
                 return (format!("Error: {e}. Write the delegate call again."), false);
             }
         };
+        let phase = match delegation::round(&parsed, self.settings.coding.investigate_first, &self.delegated) {
+            Ok(p) => p,
+            Err(e) => {
+                self.ui.tool_end("delegate", false, "The build waits for the investigation and your answer");
+                return (e, false);
+            }
+        };
+        let investigate = phase == delegation::Phase::Investigate;
+        let max_workers = self.settings.coding.max_workers.max(1);
+        let workers = parsed.workers.unwrap_or(max_workers).clamp(1, max_workers);
         let (devs, problems) = self.developers();
         for p in &problems {
             self.ui.notice(Level::Warn, p);
@@ -1470,17 +1521,22 @@ impl Controller {
         let progress = P { ui: self.ui.clone(), requests: AtomicU32::new(0) };
         let limits = delegation::Limits {
             parallel: self.settings.coding.parallel,
+            workers,
             idle_timeout: Duration::from_secs(self.settings.limits.idle_timeout_secs),
+            phase,
         };
         let client = self.client.clone();
         let results = delegation::run(&parsed, &devs, &mut self.delegated, &client, cancel, &limits, &progress).await;
         meter.developer_requests += progress.requests.load(Ordering::Relaxed);
         let mut written: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        if self.settings.coding.apply_files {
+        // an investigation writes nothing: its answers are reports
+        if self.settings.coding.apply_files && !investigate {
             written = self.apply_developer_files(&results).await;
         }
         let ok = results.iter().any(|r| r.ok);
-        (delegation::report(&results, self.settings.coding.result_chars, &written), ok)
+        let mut text = delegation::report(&results, self.settings.coding.result_chars, &written);
+        text.push_str(&round_note(investigate, self.settings.coding.investigate_first, parsed.workers, max_workers, cancel.is_cancelled()));
+        (text, ok)
     }
 
     /// Writes the files the developers returned, through the usual permission (one card for all).
@@ -1768,6 +1824,28 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_add_the_reply_cap_and_the_rounds_to_the_instructions() {
+        let mut s = Settings::default();
+        assert_eq!(reply_rules(&s, false), "");
+        // the rounds are told only to the coding planner
+        assert!(reply_rules(&s, true).contains("# Investigate first"));
+        s.coding.investigate_first = false;
+        assert_eq!(reply_rules(&s, true), "");
+        s.max_reply_chars = 800;
+        assert_eq!(reply_rules(&s, false), "\n\nKeep each reply under 800 characters.");
+    }
+
+    #[test]
+    fn after_an_investigation_the_planner_is_told_to_ask_and_too_many_workers_are_named() {
+        let n = round_note(true, true, Some(9), 4, false);
+        assert!(n.contains("You asked for 9 workers; the setting allows 4"), "{n}");
+        assert!(n.contains("ask with ask_user whether to build it"), "{n}");
+        assert!(round_note(false, true, Some(2), 4, false).is_empty());
+        assert!(round_note(true, true, None, 4, true).is_empty(), "a stopped round says nothing more");
+        assert!(round_note(true, false, None, 4, false).contains("build with phase"));
+    }
 
     #[test]
     fn image_mime_reads_the_extension() {

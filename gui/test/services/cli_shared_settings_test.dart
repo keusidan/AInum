@@ -106,6 +106,23 @@ void main() {
       expect(CliSettings.parse(source.text!).valueAt(const ['online', 'temperature']), isNull, reason: '-1 is the model\'s own: no key');
     });
 
+    test('SET-112 the reply length cap and 分担\'s 先に調べる and 分担数の上限 show the command line\'s keys and are written there', () async {
+      final source = _Source('max_reply_chars = 800\n[coding]\nmax_workers = 6\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.value.maxChars, 800);
+      expect(store.value.codingMaxWorkers, 6);
+      expect(store.value.codingInvestigateFirst, isTrue, reason: 'the command line\'s default when the file says nothing');
+
+      await store.update((s) => s.copyWith(maxChars: 0, codingInvestigateFirst: false, codingMaxWorkers: 2));
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueOf('max_reply_chars'), 0);
+      expect(doc.valueAt(const ['coding', 'investigate_first']), isFalse);
+      expect(doc.valueAt(const ['coding', 'max_workers']), 2);
+      for (final key in ['maxChars', 'codingInvestigateFirst', 'codingMaxWorkers']) {
+        expect(doc.gui?.containsKey(key), isFalse, reason: '$key is not kept twice');
+      }
+    });
+
     test('SET-107 a change made in the file is read, and the next write does not undo it', () async {
       final source = _Source('[gui]\nmaxTokens = 10\n');
       final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);

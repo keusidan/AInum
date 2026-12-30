@@ -71,6 +71,42 @@ pub enum HttpConfirm {
     Never,
 }
 
+/// How the terminal is told that a reply needs the user: not at all, the bell, or a desktop notification
+/// through the terminal (`OSC 9`, or `OSC 777` for terminals that read that one).
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NotifyStyle {
+    #[default]
+    Off,
+    Bell,
+    Osc9,
+    Osc777,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_attach_max_files() -> usize {
+    20
+}
+
+fn default_attach_total_chars() -> usize {
+    400_000
+}
+
+fn default_attach_image_mb() -> usize {
+    4
+}
+
+fn default_max_workers() -> usize {
+    4
+}
+
+fn default_update_check_hours() -> u64 {
+    12
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Limits {
@@ -90,6 +126,15 @@ pub struct Limits {
     pub grep_max_results: usize,
     pub glob_max_results: usize,
     pub attach_max_chars: usize,
+    /// the most `@path` attachments one message takes (the rest are left out, with a warning)
+    #[serde(default = "default_attach_max_files")]
+    pub attach_max_files: usize,
+    /// the most characters all the text attachments of one message take together
+    #[serde(default = "default_attach_total_chars")]
+    pub attach_total_chars: usize,
+    /// the biggest picture that is attached, in megabytes
+    #[serde(default = "default_attach_image_mb")]
+    pub attach_image_mb: usize,
     pub mcp_timeout_secs: u64,
     pub hook_timeout_secs: u64,
     pub default_max_tokens: u32,
@@ -113,6 +158,9 @@ impl Default for Limits {
             grep_max_results: 200,
             glob_max_results: 500,
             attach_max_chars: 200_000,
+            attach_max_files: default_attach_max_files(),
+            attach_total_chars: default_attach_total_chars(),
+            attach_image_mb: default_attach_image_mb(),
             mcp_timeout_secs: 60,
             hook_timeout_secs: 30,
             default_max_tokens: 8192,
@@ -184,6 +232,12 @@ pub struct CodingSettings {
     pub result_chars: usize,
     /// write the files the coding models return into the workspace (through the usual permission)
     pub apply_files: bool,
+    /// the parts are investigated and reported on first, and built only after the user answered the design
+    #[serde(default = "default_true")]
+    pub investigate_first: bool,
+    /// the most parts that run at the same time (the 分担数 the planner may ask for with `workers`)
+    #[serde(default = "default_max_workers")]
+    pub max_workers: usize,
 }
 
 impl Default for CodingSettings {
@@ -200,6 +254,8 @@ impl Default for CodingSettings {
             developer_temperature: 0.2,
             result_chars: 12_000,
             apply_files: true,
+            investigate_first: true,
+            max_workers: default_max_workers(),
         }
     }
 }
@@ -342,6 +398,27 @@ pub struct UiSettings {
     pub code_fold_lines: usize,
     /// the token line before sending
     pub token_line: bool,
+    /// how the terminal is told that a reply ended, failed or waits for the user (see [`NotifyStyle`])
+    #[serde(default)]
+    pub notify: NotifyStyle,
+    /// tell when a tool waits for approval or the model asks a question
+    #[serde(default = "default_true")]
+    pub notify_needs_you: bool,
+    /// tell when a reply ended
+    #[serde(default = "default_true")]
+    pub notify_done: bool,
+    /// tell when a reply failed
+    #[serde(default = "default_true")]
+    pub notify_failed: bool,
+    /// open a page the `show` tool made in the browser at once (off: only its address is printed)
+    #[serde(default)]
+    pub open_pages: bool,
+    /// look for a newer version when the program starts (at most once per `update_check_hours`)
+    #[serde(default = "default_true")]
+    pub update_check: bool,
+    /// hours between two update checks at start
+    #[serde(default = "default_update_check_hours")]
+    pub update_check_hours: u64,
 }
 
 impl Default for UiSettings {
@@ -354,6 +431,13 @@ impl Default for UiSettings {
             run_summary: true,
             code_fold_lines: 0,
             token_line: false,
+            notify: NotifyStyle::Off,
+            notify_needs_you: true,
+            notify_done: true,
+            notify_failed: true,
+            open_pages: false,
+            update_check: true,
+            update_check_hours: default_update_check_hours(),
         }
     }
 }
@@ -371,6 +455,9 @@ pub struct Settings {
     pub effort: f64,
     pub tone: String,
     pub extra_prompt: String,
+    /// the model is asked to keep each reply under this many characters (0: no limit)
+    #[serde(default)]
+    pub max_reply_chars: usize,
     /// project instruction files read from the repository root down to the working directory
     pub instruction_files: Vec<String>,
     pub limits: Limits,
@@ -406,6 +493,7 @@ impl Default for Settings {
             effort: 0.6,
             tone: String::new(),
             extra_prompt: String::new(),
+            max_reply_chars: 0,
             instruction_files: vec!["AGENTS.md".into(), "ARCE.md".into()],
             limits: Limits::default(),
             online: Sampling::default(),
@@ -497,7 +585,24 @@ pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Setting
     Ok(parsed)
 }
 
+/// The bounds of the reply length cap, the attachment limits, the 分担数 and the update check.
+fn validate_reply_settings(s: &Settings) -> Result<(), String> {
+    let checks: [(&str, bool); 6] = [
+        ("max_reply_chars", s.max_reply_chars <= 1_000_000),
+        ("limits.attach_max_files", (1..=20).contains(&s.limits.attach_max_files)),
+        ("limits.attach_total_chars", (1000..=100_000_000).contains(&s.limits.attach_total_chars)),
+        ("limits.attach_image_mb", (1..=20).contains(&s.limits.attach_image_mb)),
+        ("coding.max_workers", (1..=16).contains(&s.coding.max_workers)),
+        ("ui.update_check_hours", (1..=720).contains(&s.ui.update_check_hours)),
+    ];
+    match checks.iter().find(|(_, ok)| !ok) {
+        Some((name, _)) => Err(format!("{name} is out of range")),
+        None => Ok(()),
+    }
+}
+
 fn validate_setting(s: &Settings) -> Result<(), String> {
+    validate_reply_settings(s)?;
     let checks: [(&str, bool); 17] = [
         ("effort", (0.0..=1.0).contains(&s.effort)),
         ("limits.command_timeout_secs", s.limits.command_timeout_secs >= 1),
@@ -724,6 +829,40 @@ mod tests {
         assert!(doc.get("providers").is_none());
         assert!(doc.get("hooks").is_none());
         assert_eq!(doc["limits"]["max_tool_rounds"], 10);
+    }
+
+    #[test]
+    fn the_reply_cap_attachments_workers_notify_and_update_check_have_defaults_and_bounds() {
+        // a file written before these settings existed still reads, with their defaults
+        let old: Settings =
+            serde_json::from_value(json!({"ui": {"markdown": false}, "coding": {"max_tasks": 3}, "limits": {"attach_max_chars": 9000}}))
+                .unwrap();
+        assert_eq!(old.max_reply_chars, 0);
+        assert!(old.coding.investigate_first);
+        assert_eq!(old.coding.max_workers, 4);
+        assert_eq!((old.limits.attach_max_files, old.limits.attach_total_chars, old.limits.attach_image_mb), (20, 400_000, 4));
+        assert_eq!(old.ui.notify, NotifyStyle::Off);
+        assert!(old.ui.notify_needs_you && old.ui.notify_done && old.ui.notify_failed && !old.ui.open_pages);
+        assert!(old.ui.update_check);
+        assert_eq!(old.ui.update_check_hours, 12);
+        let s = Settings::default();
+        assert_eq!(with_value(&s, "ui.notify", "osc9").unwrap().ui.notify, NotifyStyle::Osc9);
+        assert!(with_value(&s, "ui.notify", "loud").is_err());
+        assert_eq!(with_value(&s, "max_reply_chars", "800").unwrap().max_reply_chars, 800);
+        assert!(!with_value(&s, "coding.investigate_first", "false").unwrap().coding.investigate_first);
+        for (key, bad, good) in [
+            ("max_reply_chars", "1000001", "0"),
+            ("limits.attach_max_files", "0", "1"),
+            ("limits.attach_max_files", "21", "20"),
+            ("limits.attach_total_chars", "999", "1000"),
+            ("limits.attach_image_mb", "21", "20"),
+            ("coding.max_workers", "0", "16"),
+            ("coding.max_workers", "17", "1"),
+            ("ui.update_check_hours", "0", "720"),
+        ] {
+            assert!(with_value(&s, key, bad).is_err(), "{key}={bad} should fail");
+            assert!(with_value(&s, key, good).is_ok(), "{key}={good} should pass");
+        }
     }
 
     #[test]

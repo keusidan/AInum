@@ -254,9 +254,11 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         t(
             "delegate",
-            "Coding mode: hand a big job to the developer models. Split it into small tasks; plan is a Mermaid flowchart (an arrow a --> b means b needs a's result). To fix a result, call again with revise.",
+            "Coding mode: hand a big job to the developer models. Split it into small tasks; plan is a Mermaid flowchart (an arrow a --> b means b needs a's result). To fix a result, call again with revise. phase \"investigate\": each developer reports on its part and nothing is written; phase \"build\": each writes its part (given its own report when the task id is the same). workers is how many parts run at the same time.",
             obj(
                 json!({
+                    "phase": {"type":"string","enum":["investigate","build"]},
+                    "workers": {"type":"integer","minimum":1,"description":"parts that run at the same time"},
                     "plan": {"type":"string","description":"Mermaid flowchart TD; one node id[\"title\"] per task"},
                     "summary": {"type":"string","description":"what every task must agree on: names, signatures, data formats"},
                     "tasks": {"type":"array","items": obj(json!({ "id": {"type":"string"}, "title": {"type":"string"}, "instructions": {"type":"string"}, "depends_on": {"type":"array","items":{"type":"string"}}, "files": {"type":"array","items":{"type":"string"}} }), &["id","title","instructions"])},

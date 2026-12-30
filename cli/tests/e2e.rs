@@ -274,7 +274,7 @@ async fn coding_mode_splits_the_work_and_writes_the_developers_files() {
     let planner = serve(vec![tool_reply("delegate", plan), text_reply("できました。")]).await;
     let dev = serve(vec![text_reply("File: model.txt\n```text\nMODEL\n```\n"), text_reply("File: view.txt\n```text\nVIEW\n```\n")]).await;
     let settings = format!(
-        "model = \"p|planner\"\n[coding]\nenabled = true\ndevelopers = [\"d|dev\"]\n[[providers]]\nid = \"p\"\nbase_url = \"{}\"\n[[providers]]\nid = \"d\"\nbase_url = \"{}\"\n",
+        "model = \"p|planner\"\n[coding]\nenabled = true\ninvestigate_first = false\ndevelopers = [\"d|dev\"]\n[[providers]]\nid = \"p\"\nbase_url = \"{}\"\n[[providers]]\nid = \"d\"\nbase_url = \"{}\"\n",
         planner.url, dev.url
     );
     let home = Home::new(&settings);
@@ -291,6 +291,36 @@ async fn coding_mode_splits_the_work_and_writes_the_developers_files() {
     let report = planner.bodies.lock().unwrap()[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
     assert!(report.contains("## d1 — Model") && report.contains("Files written: model.txt"), "{report}");
     assert!(planner.bodies.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().contains("# Coding mode"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn coding_mode_investigates_first_and_the_build_waits_for_the_user() {
+    let tasks = json!([{"id": "a", "title": "Model", "instructions": "write model.txt", "files": ["model.txt"]}]);
+    let planner = serve(vec![
+        // an unnamed round is an investigation, and nothing is written
+        tool_reply("delegate", json!({"tasks": tasks})),
+        // building before the user answered the design is refused
+        tool_reply("delegate", json!({"phase": "build", "tasks": tasks})),
+        text_reply("設計です。実装しますか？"),
+    ])
+    .await;
+    let dev = serve(vec![text_reply("What to do: one file. Files: model.txt")]).await;
+    let settings = format!(
+        "model = \"p|planner\"\n[coding]\nenabled = true\ndevelopers = [\"d|dev\"]\n[[providers]]\nid = \"p\"\nbase_url = \"{}\"\n[[providers]]\nid = \"d\"\nbase_url = \"{}\"\n",
+        planner.url, dev.url
+    );
+    let home = Home::new(&settings);
+    let (code, stdout, stderr) = home.run(&["-p", "アプリを実装して", "--mode", "auto-edit"]).await;
+    assert_eq!(code, 0, "{stdout}\n{stderr}");
+    assert!(!home.work().join("model.txt").exists(), "an investigation writes nothing");
+    let bodies = planner.bodies.lock().unwrap().clone();
+    assert!(bodies[0]["messages"][0]["content"].as_str().unwrap().contains("# Investigate first"));
+    let last = |i: usize| bodies[i]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(last(1).contains("Nothing is built yet") && last(1).contains("ask_user"), "{}", last(1));
+    assert!(last(2).contains("the user has not answered since the reports came"), "{}", last(2));
+    let dev_bodies = dev.bodies.lock().unwrap().clone();
+    assert_eq!(dev_bodies.len(), 1, "the refused build asked nobody");
+    assert!(dev_bodies[0]["messages"][0]["content"].as_str().unwrap().contains("investigation round"));
 }
 
 /// The approval card in a real terminal (needs util-linux `script`; run with `cargo test -- --ignored`).
