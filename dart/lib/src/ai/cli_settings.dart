@@ -52,8 +52,16 @@ class CliSettings {
 
     expect('model', (v) => v is String, 'a string');
     expect('fallback_enabled', (v) => v is bool, 'true or false');
-    expect('providers', (v) => v is List && v.every((e) => e is Map), 'a list of tables');
-    expect('fallback', (v) => v is List && v.every((e) => e is Map), 'a list of tables');
+    expect(
+      'providers',
+      (v) => v is List && v.every((e) => e is Map),
+      'a list of tables',
+    );
+    expect(
+      'fallback',
+      (v) => v is List && v.every((e) => e is Map),
+      'a list of tables',
+    );
     return CliSettings._(doc);
   }
 
@@ -104,7 +112,11 @@ class CliSettings {
     final seen = <String>{};
     for (final table in _providerTables) {
       final id = table['id'];
-      if (id is! String || id.trim().isEmpty || id == _localId || id == deviceApiId) continue;
+      if (id is! String ||
+          id.trim().isEmpty ||
+          id == _localId ||
+          id == deviceApiId)
+        continue;
       if (!seen.add(id)) continue;
       final config = providerFromCli(table, base: byId[id]);
       if (config.baseUrl.trim().isEmpty) continue;
@@ -124,6 +136,45 @@ class CliSettings {
 
   /// A copy of the value of the top-level [key] as read (any key, not only the shared ones).
   Object? valueOf(String key) => _copy(_doc[key]);
+
+  /// A copy of the value at [path] (`['search', 'enabled']` is `search.enabled`), or null when the file has
+  /// none there (or a part of the path is not a table).
+  Object? valueAt(List<String> path) {
+    Object? at = _doc;
+    for (final part in path) {
+      if (at is! Map) return null;
+      at = at[part];
+    }
+    return _copy(at);
+  }
+
+  /// Sets the value at [path], making the tables on the way; null removes it (TOML has no null). A part of
+  /// the path that is a value, not a table, is left as it is and nothing is set.
+  void setAt(List<String> path, Object? value) {
+    var table = _doc;
+    for (final part in path.take(path.length - 1)) {
+      final next = table[part];
+      if (next == null) {
+        if (value == null) return;
+        final made = <String, dynamic>{};
+        table[part] = made;
+        table = made;
+      } else if (next is Map<String, dynamic>) {
+        table = next;
+      } else if (next is Map) {
+        final cast = next.cast<String, dynamic>();
+        table[part] = cast;
+        table = cast;
+      } else {
+        return;
+      }
+    }
+    if (value == null) {
+      table.remove(path.last);
+    } else {
+      table[path.last] = _copy(value);
+    }
+  }
 
   /// The app's own settings (the table `gui`, which the command line does not read), or null when
   /// the file has none.
@@ -235,7 +286,11 @@ class CliSettings {
   void removeProvider(String id) {
     if (_doc['providers'] is! List) return;
     final named = FallbackRule.parseRef(model ?? '')?.$1;
-    if (named == id || (named != null && named.startsWith('$id--') && !providerIds.contains(named))) model = null;
+    if (named == id ||
+        (named != null &&
+            named.startsWith('$id--') &&
+            !providerIds.contains(named)))
+      model = null;
     _doc['providers'] = [
       for (final t in _doc['providers'] as List)
         if (!(t is Map && t['id'] == id)) t,
@@ -257,7 +312,8 @@ class CliSettings {
   /// The whole file as TOML text. Every key the app does not share is written as it was read.
   /// Comments and the order of the lines are not kept here; the command line, which writes the file,
   /// keeps them for every part whose values did not change.
-  String encode() => TomlDocument.fromMap(_withoutNulls(_doc) as Map).toString();
+  String encode() =>
+      TomlDocument.fromMap(_withoutNulls(_doc) as Map).toString();
 
   // ---------------------------------------------------------------------------------------------
   // Field mapping
@@ -336,7 +392,10 @@ class CliSettings {
     final toolMode = toolStyleOf(table['tool_mode']);
     // the app keeps a tool style per model, the command line one per provider: while the app's
     // models all agree, the file's word is theirs; once they differ, each keeps its own
-    final perModel = base != null && base.models.isNotEmpty && uniformToolStyle(base) == null;
+    final perModel =
+        base != null &&
+        base.models.isNotEmpty &&
+        uniformToolStyle(base) == null;
     final cacheField = text('prompt_cache_field').trim();
     return ProviderConfig(
       id: id,
@@ -345,7 +404,9 @@ class CliSettings {
       models: [
         if (table['models'] is List)
           for (final entry in table['models'] as List)
-            if (entry is Map && entry['id'] is String && (entry['id'] as String).trim().isNotEmpty)
+            if (entry is Map &&
+                entry['id'] is String &&
+                (entry['id'] as String).trim().isNotEmpty)
               modelFromCli(
                 entry.cast<String, dynamic>(),
                 base: base?.modelById(entry['id'] as String),
@@ -431,11 +492,13 @@ class CliSettings {
     final oldModels = {
       if (out['models'] is List)
         for (final m in out['models'] as List)
-          if (m is Map && m['id'] is String) m['id'] as String: m.cast<String, dynamic>(),
+          if (m is Map && m['id'] is String)
+            m['id'] as String: m.cast<String, dynamic>(),
     };
     out['id'] = config.id;
     // a name the file leaves empty reads as the id: it stays empty while the app shows the id
-    if (!(config.label == config.id && '${out['name'] ?? ''}'.isEmpty)) out['name'] = config.label;
+    if (!(config.label == config.id && '${out['name'] ?? ''}'.isEmpty))
+      out['name'] = config.label;
     out['base_url'] = config.baseUrl;
     if (config.headers.isEmpty) {
       out.remove('headers');
@@ -453,7 +516,8 @@ class CliSettings {
     final style = uniformToolStyle(config);
     if (style != null) out['tool_mode'] = toolModeOf(style);
     out['models'] = [
-      for (final model in config.models) modelToCli(model, existing: oldModels[model.id]),
+      for (final model in config.models)
+        modelToCli(model, existing: oldModels[model.id]),
     ];
     return out;
   }
@@ -465,7 +529,8 @@ class CliSettings {
   }) {
     final out = <String, dynamic>{...?_copy(existing) as Map<String, dynamic>?};
     out['id'] = model.id;
-    if (!(model.name == model.id && '${out['name'] ?? ''}'.isEmpty)) out['name'] = model.name;
+    if (!(model.name == model.id && '${out['name'] ?? ''}'.isEmpty))
+      out['name'] = model.name;
     void number(String key, num? value) {
       if (value == null) {
         out.remove(key);
@@ -479,10 +544,15 @@ class CliSettings {
     final temperature = model.param('temperature');
     final topP = model.param('topP');
     final maxTokens = model.param('maxTokens');
-    number('temperature', temperature != null && temperature.isFinite ? temperature : null);
+    number(
+      'temperature',
+      temperature != null && temperature.isFinite ? temperature : null,
+    );
     number('top_p', topP != null && topP.isFinite ? topP : null);
     // an integer: the command line reads it as a whole number and refuses a float
-    final whole = maxTokens != null && maxTokens.isFinite ? maxTokens.round() : 0;
+    final whole = maxTokens != null && maxTokens.isFinite
+        ? maxTokens.round()
+        : 0;
     number('max_tokens', whole > 0 && whole <= 0xFFFFFFFF ? whole : null);
     out['prompt'] = model.prompt;
     final t = model.thinking;
@@ -496,7 +566,8 @@ class CliSettings {
       out.remove('thinking');
     } else {
       final thinking = <String, dynamic>{
-        if (out['thinking'] is Map) ...(out['thinking'] as Map).cast<String, dynamic>(),
+        if (out['thinking'] is Map)
+          ...(out['thinking'] as Map).cast<String, dynamic>(),
       };
       thinking['format'] = thinkingFormatWord(t.format);
       thinking['switch'] = thinkingSwitchWord(t.mode);
@@ -523,7 +594,8 @@ class CliSettings {
     'statuses': rule.statuses.toList()..sort(),
   };
 
-  static int? _positive(Object? value) => value is int && value > 0 ? value : null;
+  static int? _positive(Object? value) =>
+      value is int && value > 0 ? value : null;
 
   /// A value read from TOML as plain JSON-like data (a date becomes its text).
   static Object? _plain(Object? value) {
@@ -533,7 +605,8 @@ class CliSettings {
       };
     }
     if (value is List) return [for (final v in value) _plain(v)];
-    if (value is String || value is num || value is bool || value == null) return value;
+    if (value is String || value is num || value is bool || value == null)
+      return value;
     return '$value';
   }
 

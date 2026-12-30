@@ -317,11 +317,22 @@ pub struct GuiChoices {
     pub ai_agent_selection: bool,
     /// `flexTimeoutSeconds`: how long a flex or background response may take (60 to 3600)
     pub flex_timeout_secs: u64,
+    /// `disabledProviders`: providers switched off in the app (有効 off): their models are not offered
+    pub disabled_providers: Vec<String>,
+    /// `hiddenModels`: `provider|model` the app does not list (一覧に出す off)
+    pub hidden_models: Vec<String>,
 }
 
 impl Default for GuiChoices {
     fn default() -> Self {
-        GuiChoices { auto_title: true, title_model: String::new(), ai_agent_selection: true, flex_timeout_secs: 900 }
+        GuiChoices {
+            auto_title: true,
+            title_model: String::new(),
+            ai_agent_selection: true,
+            flex_timeout_secs: 900,
+            disabled_providers: vec![],
+            hidden_models: vec![],
+        }
     }
 }
 
@@ -342,7 +353,23 @@ impl GuiChoices {
         if let Some(v) = gui.get("flexTimeoutSeconds").and_then(Value::as_u64) {
             out.flex_timeout_secs = v.clamp(60, 3600);
         }
+        let strings = |key: &str| -> Vec<String> {
+            gui.get(key)
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default()
+        };
+        out.disabled_providers = strings("disabledProviders");
+        out.hidden_models = strings("hiddenModels");
         out
+    }
+
+    /// Whether the model [model] of the provider [provider] (whose key is [key_id]'s: the gateway it was split
+    /// from, or its own id) is offered in the lists, as in the app: its provider is on and the model is not hidden.
+    pub fn lists(&self, provider: &str, key_id: &str, model: &str) -> bool {
+        let off = |id: &str| self.disabled_providers.iter().any(|d| d == id);
+        let hidden = |id: &str| self.hidden_models.iter().any(|h| h.split_once('|') == Some((id, model)));
+        !(off(provider) || off(key_id) || hidden(provider) || hidden(key_id))
     }
 }
 
@@ -793,7 +820,16 @@ mod tests {
         // the thinking form is guessed for a model where none was chosen
         assert_eq!(ds.models[0].thinking.format, crate::provider::ThinkingFormat::Deepseek);
         let g = gui_choices(&paths);
-        assert_eq!(g, GuiChoices { auto_title: false, title_model: "oa|gpt-5".into(), ai_agent_selection: true, flex_timeout_secs: 60 });
+        assert_eq!(
+            g,
+            GuiChoices {
+                auto_title: false,
+                title_model: "oa|gpt-5".into(),
+                ai_agent_selection: true,
+                flex_timeout_secs: 60,
+                ..GuiChoices::default()
+            }
+        );
         assert_eq!(GuiChoices::from_doc(&serde_json::json!({})), GuiChoices::default());
     }
 
@@ -894,5 +930,22 @@ mod tests {
         let inner = root.path().join("a/b");
         std::fs::create_dir_all(&inner).unwrap();
         assert_eq!(project_root(&inner), root.path());
+    }
+}
+
+#[cfg(test)]
+mod gui_lists_tests {
+    use super::*;
+
+    #[test]
+    fn the_apps_switched_off_providers_and_hidden_models_are_not_listed() {
+        let doc = serde_json::json!({"gui": {"disabledProviders": ["off"], "hiddenModels": ["p|hidden", "gw|x"]}});
+        let g = GuiChoices::from_doc(&doc);
+        assert!(g.lists("p", "p", "shown"));
+        assert!(!g.lists("p", "p", "hidden"));
+        assert!(!g.lists("off", "off", "any"));
+        // a provider split from a gateway goes by the gateway's id too
+        assert!(!g.lists("gw-openai", "gw", "x"));
+        assert!(GuiChoices::from_doc(&serde_json::json!({})).lists("p", "p", "m"));
     }
 }

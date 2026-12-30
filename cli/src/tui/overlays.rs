@@ -392,6 +392,11 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
     let mut all: Vec<M> = vec![];
     for p in &ctx.snap.providers {
         for m in &p.models {
+            // switched off or hidden in the app: not offered, unless it is the model in use
+            let r = format!("{}|{}", p.id, m.id);
+            if r != ctx.snap.model && !ctx.snap.listed.lists(&p.id, &p.key_id, &m.id) {
+                continue;
+            }
             all.push(M {
                 r: format!("{}|{}", p.id, m.id),
 
@@ -419,7 +424,7 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
             }
         });
         for (id, c, _) in list {
-            if !p.models.iter().any(|m| m.id == *id) {
+            if !p.models.iter().any(|m| m.id == *id) && ctx.snap.listed.lists(&p.id, &p.key_id, id) {
                 all.push(M {
                     r: format!("{}|{}", p.id, id),
 

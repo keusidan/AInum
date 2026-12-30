@@ -527,6 +527,9 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-102 | 上級設定 → アップデート | 自動で確認する, 自動で更新する and 確認の間隔 are saved; the 詳細 has 差分だけ取る, リポジトリ (saved trimmed) and a hidden GitHub トークン |
 | SET-103 | 上級設定 → 上限と待ち時間 | Five groups (添付, ページ, 通信, 長い会話の要約, ダウンロード), each closed until opened, each with its rows; values are saved |
 | SET-104 | 上級設定 → 情報 | 「バージョン」 shows the running version (v0.4.0 in tests) |
+| SET-105 | The app's chats run on the command line (PC, Android): 思考の量, 口調, 分担 and its models, 検索 and its count, temperature / top_p / 最大トークン, 会話の要約, 送る前のチェック, 上限と待ち時間, スマホ操作, API を呼ぶ settings, モデルに使わせない秘密 | They show the command line's own keys of `settings.toml` (its default when the file says nothing), and a change is written there (e.g. `search.enabled`, `effort`, `coding.developers`), not in the app's table `gui` |
+| SET-106 | The first start after the update, with values the user had changed in the app | A changed value the file says nothing of moves into the command line's key; a key the file has wins; nothing moves twice |
+| SET-107 | A shared setting is changed in the file (by the terminal or by hand) | The app reads it, and its next write does not undo it |
 
 ## SEC — secrets
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:arce_ai_base/ai.dart' show CliSettings, CliSettingsFormatException;
@@ -21,6 +22,7 @@ import '../mcp/mcp_server.dart';
 import 'app_server.dart' show AppServerException;
 import 'cli_keys.dart';
 import 'cli_permissions.dart';
+import 'cli_shared_settings.dart';
 import 'cli_settings_file.dart';
 import 'desktop_shell.dart';
 import 'kv_snapshots.dart';
@@ -1513,6 +1515,15 @@ class SettingsStore extends ChangeNotifier {
   /// changes them there only when the app's differ from it.
   CliPermissions? _cliPermissions;
 
+  /// What the command line's file said of the settings it shares with the app ([CliShared]), in the app's
+  /// words, when it was read or written last; null until it was read. A write changes a key there only when
+  /// the app's value differs from it.
+  Map<String, Object?>? _cliShared;
+
+  /// Set once the values of [CliShared] the user had changed in the app's own table were moved into the
+  /// command line's keys.
+  static const _cliSharedMigratedKey = 'settings.cli.shared.migrated';
+
   /// The settings changed and are not in the command line's file yet.
   bool _guiDirty = false;
   Future<void>? _guiWriting;
@@ -1648,6 +1659,7 @@ class SettingsStore extends ChangeNotifier {
       }
       _takeCliPermissions(doc);
       if (_prefs.getBool(_cliMigratedKey) != true) await _prefs.setBool(_cliMigratedKey, true);
+      if (_guiDirty) await _flushGui(); // settings moved into the command line's own keys
       return;
     }
     if (_prefs.getBool(_cliMigratedKey) == true) {
@@ -1673,6 +1685,36 @@ class SettingsStore extends ChangeNotifier {
       shellConfirmAfterExternal: read.afterExternal,
       titleMaxChars: read.titleMaxChars.clamp(8, 80),
     );
+    _takeCliShared(doc);
+  }
+
+  /// The settings of [CliShared] from [doc]. The first time, a value the user changed in the app before and
+  /// the file says nothing of stays, and is written into the file.
+  void _takeCliShared(CliSettings doc) {
+    final present = <String>{};
+    final inFile = CliShared.read(doc, present: present);
+    final json = _value.toJson();
+    final defaults = const AppSettings().toJson();
+    final migrating = _prefs.getBool(_cliSharedMigratedKey) != true;
+    var pending = false;
+    for (final e in inFile.entries) {
+      final mine = json[e.key];
+      if (migrating && !present.contains(e.key) && !CliShared.same(mine, defaults[e.key])) {
+        pending = true; // written by the next write: it differs from what the file says
+        continue;
+      }
+      json[e.key] = e.value;
+    }
+    try {
+      _value = AppSettings.fromJson(json);
+    } catch (_) {
+      // a value of the file the app cannot take: the app keeps its own
+    }
+    _cliShared = inFile;
+    if (migrating) {
+      if (pending) _guiDirty = true;
+      unawaited(_prefs.setBool(_cliSharedMigratedKey, true));
+    }
   }
 
   /// The text to write for [doc] with the app's settings: its table `gui`, and with [commandLineChats] the
@@ -1684,8 +1726,10 @@ class SettingsStore extends ChangeNotifier {
     }
     doc.gui = {
       for (final e in gui.entries)
-        if (!CliPermissions.guiKeys.contains(e.key)) e.key: e.value,
+        if (!CliPermissions.guiKeys.contains(e.key) && !CliShared.guiKeys.contains(e.key)) e.key: e.value,
     };
+    final shared = _cliShared;
+    if (shared != null) _cliShared = CliShared.write(doc, _value.toJson(), shared);
     final text = doc.encode();
     final inFile = CliPermissions.read(doc);
     final wanted = CliPermissions(

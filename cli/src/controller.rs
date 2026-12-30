@@ -170,9 +170,19 @@ impl Controller {
         out
     }
 
-    /// Every `provider|model` that can be chosen.
+    /// Every `provider|model` that can be chosen: every provider's models, less the ones the app switched off or hid (the model in use
+    /// stays).
     pub fn model_refs(&self) -> Vec<String> {
-        self.providers().iter().flat_map(|p| p.models.iter().map(move |m| format!("{}|{}", p.id, m.id))).collect()
+        let mut out = vec![];
+        for p in self.providers() {
+            for m in &p.models {
+                let r = format!("{}|{}", p.id, m.id);
+                if r == self.settings.model || self.gui.lists(&p.id, p.key_id(), &m.id) {
+                    out.push(r);
+                }
+            }
+        }
+        out
     }
 
     pub fn resolve(&self, reference: &str) -> Result<(ProviderConfig, ModelConfig), String> {

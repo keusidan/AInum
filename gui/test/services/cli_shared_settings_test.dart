@@ -1,0 +1,107 @@
+import 'package:arce_ai/services/cli_settings_file.dart';
+import 'package:arce_ai/services/cli_shared_settings.dart';
+import 'package:arce_ai/services/settings.dart';
+import 'package:arce_ai_base/ai.dart' show CliSettings;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// A settings file in memory.
+class _Source implements CliSettingsSource {
+  _Source(this.text);
+
+  String? text;
+
+  @override
+  String get path => '/x/settings.toml';
+
+  @override
+  Future<CliSettingsText?> read() async => text == null ? null : CliSettingsText(text!, changed: false);
+
+  @override
+  Future<void> write(String text) async => this.text = text;
+}
+
+void main() {
+  test('every shared key names an app setting, and the command line defaults read as app values', () {
+    final app = const AppSettings().toJson();
+    for (final k in CliShared.keys) {
+      expect(app.containsKey(k.app), isTrue, reason: '${k.app} is a field of the app settings');
+    }
+    final read = CliShared.read(CliSettings.empty());
+    expect(AppSettings.fromJson({...app, ...read}).speedAccuracy, .6, reason: 'the command line default effort');
+    expect(read['httpRequestConfirm'], 'all', reason: 'the command line asks before every request by default');
+    expect(read['onlineTemperature'], -1, reason: 'no key: the model\'s own temperature');
+  });
+
+  group('SettingsStore with the chats on the command line', () {
+    setUp(() => SharedPreferences.setMockInitialValues({'settings.cli.migrated': true, 'settings.cli.shared.migrated': true}));
+
+    test('SET-105 the settings the command line reads show its values, and a change goes into its own keys', () async {
+      final source = _Source('effort = 0.3\n[search]\nenabled = false\n[coding]\ndevelopers = ["a|x", "b|y"]\n[gui]\nsearchEnabled = true\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.value.speedAccuracy, .3);
+      expect(store.value.searchEnabled, isFalse, reason: 'the file\'s key, not the app\'s old copy');
+      expect(store.value.developerModel, 'a|x');
+      expect(store.value.developerModelsMore, 'b|y');
+
+      await store.update(
+        (s) => s.copyWith(
+          searchEnabled: true,
+          speedAccuracy: .95,
+          codingPlanEnabled: true,
+          tone: '丁寧に',
+          onlineTemperature: .5,
+          shellTimeoutSeconds: 300,
+          phoneEnabled: true,
+          httpRequestConfirm: 'never',
+          developerModelsMore: 'b|y\nc|z',
+        ),
+      );
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueAt(const ['search', 'enabled']), isTrue);
+      expect(doc.valueOf('effort'), .95);
+      expect(doc.valueAt(const ['coding', 'enabled']), isTrue);
+      expect(doc.valueAt(const ['coding', 'developers']), ['a|x', 'b|y', 'c|z']);
+      expect(doc.valueOf('tone'), '丁寧に');
+      expect(doc.valueAt(const ['online', 'temperature']), .5);
+      expect(doc.valueAt(const ['limits', 'command_timeout_secs']), 300);
+      expect(doc.valueAt(const ['phone', 'enabled']), isTrue);
+      expect(doc.valueAt(const ['permissions', 'http_confirm']), 'never');
+      for (final key in ['searchEnabled', 'speedAccuracy', 'codingPlanEnabled', 'tone', 'developerModel']) {
+        expect(doc.gui?.containsKey(key), isFalse, reason: '$key is not kept twice');
+      }
+      expect(doc.valueAt(const ['online', 'top_p']), isNull, reason: 'what the user did not change is not written');
+
+      await store.update((s) => s.copyWith(onlineTemperature: -1));
+      expect(CliSettings.parse(source.text!).valueAt(const ['online', 'temperature']), isNull, reason: '-1 is the model\'s own: no key');
+    });
+
+    test('SET-107 a change made in the file is read, and the next write does not undo it', () async {
+      final source = _Source('[gui]\nmaxTokens = 10\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      await store.update((s) => s.copyWith(searchResultCount: 9));
+      source.text = source.text!.replaceFirst('max_results = 9', 'max_results = 3');
+      await store.reloadFromCli();
+      expect(store.value.searchResultCount, 3);
+      await store.update((s) => s.copyWith(maxTokens: 11));
+      expect(CliSettings.parse(source.text!).valueAt(const ['search', 'max_results']), 3);
+    });
+  });
+
+  test('SET-106 the first time, what the user had changed in the app moves into the command line\'s keys; what the file says wins', () async {
+    SharedPreferences.setMockInitialValues({'settings.cli.migrated': true});
+    final source = _Source('[search]\nmax_results = 4\n[gui]\nsearchEnabled = false\nsearchResultCount = 12\ncodingPlanEnabled = true\n');
+    final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+    expect(store.value.searchEnabled, isFalse, reason: 'changed in the app, the file says nothing');
+    expect(store.value.codingPlanEnabled, isTrue);
+    expect(store.value.searchResultCount, 4, reason: 'the file says it: the file wins');
+    final doc = CliSettings.parse(source.text!);
+    expect(doc.valueAt(const ['search', 'enabled']), isFalse);
+    expect(doc.valueAt(const ['coding', 'enabled']), isTrue);
+    expect(doc.valueAt(const ['search', 'max_results']), 4);
+    expect(doc.gui?.containsKey('searchEnabled'), isFalse);
+    // a second start does not move anything again
+    final again = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+    expect(again.value.searchEnabled, isFalse);
+  });
+}

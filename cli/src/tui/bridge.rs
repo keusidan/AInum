@@ -282,6 +282,8 @@ pub struct Snapshot {
     pub instructions: Vec<String>,
     pub recent_models: Vec<String>,
     pub custom_commands: Vec<(String, String)>,
+    /// The app's choices of which providers and models are offered (有効 / 一覧に出す).
+    pub listed: settings::GuiChoices,
 }
 
 impl Default for Snapshot {
@@ -315,6 +317,7 @@ impl Default for Snapshot {
             instructions: vec![],
             recent_models: vec![],
             custom_commands: vec![],
+            listed: settings::GuiChoices::default(),
         }
     }
 }
@@ -422,6 +425,7 @@ impl Snapshot {
             instructions: c.instructions.iter().map(|(p, _)| crate::tools::shown_path(&c.cwd, p)).collect(),
             recent_models: load_recent(&recent_file(c)),
             custom_commands: crate::app::custom_commands(&c.paths, &c.root).into_iter().map(|(n, _, d)| (n, d)).collect(),
+            listed: c.gui.clone(),
         }
     }
 }
