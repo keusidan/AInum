@@ -322,7 +322,7 @@ void main() {
       await _settle();
       expect(c.state.task, TaskState.userWait);
       expect(c.state.pendingQuestion?.title, r'$ cargo test');
-      expect(c.state.pendingQuestion?.options, [CliApprovalChoice.approve, CliApprovalChoice.reject]);
+      expect(c.state.pendingQuestion?.options, [CliApprovalChoice.approve, CliApprovalChoice.reject, CliApprovalChoice.rejectAndStop]);
       expect(c.state.pendingTool?.name, 'run_command');
       expect(c.state.approval?.detail, 'Runs in: /w');
       expect(c.state.approval?.reason, 'A command after reading external content');
@@ -350,6 +350,25 @@ void main() {
       server.event('abc', 't1', 'turn/completed', {'status': 'completed', 'meter': {}});
       await _settle();
       expect(c.state.messages.where((m) => m.role == Role.user), hasLength(1), reason: 'an approval is no message');
+    });
+
+    test('CHAT-083 「拒否して止める」 says no to the command line, with the reason, and then stops the reply', () async {
+      final c = chat(id: 'abc');
+      unawaited(c.send('run it'));
+      await _settle();
+      final approval = server.ask('turn/approve', {'sessionId': 'abc', 'turnId': 't1', 'tool': 'run_command', 'title': r'$ rm -rf build', 'kind': 'command'});
+      await _settle();
+      expect(c.state.pendingQuestion?.options.last, CliApprovalChoice.rejectAndStop);
+      await c.answer([CliApprovalChoice.rejectAndStop], 'wrong folder');
+      expect((await approval)['result'], {'decision': 'decline', 'reason': 'wrong folder'});
+      await _settle();
+      expect(server.callsOf('turn/interrupt'), hasLength(1), reason: 'the reply is stopped after the no');
+      expect(server.callsOf('turn/interrupt').single['params'], {'sessionId': 'abc'});
+      expect(c.state.pendingQuestion, isNull);
+      server.event('abc', 't1', 'turn/completed', {'status': 'interrupted', 'meter': {}});
+      await _settle();
+      expect(c.isRunning, isFalse);
+      expect(c.state.task, TaskState.cancelled);
     });
 
     test('a card the command line no longer waits for goes; a question is answered as a message', () async {

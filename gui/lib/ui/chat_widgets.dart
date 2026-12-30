@@ -17,6 +17,7 @@ import '../core/safe_url.dart';
 import '../core/run_progress.dart';
 import '../core/tool_runtime.dart';
 import '../services/app_controller.dart';
+import '../services/cli_chat.dart' show CliApprovalChoice;
 import '../services/settings.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
@@ -1281,7 +1282,7 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
     if (_sent) return;
     setState(() => _answered = option);
     final reason = _reason.text.trim();
-    widget.onAnswer([option], option == ToolApproval.reject && reason.isNotEmpty ? reason : null);
+    widget.onAnswer([option], CliApprovalChoice.isNo(option) && reason.isNotEmpty ? reason : null);
   }
 
   @override
@@ -1456,7 +1457,7 @@ class _ToolApprovalCardState extends State<ToolApprovalCard> {
             children: [
               for (final option in widget.tile.options)
                 if (option == ToolApproval.approve)
-                  PrimaryButton(label: _answered != null && _answered != ToolApproval.reject ? '実行しています…' : option, onTap: _sent ? null : () => _answer(option))
+                  PrimaryButton(label: _answered != null && !CliApprovalChoice.isNo(_answered!) ? '実行しています…' : option, onTap: _sent ? null : () => _answer(option))
                 else
                   SoftButton(label: option, onTap: _sent ? null : () => _answer(option)),
             ],

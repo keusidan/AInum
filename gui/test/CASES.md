@@ -103,6 +103,7 @@ The conversation view: messages, thinking, tools, questions, stop and retry, err
 | CHAT-080 | Coming back to the chat from another page | The newest messages are shown, not the top |
 | CHAT-081 | The text of the messages | It can be selected, to copy a part of it |
 | CHAT-082 | 「停止」 and 「割り込む」 on a phone / on a wide window | On a phone 「停止」 is 48 × 48 and 「割り込む」 48 tall; on a wide window 「停止」 is 40 × 40 |
+| CHAT-083 | The command line asks for approval and the user presses 「拒否して止める」 | The command line gets a no (with the reason typed on the card), then the reply is stopped |
 
 ## COMP — composer
 

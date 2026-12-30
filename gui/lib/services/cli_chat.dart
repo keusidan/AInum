@@ -9,13 +9,17 @@ import '../core/run_progress.dart';
 import '../core/tool_runtime.dart';
 import 'app_server.dart';
 
-/// The labels of the card that asks to approve what the command line wants to do. The first and the last
+/// The labels of the card that asks to approve what the command line wants to do. The first and the third
 /// are the ones the app's own card has; the second lets the command line run the same thing again in this
-/// conversation without asking.
+/// conversation without asking; the last says no and stops the whole reply.
 abstract final class CliApprovalChoice {
   static const approve = ToolApproval.approve;
   static const approveForSession = '実行する（この会話では次から確認しない）';
   static const reject = ToolApproval.reject;
+  static const rejectAndStop = '拒否して止める';
+
+  /// Whether [option] is a no (with or without stopping the reply): a reason typed on the card goes with it.
+  static bool isNo(String option) => option == reject || option == rejectAndStop;
 
   /// The `decision` the command line takes for the button [selected].
   static String decisionOf(List<String> selected) {
@@ -319,6 +323,11 @@ class CliChatController extends ChatController {
       final decision = CliApprovalChoice.decisionOf(selected);
       waiting.done.complete({'decision': decision, if (decision == 'decline' && free != null) 'reason': free});
       _takeCard();
+      if (selected.contains(CliApprovalChoice.rejectAndStop)) {
+        // the no reaches the command line first, then the reply stops (as the terminal's R does)
+        stop();
+        return;
+      }
     } else {
       final answer = [...selected, ?free].join(', ');
       waiting.done.complete({'answer': answer});
@@ -431,6 +440,7 @@ class CliChatController extends ChatController {
           CliApprovalChoice.approve,
           if (approval.canRemember) CliApprovalChoice.approveForSession,
           CliApprovalChoice.reject,
+          CliApprovalChoice.rejectAndStop,
         ],
         allowFreeInput: false,
         multiSelect: false,

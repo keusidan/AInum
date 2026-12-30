@@ -159,4 +159,36 @@ void main() {
     expect(answers.single.$1, [CliApprovalChoice.reject]);
     expect(answers.single.$2, 'use the other test');
   });
+
+  testWidgets('CHAT-083 the command line\'s card offers 「拒否して止める」, and the typed reason goes with it', (tester) async {
+    tester.view.physicalSize = const Size(411, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final answers = <(List<String>, String?)>[];
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ToolApprovalCard(
+            call: const McpCall('run_command', {}),
+            tile: const QuestionTile(
+              title: r'$ make',
+              options: [CliApprovalChoice.approve, CliApprovalChoice.reject, CliApprovalChoice.rejectAndStop],
+              allowFreeInput: false,
+              multiSelect: false,
+            ),
+            approval: const CommandLineApproval(tool: 'run_command', title: r'$ make', kind: 'command'),
+            onAnswer: (selected, free) => answers.add((selected, free)),
+          ),
+        ),
+      ),
+    ));
+    expect(find.text(CliApprovalChoice.rejectAndStop), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('approval-reason')), 'not this one');
+    await tester.tap(find.text(CliApprovalChoice.rejectAndStop));
+    await tester.pump();
+    expect(answers.single.$1, [CliApprovalChoice.rejectAndStop]);
+    expect(answers.single.$2, 'not this one');
+    expect(find.text('実行しています…'), findsNothing, reason: 'a no is not shown as running');
+  });
 }
