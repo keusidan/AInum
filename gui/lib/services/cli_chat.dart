@@ -215,6 +215,30 @@ class CliChatController extends ChatController {
   @override
   bool get canCompact => !isRunning && sessionId() != null && state.messages.isNotEmpty;
 
+  /// The last count of the command line, and what it was counted for (session, messages, model).
+  CliContext? _context;
+  String? _contextKey;
+
+  /// The tokens the next request would take as the command line counts them (`session/context`): its
+  /// instructions and tool definitions (MCP servers' too) and the conversation as it keeps it. Counted
+  /// again when the conversation or the model changed; null when the command line cannot say.
+  Future<CliContext?> commandLineContext() async {
+    // while a reply runs the command line holds the session: the last count stands
+    if (isRunning) return _context;
+    try {
+      final options = await _options();
+      final key = '${sessionId()}|${state.messages.length}|${options.model}|${options.cwd}';
+      if (key == _contextKey && _context != null) return _context;
+      final c = await _client.sessionContext(sessionId(), model: options.model, cwd: options.cwd);
+      if (c.error != null) return null;
+      _context = c;
+      _contextKey = key;
+      return c;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Future<PromptParts> promptParts(String draft) async => PromptParts(
     system: '',

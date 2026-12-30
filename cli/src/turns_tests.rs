@@ -871,3 +871,34 @@ async fn undo_puts_back_the_files_of_the_last_turn_and_tells_the_model() {
     assert!(c.conn.changes().await.iter().all(|n| n["method"] != "sessions/changed"));
     assert_eq!(c.call("turns/active", json!({})).await["result"]["turns"], json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_of_a_session_is_counted_as_context_counts_it() {
+    let m = model(vec![text_reply("Hello there, a reply of some length")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    // a new conversation: counted, and no file is made
+    let fresh = c.call("session/context", json!({"sessionId": "cx", "input": "hello", "cwd": home.work()})).await;
+    let r = &fresh["result"];
+    assert_eq!(r["model"], "fake|m1", "{fresh}");
+    assert_eq!(r["context"], 100000);
+    assert_eq!(r["conversation"], 0);
+    assert!(r["instructions"].as_u64().unwrap() > 0);
+    assert!(r["tools"].as_u64().unwrap() > 0);
+    assert!(r["input"].as_u64().unwrap() > 0);
+    let sum: u64 = ["instructions", "tools", "conversation", "input"].iter().map(|k| r[k].as_u64().unwrap()).sum();
+    assert_eq!(r["total"].as_u64().unwrap(), sum);
+    assert!(r["line"].as_str().unwrap().starts_with('~'), "{r}");
+    assert!(!home.paths().sessions_dir().join("cx.jsonl").exists());
+    // after a turn the conversation counts (the loaded controller is asked)
+    let turn = c.start(json!({"sessionId": "cx", "input": "hello", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    let after = c.call("session/context", json!({"sessionId": "cx"})).await;
+    assert!(after["result"]["conversation"].as_u64().unwrap() > 0, "{after}");
+    assert_eq!(after["result"]["input"], 0);
+    // without a session, and with a model that does not exist
+    let none = c.call("session/context", json!({"cwd": home.work(), "model": "nope/x"})).await;
+    assert!(none["result"]["error"].is_string(), "{none}");
+    assert_eq!(c.call("session/context", json!({"sessionId": "Bad"})).await["error"]["code"], crate::app_server::INVALID_PARAMS);
+}

@@ -613,6 +613,90 @@ pub(crate) async fn session_undo(reg: &Arc<Registry>, peer: &Arc<Peer>, handler:
     }
 }
 
+/// What the next request of controller [c] would take, as `/context` counts it, with [input] as the
+/// message and [model] (`provider|model`) in place of the controller's own when given.
+fn context_of(c: &mut Controller, model: Option<&str>, input: &str) -> Value {
+    let saved = c.settings.model.clone();
+    if let Some(m) = model {
+        c.settings.model = m.to_string();
+    }
+    let agent = c.last_agent.unwrap_or(&crate::agents::CODING);
+    let out = match c.resolve(&c.settings.model) {
+        Ok((_, m)) => {
+            let instructions = crate::compaction::estimate_tokens(&c.system_prompt(agent, &m));
+            let tools = crate::compaction::estimate_tokens(&serde_json::to_string(&c.tool_specs(agent)).unwrap_or_default());
+            let conversation = crate::compaction::estimate_messages(&c.session.history);
+            let input_tokens = crate::compaction::estimate_tokens(input);
+            json!({
+                "model": c.settings.model,
+                "instructions": instructions,
+                "tools": tools,
+                "conversation": conversation,
+                "input": input_tokens,
+                "total": instructions + tools + conversation + input_tokens,
+                "context": m.context_tokens,
+                "line": c.context_line(agent, input),
+            })
+        }
+        Err(e) => json!({"model": c.settings.model, "error": e}),
+    };
+    c.settings.model = saved;
+    out
+}
+
+/// `session/context` `{sessionId?, input?, model?, cwd?}`: the tokens the next request of the session
+/// would take, in the parts `/context` shows (`instructions`, `tools`, `conversation`, `input`, `total`,
+/// the model's `context` or 0, and the command line's own `line`). A session without a file (or none
+/// named) is counted as a new conversation in [cwd], and nothing is written. [BUSY] while a turn runs.
+pub(crate) async fn session_context(reg: &Arc<Registry>, params: &Value) -> Result<Value, RpcError> {
+    let id = match params.get("sessionId") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(session_param(params)?),
+    };
+    let text = |key: &str| match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(bad(format!("{key} must be a text"))),
+    };
+    let input = text("input")?.unwrap_or_default();
+    let model = match text("model")? {
+        None => None,
+        Some(m) => Some(model_reference(&m).ok_or_else(|| bad(format!("model \"{m}\" is not provider/model")))?),
+    };
+    let asked = text("cwd")?;
+    let file = id.as_ref().map(|id| reg.paths.sessions_dir().join(format!("{id}.jsonl")));
+    // a loaded session is counted with its own controller, as its next turn sees it
+    if let Some(id) = &id {
+        let slot = reg.slots().get(id).cloned();
+        if let Some(slot) = slot {
+            let Ok(mut loaded) = slot.loaded.try_lock() else {
+                return Err(RpcError::new(BUSY, "a turn runs in this session"));
+            };
+            if let Some(l) = loaded.as_mut()
+                && file.as_ref().is_some_and(|f| l.built_from == fingerprint(&reg.paths, &l.c.cwd, f))
+            {
+                l.c.catch_up();
+                return Ok(context_of(&mut l.c, model.as_deref(), &input));
+            }
+        }
+    }
+    let cwd = working_folder(&reg.paths, id.as_deref().unwrap_or_default(), asked.as_deref())?;
+    let has_file = file.as_ref().is_some_and(|f| f.is_file());
+    let opt = Options {
+        cwd: Some(cwd),
+        session_id: if has_file { id.clone() } else { None },
+        // a conversation that has no file yet gets none from counting
+        no_session: true,
+        interactive: true,
+        ..Default::default()
+    };
+    let quiet: Arc<dyn Ui> = Arc::new(QuietUi);
+    let mut c = app::build_with(reg.paths.clone(), &opt, move |_| quiet, Some(&reg.mcp))
+        .await
+        .map_err(|e| RpcError::new(INTERNAL_ERROR, format!("{e:#}")))?;
+    Ok(context_of(&mut c, model.as_deref(), &input))
+}
+
 #[cfg(test)]
 #[path = "turns_tests.rs"]
 mod tests;

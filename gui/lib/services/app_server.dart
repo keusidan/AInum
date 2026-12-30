@@ -116,6 +116,19 @@ class ActiveTurn {
   final bool compaction;
 }
 
+/// What `session/context` counted: the tokens of the instructions, the tool definitions, the conversation
+/// and the message, and the model's context window (0 when unknown). [error] says why nothing was counted.
+class CliContext {
+  const CliContext({this.instructions = 0, this.tools = 0, this.conversation = 0, this.input = 0, this.context = 0, this.error});
+
+  final int instructions;
+  final int tools;
+  final int conversation;
+  final int input;
+  final int context;
+  final String? error;
+}
+
 /// What `session/undo` did: whether files were put back, the turn they were changed in, and the files.
 class CliUndo {
   const CliUndo({required this.undone, this.turn, this.files = const []});
@@ -305,6 +318,28 @@ class AppServerClient {
           for (final f in files)
             if (f is String) f,
       ],
+    );
+  }
+
+  /// `session/context`: the tokens the next request of session [sessionId] would take, in the parts the
+  /// command line's `/context` counts, with [input] as the message and [model] (`provider|model`) as the
+  /// model. A session without a file (or a null [sessionId]) is counted as a new conversation in [cwd].
+  Future<CliContext> sessionContext(String? sessionId, {String input = '', String? model, String? cwd}) async {
+    final r = await call('session/context', {
+      'sessionId': ?sessionId,
+      if (input.isNotEmpty) 'input': input,
+      if (model != null && model.isNotEmpty) 'model': model,
+      if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+    });
+    final m = r is Map ? r : const {};
+    int n(String key) => m[key] is num ? (m[key] as num).toInt() : 0;
+    return CliContext(
+      instructions: n('instructions'),
+      tools: n('tools'),
+      conversation: n('conversation'),
+      input: n('input'),
+      context: n('context'),
+      error: m['error'] is String ? m['error'] as String : null,
     );
   }
 

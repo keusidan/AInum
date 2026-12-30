@@ -552,6 +552,29 @@ void main() {
       expect(ended, hasLength(1));
     });
 
+    test('CHAT-085 the token line of a chat on the command line counts its instructions, tools and conversation as it does', () async {
+      server.methods['session/context'] = (p) =>
+          {'model': 'p|m', 'instructions': 1500, 'tools': 2500, 'conversation': 800, 'input': 0, 'total': 4800, 'context': 131072, 'line': '~4,800 tokens'};
+      final c = chat(id: 'abc', options: const CliTurnOptions(model: 'p|m', cwd: '/w'));
+      final first = await c.commandLineContext();
+      expect(first?.instructions, 1500);
+      expect(first?.tools, 2500);
+      expect(first?.conversation, 800);
+      expect(first?.context, 131072);
+      expect(server.callsOf('session/context').single['params'], {'sessionId': 'abc', 'model': 'p|m', 'cwd': '/w'});
+      // the same conversation and model: counted once
+      await c.commandLineContext();
+      expect(server.callsOf('session/context'), hasLength(1));
+      // a new conversation (no session yet) is counted too, without a session id
+      final fresh = chat(options: const CliTurnOptions(cwd: '/w'));
+      await fresh.commandLineContext();
+      expect(server.callsOf('session/context').last['params'], {'cwd': '/w'});
+      // a model the command line cannot resolve: no count (the app's own estimate stands)
+      server.methods['session/context'] = (p) => {'model': 'x|y', 'error': 'no provider x'};
+      final other = chat(id: 'zzz');
+      expect(await other.commandLineContext(), isNull);
+    });
+
     test('compaction runs on the command line', () async {
       final ended = <String>[];
       final c = chat(id: 'abc', ended: ended);

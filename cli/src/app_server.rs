@@ -67,6 +67,10 @@
 //! * `session/undo` `{sessionId}` → `{undone, turn, files}`: the files of the last turn that changed
 //!   any are put back as they were before it, and the model is told (as `/undo`); `undone` is false
 //!   (and `turn` null) when no turn changed a file. [BUSY] while a turn runs.
+//! * `session/context` `{sessionId?, input?, model?, cwd?}` → `{model, instructions, tools, conversation,
+//!   input, total, context, line}`: the tokens the next request would take, as `/context` counts them
+//!   (`context` is the model's window, 0 when unknown; `error` in place of the counts when the model
+//!   cannot be resolved). Nothing is written for a session without a file. [BUSY] while a turn runs.
 //!
 //! A turn's notifications carry `sessionId` and `turnId`: `turn/started` `{model, agent}`, `turn/text`
 //! `{delta}`, `turn/reasoning` `{delta}`, `turn/reasoningEnd` `{secs}`, `turn/toolStart` `{name, summary}`,
@@ -544,7 +548,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// The methods that run on their own task (they take long, or wait on a turn), so the next message is
 /// read meanwhile.
 fn runs_apart(method: &str) -> bool {
-    matches!(method, "turn/start" | "turn/interrupt" | "turn/steer" | "turns/active" | "session/compact" | "session/undo")
+    matches!(
+        method,
+        "turn/start" | "turn/interrupt" | "turn/steer" | "turns/active" | "session/compact" | "session/undo" | "session/context"
+    )
 }
 
 /// One client of the server: standard input and output, or one WebSocket of `ainum web`. The turn
@@ -633,6 +640,7 @@ impl Connection {
             "turns/active" => Ok(turns::turns_active(&self.registry)),
             "session/compact" => turns::session_compact(&self.registry, &self.peer, &self.handler, &params).await,
             "session/undo" => turns::session_undo(&self.registry, &self.peer, &self.handler, &params).await,
+            "session/context" => turns::session_context(&self.registry, &params).await,
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         };
         let id = id?;

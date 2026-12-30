@@ -943,7 +943,21 @@ class AppController extends ChangeNotifier {
   /// the tool definitions (every MCP server's too), the conversation and the draft. An estimate
   /// ([TokenBudget.estimate]); the context is the model's own when it is known.
   Future<PromptTokens> promptTokens(String draft) async {
-    final parts = await chat.current.promptParts(draft);
+    final current = chat.current;
+    // a chat on the command line: its instructions, tools and conversation as the command line counts them
+    if (current is CliChatController) {
+      final c = await current.commandLineContext();
+      if (c != null) {
+        return PromptTokens(
+          system: c.instructions,
+          tools: c.tools,
+          conversation: c.conversation,
+          draft: TokenBudget.estimate(draft),
+          context: c.context > 0 ? c.context : (engine.isCloud ? providers.activeModel?.contextTokens : null),
+        );
+      }
+    }
+    final parts = await current.promptParts(draft);
     return PromptTokens(
       system: TokenBudget.estimate(parts.system),
       tools: TokenBudget.estimate(parts.tools),
