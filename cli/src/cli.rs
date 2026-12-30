@@ -1154,7 +1154,7 @@ async fn doctor(paths: &Paths, cwd: &std::path::Path, ping: bool) -> Result<()> 
 
 /// Why the model in use [model] cannot be sent to (the same words a request fails with), or None when
 /// its provider is among [providers].
-fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
+pub(crate) fn model_problem(model: &str, providers: &[ProviderConfig]) -> Option<String> {
     let Some((pid, mid)) = provider::parse_ref(model) else {
         return Some(format!("model \"{model}\" is not in the form provider|model (set it with ainum config set model provider|model)"));
     };

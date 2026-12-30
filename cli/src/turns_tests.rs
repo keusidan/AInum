@@ -977,3 +977,31 @@ async fn approvals_for_a_session_are_listed_and_taken_back() {
         crate::app_server::INVALID_PARAMS
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_says_what_ainum_doctor_says() {
+    let m = model(vec![text_reply("x")]).await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    let r = c.call("doctor", json!({"cwd": home.work()})).await;
+    let checks = r["result"]["checks"].as_array().unwrap_or_else(|| panic!("{r}")).clone();
+    let has = |level: &str, text: &str| checks.iter().any(|c| c["level"] == level && c["text"].as_str().unwrap().contains(text));
+    assert!(has("ok", "Settings loaded"), "{checks:?}");
+    assert!(has("info", "Model fake|m1"), "{checks:?}");
+    assert!(has("warn", "fake: no key"), "{checks:?}");
+    assert!(has("info", "Sessions 0"), "{checks:?}");
+    assert!(!checks.iter().any(|c| c["text"].as_str().unwrap().contains("/models")), "no ping: nothing is asked of the providers");
+    // with ping, each provider's model list is asked for (the fake answers no list)
+    let r = c.call("doctor", json!({"cwd": home.work(), "ping": true})).await;
+    let checks = r["result"]["checks"].as_array().unwrap().clone();
+    assert!(
+        checks.iter().any(|c| c["text"].as_str().unwrap().starts_with("fake: ") && c["text"] != "fake: no key (ainum secrets set fake)"),
+        "{checks:?}"
+    );
+    // a settings file that is not TOML is an error, and nothing else is said
+    std::fs::write(home.paths().settings_file(), "model = ").unwrap();
+    let r = c.call("doctor", json!({"cwd": home.work()})).await;
+    let checks = r["result"]["checks"].as_array().unwrap().clone();
+    assert_eq!(checks.last().unwrap()["level"], "error", "{checks:?}");
+}

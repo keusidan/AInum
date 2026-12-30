@@ -16,6 +16,7 @@ import 'proot_check_card.dart';
 import 'search_settings_page.dart';
 import 'secrets_widgets.dart';
 import 'cli_rules_sheet.dart';
+import 'doctor_sheet.dart';
 import 'settings_kit.dart';
 import 'sharing_page.dart';
 import 'svg_icons.dart';
@@ -1031,6 +1032,14 @@ class AdvancedSettings extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('情報'),
             SettingsCard(children: [
+              // the checks of `ainum doctor`: only where the app carries the command line (not iOS, not the browser)
+              if (app.cliTurns case final turns?)
+                SettingRow(
+                  key: const ValueKey('doctor'),
+                  title: '診断',
+                  subtitle: '設定・キー・モデル・接続を調べます（ainum doctor）',
+                  trailing: SoftButton(label: '調べる', height: 32, onTap: () => showDoctor(context, turns.client, cwd: app.workspaceDirectory?.path)),
+                ),
               SettingRow(
                 title: 'バージョン',
                 last: true,

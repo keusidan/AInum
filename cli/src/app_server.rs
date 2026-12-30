@@ -75,6 +75,8 @@
 //! * `session/approvals` `{sessionId}` → `{tools}`: the tools the user said not to ask about again in
 //!   the session (`acceptForSession`), sorted; none for a session that is not loaded. [BUSY] while a turn runs.
 //! * `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (all, when left out) ask again.
+//! * `doctor` `{ping?, cwd?}` → `{checks: [{level, text}]}`: what `ainum doctor` (with `--ping`) checks, one
+//!   entry a line; `level` is `ok`, `warn`, `error` or `info`.
 //!
 //! A turn's notifications carry `sessionId` and `turnId`: `turn/started` `{model, agent}`, `turn/text`
 //! `{delta}`, `turn/reasoning` `{delta}`, `turn/reasoningEnd` `{secs}`, `turn/toolStart` `{name, summary}`,
@@ -549,6 +551,86 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// One line of `doctor`: how it went (`ok`, `warn`, `error`, or `info` for a plain fact) and what it says.
+fn check(level: &str, text: impl Into<String>) -> Value {
+    json!({"level": level, "text": text.into()})
+}
+
+/// `doctor` `{ping?, cwd?}` → `{checks: [{level, text}]}`: what `ainum doctor` prints, one entry a line (the
+/// settings, the project, the key store, the model, each provider's key and, with [ping], whether its
+/// `/models` answers and what a Cloudflare token may do, the MCP servers, the sessions).
+pub(crate) async fn doctor(paths: &Paths, params: &Value) -> Result<Value, RpcError> {
+    let ping = params.get("ping").and_then(Value::as_bool).unwrap_or(false);
+    let cwd = match params.get("cwd").and_then(Value::as_str) {
+        Some(d) => std::path::PathBuf::from(d),
+        None => std::env::current_dir().or_else(|_| dirs::home_dir().ok_or(std::io::ErrorKind::NotFound)).unwrap_or_default(),
+    };
+    let mut out = vec![check("info", format!("Settings {}", paths.settings_file().display()))];
+    let loaded = match crate::settings::load(paths, &cwd) {
+        Ok(l) => {
+            out.push(check("ok", "Settings loaded"));
+            l
+        }
+        Err(e) => {
+            out.push(check("error", format!("{e:#}")));
+            return Ok(json!({"checks": out}));
+        }
+    };
+    out.extend(loaded.warnings.iter().map(|w| check("warn", w.clone())));
+    let root = crate::settings::project_root(&cwd);
+    out.push(check("info", format!("Project {} ({})", root.display(), if loaded.trusted { "trusted" } else { "untrusted" })));
+    let store = SecretStore::load(paths.secrets_file());
+    out.push(match crate::secrets::checked_backend() {
+        crate::secrets::Backend::Keyring => check("ok", "Secrets backend: keyring (OS key store; secrets.json keeps ids and hosts)"),
+        crate::secrets::Backend::File => check("info", "Secrets backend: file (secrets.json)"),
+    });
+    #[cfg(unix)]
+    if let Ok(md) = std::fs::metadata(paths.secrets_file()) {
+        use std::os::unix::fs::PermissionsExt;
+        out.push(if md.permissions().mode() & 0o077 != 0 {
+            check("warn", "secrets.json is readable by others besides the owner (run chmod 600 on it)")
+        } else {
+            check("ok", "secrets.json is readable by the owner only")
+        });
+    }
+    out.push(check("info", format!("Model {}", loaded.settings.model)));
+    if let Some(problem) = crate::cli::model_problem(&loaded.settings.model, &loaded.settings.providers) {
+        out.push(check("error", problem));
+    }
+    for p in &loaded.settings.providers {
+        let key = if !p.api_key_env.is_empty() { std::env::var(&p.api_key_env).ok() } else { None }.or_else(|| store.value(p.key_id()));
+        out.push(if key.is_some() {
+            check("ok", format!("{}: key set", p.id))
+        } else {
+            check("warn", format!("{}: no key (ainum secrets set {})", p.id, p.id))
+        });
+        if ping {
+            // a gateway's token is checked once per permission (the providers made from it share it)
+            if p.is_cloudflare_gateway()
+                && p.key_id() == p.id
+                && let Some(k) = &key
+            {
+                for (permission, result) in crate::cli::cloudflare_access(p, k).await {
+                    out.push(match result {
+                        Ok(()) => check("ok", format!("{}: token has {permission}", p.id)),
+                        Err(why) => check("error", format!("{}: {why}", p.id)),
+                    });
+                }
+            }
+            out.push(match crate::cli::fetch_models(p, key).await {
+                Ok(list) => check("ok", format!("{}: /models lists {}", p.id, list.len())),
+                Err(e) => check("warn", format!("{}: {e:#}", p.id)),
+            });
+        }
+    }
+    for s in &loaded.settings.mcp.servers {
+        out.push(check("info", format!("MCP {}: {} {}", s.id, s.command, s.args.join(" "))));
+    }
+    let sessions = crate::session::list(&paths.sessions_dir());
+    out.push(check("info", format!("Sessions {} ({})", sessions.len(), paths.sessions_dir().display())));
+    Ok(json!({"checks": out}))
+}
+
 /// The methods that run on their own task (they take long, or wait on a turn), so the next message is
 /// read meanwhile.
 fn runs_apart(method: &str) -> bool {
@@ -563,6 +645,7 @@ fn runs_apart(method: &str) -> bool {
             | "session/context"
             | "session/approvals"
             | "session/revoke"
+            | "doctor"
     )
 }
 
@@ -655,6 +738,7 @@ impl Connection {
             "session/context" => turns::session_context(&self.registry, &params).await,
             "session/approvals" => turns::session_approvals(&self.registry, &params).await,
             "session/revoke" => turns::session_revoke(&self.registry, &params).await,
+            "doctor" => doctor(self.registry.paths(), &params).await,
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         };
         let id = id?;

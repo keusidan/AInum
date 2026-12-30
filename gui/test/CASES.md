@@ -539,6 +539,7 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-108 | The chats run on the command line (PC, Android): コマンド → ルール（許可・確認・拒否） | The rules are the command line's `[permissions] allow / ask / deny` (the terminal reads the same); a saved change is written there with the rest of the file kept; 毎回確認する follows a `run_command` rule in 許可 |
 | SET-109 | Edit the rules and press 保存 | One rule to a line (empty lines and spaces dropped); a line that is not `tool` or `tool(pattern)` is refused with 「「…」はルールとして読めません」 and nothing is saved; 「ルールを保存しました」 once written, the error otherwise |
 | SET-110 | The rules sheet with a conversation on the command line open | It lists what 「この会話では次から確認しない」 was pressed for; 「確認に戻す」 (one) and 「すべて確認に戻す」 make them ask again; 「ありません」 when none |
+| SET-111 | 上級設定 → 情報 → 診断 「調べる」 (PC, Android: the app carries the command line) | The command line's `ainum doctor` checks are listed, one to a line with ✓ (green), ▲ (amber), ✕ (red) or ·; 「接続も確かめる」 adds each provider's answer (`--ping`); 「コピー」 copies them; an error says 「調べられませんでした」. iOS and the browser show no 診断 |
 
 ## SEC — secrets
 

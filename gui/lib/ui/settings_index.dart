@@ -63,9 +63,16 @@ final Map<String, String> _disclosures = {};
 String? settingsDisclosureOf(SettingsSearchEntry entry) => settingsIndex.isEmpty ? null : _disclosures['${entry.sectionId}|${entry.title}'];
 
 /// Whether [entry] is on the screen in the browser version, which has no device model, no app update and no
-/// model download: the rows of those sections are left out of the search there.
+/// model download, and whose chats do not run on the command line (no 診断, no ルール): the rows of those are left
+/// out of the search there.
 bool settingsEntryOnWeb(SettingsSearchEntry entry) =>
-    entry.sectionId != 'adv.update' && entry.sectionId != 'models.local' && settingsDisclosureOf(entry) != 'adv.limits.download';
+    entry.sectionId != 'adv.update' &&
+    entry.sectionId != 'models.local' &&
+    settingsDisclosureOf(entry) != 'adv.limits.download' &&
+    !_commandLineOnly.contains(entry.title);
+
+/// The rows shown only when the chats run on the command line the app carries.
+const _commandLineOnly = {'診断', 'ルール（許可・確認・拒否）'};
 
 SettingsSearchEntry _group(String page, String subtitle, List<String> keywords) => SettingsSearchEntry(
       sectionId: page,
@@ -317,4 +324,5 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('share.owner', '承認待ち', ['pending', 'approve', '承認', '許可', 'オーナー', 'owner', '申請', 'タイムアウト', 'timeout']),
   _row('share.owner', '許可中', ['grant', 'active', '取り消す', 'revoke', 'オーナー', 'owner', '許可']),
   _row('adv.about', 'バージョン', ['version', 'about', '情報', 'アプリについて', 'ビルド']),
+  _row('adv.about', '診断', ['doctor', '診断', 'check', 'チェック', '接続', 'つながらない', 'キー', 'ping']),
 ];

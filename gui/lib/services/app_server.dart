@@ -117,6 +117,14 @@ class ActiveTurn {
   final bool compaction;
 }
 
+/// One line of `doctor`: [level] is `ok`, `warn`, `error` or `info` (a plain fact).
+class DoctorCheck {
+  const DoctorCheck(this.level, this.text);
+
+  final String level;
+  final String text;
+}
+
 /// What `session/context` counted: the tokens of the instructions, the tool definitions, the conversation
 /// and the message, and the model's context window (0 when unknown). [error] says why nothing was counted.
 class CliContext {
@@ -365,6 +373,18 @@ class AppServerClient {
       for (final t in list)
         if (t is String) t,
   ];
+
+  /// `doctor`: what `ainum doctor` checks (with [ping], `--ping`: whether each provider answers), one entry a
+  /// line, in the command line's words. It takes as long as the providers take to answer.
+  Future<List<DoctorCheck>> doctor({bool ping = false, String? cwd}) async {
+    final r = await callUntilDone('doctor', {'ping': ping, if (cwd != null && cwd.isNotEmpty) 'cwd': cwd});
+    final checks = r is Map ? r['checks'] : null;
+    return [
+      if (checks is List)
+        for (final c in checks)
+          if (c is Map && c['text'] is String) DoctorCheck('${c['level'] ?? 'info'}', c['text'] as String),
+    ];
+  }
 
   void _onLine(String line) {
     final trimmed = line.trim();
