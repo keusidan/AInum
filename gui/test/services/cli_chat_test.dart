@@ -575,6 +575,22 @@ void main() {
       expect(await other.commandLineContext(), isNull);
     });
 
+    test('COMP-051 a turn of a chat on the command line carries the mode chosen in the chat bar', () async {
+      final c = chat(id: 'abc', options: const CliTurnOptions(permissionMode: 'plan'));
+      unawaited(c.send('look around'));
+      await _settle();
+      expect(server.callsOf('turn/start').single['params']['permissionMode'], 'plan');
+      server.event('abc', 't1', 'turn/completed', {'status': 'completed', 'meter': {}});
+      await _settle();
+      // none chosen: the command line's own mode, so the key is left out
+      final d = chat(id: 'def');
+      unawaited(d.send('x'));
+      await _settle();
+      expect((server.callsOf('turn/start').last['params'] as Map).containsKey('permissionMode'), isFalse);
+      server.event('def', 't2', 'turn/completed', {'status': 'completed', 'meter': {}});
+      await _settle();
+    });
+
     test('compaction runs on the command line', () async {
       final ended = <String>[];
       final c = chat(id: 'abc', ended: ended);

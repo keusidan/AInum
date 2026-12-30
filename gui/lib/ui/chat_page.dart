@@ -12,6 +12,7 @@ import '../core/attachments.dart';
 import '../core/chat_controller.dart';
 import '../core/generation.dart' show FinishReason;
 import '../services/app_controller.dart';
+import '../services/cli_permissions.dart' show CliPermissionMode;
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
@@ -281,6 +282,16 @@ class _ChatPageState extends State<ChatPage> {
           }
         },
       ),
+      // only the command line knows these modes: the app's own loop (iOS, the browser) has its own switches
+      if (app.cliTurns != null)
+        _ToolText(
+          key: const ValueKey('tool-permission'),
+          label: '権限',
+          value: CliPermissionMode.label(app.permissionModeInUse),
+          valueOn: app.permissionModeInUse != 'ask',
+          tooltip: '確認せずにしてよいこと（押すと 確認する → 編集は自動 → 計画だけ → すべて許可 の順に変わります）',
+          onTap: () => setState(app.cyclePermissionMode),
+        ),
     ];
   }
 

@@ -902,3 +902,44 @@ async fn the_context_of_a_session_is_counted_as_context_counts_it() {
     assert!(none["result"]["error"].is_string(), "{none}");
     assert_eq!(c.call("session/context", json!({"sessionId": "Bad"})).await["error"]["code"], crate::app_server::INVALID_PARAMS);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_can_say_what_the_tools_may_do_without_asking() {
+    let m = model(vec![
+        tool_reply("write_file", json!({"path": "a.txt", "content": "x"})),
+        text_reply("wrote it"),
+        tool_reply("write_file", json!({"path": "b.txt", "content": "y"})),
+        text_reply("asked first"),
+    ])
+    .await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    assert_eq!(
+        c.call("turn/start", json!({"sessionId": "pm", "input": "x", "permissionMode": "careful"})).await["error"]["code"],
+        crate::app_server::INVALID_PARAMS
+    );
+    // auto-edit: the file is written without a question
+    let turn = c.start(json!({"sessionId": "pm", "input": "write a", "cwd": home.work(), "permissionMode": "auto-edit"})).await;
+    let notes = c.turn(&turn).await;
+    assert!(!notes.iter().any(|n| n["method"] == "turn/approve"), "{notes:?}");
+    assert_eq!(std::fs::read_to_string(home.work().join("a.txt")).unwrap(), "x");
+    // the next turn without it asks again (the settings say ask)
+    let turn = c.start(json!({"sessionId": "pm", "input": "write b"})).await;
+    let ask = c.asked("turn/approve").await;
+    c.answer(&ask, json!({"decision": "decline"})).await;
+    c.turn(&turn).await;
+    assert!(!home.work().join("b.txt").exists());
+    // plan: the writing tools are not offered at all
+    let turn = c.start(json!({"sessionId": "pm", "input": "plan it", "permissionMode": "plan"})).await;
+    c.turn(&turn).await;
+    let bodies = m.bodies();
+    let names = |b: &Value| -> Vec<String> {
+        b["tools"]
+            .as_array()
+            .map(|t| t.iter().filter_map(|t| t["function"]["name"].as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    assert!(names(&bodies[0]).contains(&"write_file".to_string()), "{:?}", names(&bodies[0]));
+    assert!(!names(bodies.last().unwrap()).contains(&"write_file".to_string()), "plan mode offers no write_file");
+}

@@ -50,11 +50,12 @@
 //! Turns (protocol 3; see [crate::turns]). The server reads the next message while a turn runs, so
 //! replies may come out of order; the methods above are still answered in the order they came.
 //!
-//! * `turn/start` `{sessionId, input, images?, model?, agent?, mode?, cwd?}` → `{turnId}` at once; the
+//! * `turn/start` `{sessionId, input, images?, model?, agent?, mode?, permissionMode?, cwd?}` → `{turnId}` at once; the
 //!   turn follows as notifications. `images` are `data:` URLs, `model` is `provider/model` (or
 //!   `provider|model`), `agent` an agent id or `auto`, `mode` `send` (the default), `regenerate` (the
 //!   last reply dropped and written again) or `continue` (the last reply continued); `input` is not
-//!   used by the last two. A session without a file gets one, as the command line starts a session.
+//!   used by the last two. `permissionMode` (`ask`, `auto-edit`, `plan` or `yolo`) is what the tools
+//!   may do without asking in this turn, as `--mode` says (left out: the settings' `mode`). A session without a file gets one, as the command line starts a session.
 //!   [BUSY] when a turn already runs in the session; invalid params for a model whose provider does
 //!   not exist.
 //! * `turn/interrupt` `{sessionId}` → `{interrupted}`; the turn ends with status `interrupted`

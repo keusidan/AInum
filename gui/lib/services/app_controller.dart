@@ -73,6 +73,7 @@ import 'app_server_sessions.dart';
 import 'cli_chat.dart';
 import 'cli_keys.dart';
 import 'cli_pages.dart';
+import 'cli_permissions.dart' show CliPermissionMode;
 import 'cli_sessions.dart';
 import 'cli_settings_file.dart';
 import 'local_server.dart';
@@ -294,7 +295,24 @@ class AppController extends ChangeNotifier {
       // the command line runs as a program of the app (also on Android, where only its commands run in
       // the Linux environment and see the folder as /workspace), so it gets the folder's real path
       cwd: workspaceDirectory?.path,
+      permissionMode: permissionMode,
     );
+  }
+
+  /// What the command line's tools may do without asking in the chats that run on it, chosen in the chat
+  /// bar for as long as the app runs (as Shift+Tab chooses it for a run of the terminal); null: the command
+  /// line's own `mode`.
+  String? permissionMode;
+
+  /// The mode the next turn runs with: [permissionMode], or the command line's `mode`.
+  String get permissionModeInUse => permissionMode ?? settings.cliPermissionMode;
+
+  /// Goes to the next mode (確認する → 編集は自動 → 計画だけ → すべて許可 → 確認する) and says what it means.
+  void cyclePermissionMode() {
+    final next = CliPermissionMode.next(permissionModeInUse);
+    permissionMode = next;
+    showToast('権限: ${CliPermissionMode.label(next)}（${CliPermissionMode.note(next)}）');
+    notifyListeners();
   }
 
   StreamSubscription<(String, String)>? _cliTitles;

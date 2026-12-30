@@ -152,3 +152,39 @@ class CliPermissions {
     return null;
   }
 }
+
+/// What the command line's tools may do without asking (its `mode`, `--mode`, `/mode`, Shift+Tab in the
+/// terminal): `ask` asks before writing, running or sending; `auto-edit` writes files in the working folder
+/// without asking; `plan` only reads; `yolo` asks nothing (deny rules still hold).
+abstract final class CliPermissionMode {
+  /// In the order Shift+Tab goes through them.
+  static const values = ['ask', 'auto-edit', 'plan', 'yolo'];
+
+  /// [mode] in the command line's own spelling (it also takes `default`, `edit`, `auto`, ...).
+  static String normal(String mode) => switch (mode.trim().toLowerCase().replaceAll('_', '-')) {
+    'ask' || 'default' => 'ask',
+    'auto-edit' || 'autoedit' || 'edit' => 'auto-edit',
+    'plan' => 'plan',
+    'yolo' || 'auto' || 'full' => 'yolo',
+    final other => other,
+  };
+
+  /// The word the chat bar shows.
+  static String label(String mode) => switch (mode) {
+    'auto-edit' => '編集は自動',
+    'plan' => '計画だけ',
+    'yolo' => 'すべて許可',
+    _ => '確認する',
+  };
+
+  /// What it means, in a sentence.
+  static String note(String mode) => switch (mode) {
+    'auto-edit' => '作業フォルダーのファイルは確認せずに書きます。コマンドは確認します',
+    'plan' => '読むだけで、ファイルを書かずコマンドも実行しません',
+    'yolo' => '何も確認しません（拒否のルールは守ります）',
+    _ => 'ファイルを書く・コマンドを実行する・送る前に確認します',
+  };
+
+  /// The one after [mode].
+  static String next(String mode) => values[(values.indexOf(normal(mode)) + 1) % values.length];
+}

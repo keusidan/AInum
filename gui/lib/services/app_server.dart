@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_server_socket.dart';
+import 'cli_permissions.dart' show CliPermissionMode;
 import 'cli_keys.dart';
 import 'cli_settings_file.dart';
 import 'host.dart';
@@ -240,7 +241,8 @@ class AppServerClient {
 
   /// `turn/start`: starts a reply in session [sessionId] and gives back its turn id; the reply itself comes as
   /// notifications ([notices], `turn/...`). [model] is `provider|model` (or `provider/model`), [agent] an
-  /// agent id or `auto`; both apply to this turn only. Throws [AppServerException] with [appServerBusy] when a
+  /// agent id or `auto`, [permissionMode] what the tools may do without asking ([CliPermissionMode]); all
+  /// apply to this turn only. Throws [AppServerException] with [appServerBusy] when a
   /// turn already runs in that session.
   Future<String> startTurn(
     String sessionId, {
@@ -252,6 +254,7 @@ class AppServerClient {
     bool? thinking,
     TurnMode mode = TurnMode.send,
     String? cwd,
+    String? permissionMode,
   }) async {
     final r = await call('turn/start', {
       'sessionId': sessionId,
@@ -267,6 +270,7 @@ class AppServerClient {
         TurnMode.resume => 'continue',
       },
       if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+      if (permissionMode != null && permissionMode.isNotEmpty) 'permissionMode': permissionMode,
     });
     final id = r is Map ? r['turnId'] : null;
     if (id is! String) throw AppServerException('turn/start: no turn id');

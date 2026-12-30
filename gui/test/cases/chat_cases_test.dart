@@ -12,6 +12,7 @@ import 'package:arce_ai/core/prompt.dart';
 import 'package:arce_ai/core/protocol.dart';
 import 'package:arce_ai/core/tool_runtime.dart';
 import 'package:arce_ai/services/app_controller.dart';
+import 'package:arce_ai/services/cli_permissions.dart' show CliPermissionMode;
 import 'package:arce_ai/ui/chat_widgets.dart';
 import 'package:arce_ai/ui/settings_kit.dart' show ArceDisclosure;
 import 'package:arce_ai/ui/theme.dart';
@@ -1352,6 +1353,25 @@ void main() {
       expect(app.settings.value.codingPlanEnabled, isFalse);
       expect(find.text('分担モードをオフ'), findsOneWidget);
       expect(app.page, AppPage.chat);
+      await _settle(tester);
+    });
+
+    testWidgets('COMP-051 the app\'s own loop has no 「権限」 (only the command line has these modes); the mode goes round in its order', (tester) async {
+      final app = await _app(tester);
+      expect(find.byKey(const ValueKey('tool-split')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tool-permission')), findsNothing, reason: 'no command line runs this chat');
+      // what the chip does in a chat on the command line: the command line's own mode first, then round
+      expect(app.permissionModeInUse, 'ask');
+      final seen = <String>[];
+      for (var i = 0; i < 4; i++) {
+        app.cyclePermissionMode();
+        seen.add(app.permissionModeInUse);
+      }
+      expect(seen, ['auto-edit', 'plan', 'yolo', 'ask']);
+      expect(app.toast.value, '権限: 確認する（ファイルを書く・コマンドを実行する・送る前に確認します）');
+      expect([for (final m in CliPermissionMode.values) CliPermissionMode.label(m)], ['確認する', '編集は自動', '計画だけ', 'すべて許可']);
+      expect(CliPermissionMode.normal('Auto_Edit'), 'auto-edit');
+      expect(CliPermissionMode.normal('default'), 'ask');
       await _settle(tester);
     });
 

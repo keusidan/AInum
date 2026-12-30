@@ -1515,6 +1515,12 @@ class SettingsStore extends ChangeNotifier {
   /// changes them there only when the app's differ from it.
   CliPermissions? _cliPermissions;
 
+  /// The command line's top-level `mode` (`ask`, `auto-edit`, `plan` or `yolo`): what its tools may do
+  /// without asking when nothing else is chosen. `ask` when the file says nothing (or the chats do not run
+  /// on the command line).
+  String get cliPermissionMode => _cliMode;
+  String _cliMode = 'ask';
+
   /// What the command line's file said of the settings it shares with the app ([CliShared]), in the app's
   /// words, when it was read or written last; null until it was read. A write changes a key there only when
   /// the app's value differs from it.
@@ -1680,6 +1686,8 @@ class SettingsStore extends ChangeNotifier {
     if (!commandLineChats) return;
     final read = CliPermissions.read(doc);
     _cliPermissions = read;
+    final mode = doc.valueOf('mode');
+    _cliMode = mode is String && CliPermissionMode.values.contains(CliPermissionMode.normal(mode)) ? CliPermissionMode.normal(mode) : 'ask';
     _value = _value.copyWith(
       shellConfirm: read.shellConfirm,
       shellConfirmAfterExternal: read.afterExternal,

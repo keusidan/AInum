@@ -317,6 +317,8 @@ struct TurnRequest {
     agent: Option<String>,
     /// whether the model thinks in this turn (`thinking`); left out, the settings say
     thinking: Option<bool>,
+    /// what the tools may do without asking in this turn (`permissionMode`); left out, the settings say
+    permission_mode: Option<settings::PermissionMode>,
     cwd: PathBuf,
     /// the model `turn/started` names when the reply ends before choosing one
     shown_model: String,
@@ -420,6 +422,13 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
         Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(bad("thinking must be true or false")),
     };
+    let permission_mode = match params.get("permissionMode") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(m)) => {
+            Some(settings::PermissionMode::parse(m).ok_or_else(|| bad("permissionMode must be ask, auto-edit, plan or yolo"))?)
+        }
+        Some(_) => return Err(bad("permissionMode must be ask, auto-edit, plan or yolo")),
+    };
     let cwd = match params.get("cwd") {
         None | Some(Value::Null) => None,
         Some(Value::String(d)) => Some(d.as_str()),
@@ -435,7 +444,7 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
             return Err(bad(format!("provider {pid} does not exist")));
         }
     }
-    Ok(TurnRequest { session, mode, input, images, model, keep_model, agent, thinking, cwd, shown_model })
+    Ok(TurnRequest { session, mode, input, images, model, keep_model, agent, thinking, permission_mode, cwd, shown_model })
 }
 
 /// `turn/start`: lets the turn in, answers `{turnId}` and runs it on its own task.
@@ -462,6 +471,10 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
             Ok(c) => {
                 c.steer = run.steer.clone();
                 let saved = (c.settings.model.clone(), c.settings.agent.clone(), c.settings.thinking);
+                let saved_mode = c.perms.mode;
+                if let Some(m) = req.permission_mode {
+                    c.set_mode(m);
+                }
                 if let Some(m) = &req.model {
                     c.settings.model = m.clone();
                 }
@@ -480,6 +493,7 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                 };
                 let outcome = c.start(start, run.cancel.clone()).await;
                 (c.settings.model, c.settings.agent, c.settings.thinking) = saved;
+                c.set_mode(saved_mode);
                 c.keep_model = None;
                 c.ui = Arc::new(QuietUi);
                 c.steer = Steer::default();

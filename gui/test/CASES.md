@@ -163,6 +163,7 @@ The input box and its tools under it. New tests: `test/cases/chat_cases_test.dar
 | COMP-048 | The pointer rests on a tool | 「ファイルを添付」, 「この会話のモデル: …」, 「思考の量（…）」, 「分担モード：…」, 「送信」 |
 | COMP-049 | A screen reader | The send button reads 「送信」, a button that is off until something is typed; while a reply is written 「停止」 |
 | COMP-050 | Long files are attached | Each file and all of them together are cut to the limits, and the model is told how much was left out |
+| COMP-051 | 「権限」 beside 分担, in a chat on the command line (PC, Android) | It shows what the tools may do without asking (確認する, 編集は自動, 計画だけ, すべて許可; at first the command line's `mode`); a tap goes to the next in that order, says what it means, and the next turns run with it until the app ends. The app's own loop (iOS, browser) has no 「権限」 |
 
 ## HIST — history (drawer, sidebar and page)
 

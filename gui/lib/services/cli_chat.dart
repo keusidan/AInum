@@ -33,7 +33,7 @@ abstract final class CliApprovalChoice {
 /// agent id or `auto`), and the folder the command line works in. A null leaves the command line's own
 /// choice.
 class CliTurnOptions {
-  const CliTurnOptions({this.model, this.keepModel = true, this.agent, this.cwd});
+  const CliTurnOptions({this.model, this.keepModel = true, this.agent, this.cwd, this.permissionMode});
 
   final String? model;
 
@@ -42,6 +42,10 @@ class CliTurnOptions {
   final bool keepModel;
   final String? agent;
   final String? cwd;
+
+  /// What the tools may do without asking in this turn (`ask`, `auto-edit`, `plan`, `yolo`); null leaves the
+  /// command line's `mode`.
+  final String? permissionMode;
 }
 
 /// The turns of every chat that runs on the command line, over one connection. It answers the command
@@ -436,6 +440,7 @@ class CliChatController extends ChatController {
         thinking: state.thinkingEnabled,
         mode: mode,
         cwd: options.cwd,
+        permissionMode: options.permissionMode,
       );
       // the turn's first notifications may have come before this answer
       if (_running && identical(_ended, ended)) {
