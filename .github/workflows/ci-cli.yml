@@ -51,4 +51,5 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy -p arce-ai-cli -p ainum --all-targets -- -D warnings
-      - run: cargo test -p arce-ai-cli -p ainum
+      # arce_base too: how a command line is read depends on the system (rust/tests/shell_lines.rs)
+      - run: cargo test -p arce_base -p arce-ai-cli -p ainum
