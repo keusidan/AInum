@@ -236,6 +236,8 @@ pub trait Ui: Send + Sync + 'static {
     fn plan(&self, items: &[PlanItem]);
     /// Markdown the user should see (a delegated plan, a file a developer wrote)
     fn shown(&self, markdown: &str);
+    /// the model now reads the first [count] texts the user sent while the reply ran
+    fn steered(&self, _count: usize) {}
     fn reply_end(&self, meter: &RunMeter, ok: bool);
 }
 

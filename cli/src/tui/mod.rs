@@ -270,6 +270,8 @@ struct Runner {
     cancel: Option<CancellationToken>,
     history: PathBuf,
     share: Arc<share::LiveShare>,
+    /// what the user sends while a reply runs, read by the controller between tool rounds
+    steer: crate::controller::Steer,
 }
 
 impl Runner {
@@ -286,6 +288,10 @@ impl Runner {
                 append_history(&self.history, &text);
                 let cancel = self.token();
                 let _ = self.jobs.send(Job::Send { text, cancel });
+            }
+            Effect::Steer(text) => {
+                append_history(&self.history, &text);
+                self.steer.push(text);
             }
             Effect::Slash(text) => {
                 append_history(&self.history, &text);
@@ -453,6 +459,7 @@ pub async fn run(
     let stop = Arc::new(AtomicBool::new(false));
     let reader = spawn_reader(tx.clone(), stop.clone());
     spawn_signals(tx.clone());
+    let steer = c.steer.clone();
     let worker = tokio::spawn(bridge::worker(c, jobs_rx, tx.clone()));
 
     let history = history_path(&paths);
@@ -460,7 +467,7 @@ pub async fn run(
     app.load_history(load_history(&history));
     let share = Arc::new(share::LiveShare::new(paths.clone(), tx.clone(), tokio::runtime::Handle::current()));
     share.autostart();
-    let mut runner = Runner { paths, jobs: jobs_tx.clone(), tx: tx.clone(), cancel: None, history, share: Arc::clone(&share) };
+    let mut runner = Runner { paths, jobs: jobs_tx.clone(), tx: tx.clone(), cancel: None, history, share: Arc::clone(&share), steer };
     let mut first = first;
     let mut dirty = true;
     let mut last_draw = Instant::now().checked_sub(FRAME).unwrap_or_else(Instant::now);

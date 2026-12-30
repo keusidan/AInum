@@ -1051,6 +1051,7 @@ impl Controller {
             return Ok(false);
         }
         self.session.push(Message::user(texts.join("\n\n"))).map_err(|e| format!("cannot save the session: {e}"))?;
+        self.ui.steered(texts.len());
         Ok(true)
     }
 

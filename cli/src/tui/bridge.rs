@@ -29,17 +29,41 @@ pub enum UiEvent {
     Text(String),
     Reasoning(String),
     ReasoningEnd(f64),
-    ToolStart { name: String, summary: String },
-    ToolOutput { name: String, line: String },
-    ToolEnd { name: String, ok: bool, summary: String },
-    ToolDiff { name: String, diff: String },
+    ToolStart {
+        name: String,
+        summary: String,
+    },
+    ToolOutput {
+        name: String,
+        line: String,
+    },
+    ToolEnd {
+        name: String,
+        ok: bool,
+        summary: String,
+    },
+    ToolDiff {
+        name: String,
+        diff: String,
+    },
     Notice(Level, String),
     Status(Option<String>),
-    Approve { req: ApprovalRequest, reply: Reply<Approval> },
-    Ask { q: Question, reply: Reply<Option<String>> },
+    Approve {
+        req: ApprovalRequest,
+        reply: Reply<Approval>,
+    },
+    Ask {
+        q: Question,
+        reply: Reply<Option<String>>,
+    },
     Plan(Vec<PlanItem>),
     Shown(String),
-    ReplyEnd { meter: RunMeter, ok: bool },
+    ReplyEnd {
+        meter: RunMeter,
+        ok: bool,
+    },
+    /// the model read the first n texts sent while the reply ran
+    SteerRead(usize),
 }
 
 /// The way back for a question the controller waits on.
@@ -174,6 +198,9 @@ impl Ui for TuiUi {
     }
     fn reply_end(&self, meter: &RunMeter, ok: bool) {
         self.emit(UiEvent::ReplyEnd { meter: meter.clone(), ok });
+    }
+    fn steered(&self, count: usize) {
+        self.emit(UiEvent::SteerRead(count));
     }
 }
 

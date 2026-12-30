@@ -35,6 +35,8 @@ impl std::fmt::Debug for Secret {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Send(String),
+    /// a message for the model while its reply runs: read at the next break between tool rounds
+    Steer(String),
     Slash(String),
     Shell(String),
     SetModel {

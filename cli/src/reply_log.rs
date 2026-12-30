@@ -145,6 +145,9 @@ impl Ui for ReplyLog {
     fn reply_end(&self, meter: &RunMeter, ok: bool) {
         self.inner.reply_end(meter, ok)
     }
+    fn steered(&self, count: usize) {
+        self.inner.steered(count)
+    }
 }
 
 #[cfg(test)]

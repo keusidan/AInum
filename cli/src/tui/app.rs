@@ -84,6 +84,10 @@ pub struct App {
     /// jobs sent to the worker and not finished (a reply is one)
     pub pending: usize,
     pub queue: Vec<String>,
+    /// a reply runs (between its start and its job's end): what is entered goes to the model at once
+    pub replying: bool,
+    /// texts sent to the running reply that the model has not read yet, oldest first
+    pub steered: Vec<String>,
     pub history: Vec<String>,
     hist_pos: Option<usize>,
     hist_draft: String,
@@ -184,6 +188,8 @@ impl App {
             ed: Editor::new(),
             pending: 0,
             queue: vec![],
+            replying: false,
+            steered: vec![],
             history: vec![],
             hist_pos: None,
             hist_draft: String::new(),
@@ -415,6 +421,7 @@ impl App {
     fn job_done(&mut self, end: JobEnd, reply: bool) -> Vec<Effect> {
         self.pending = self.pending.saturating_sub(1);
         if reply {
+            self.replying = false;
             self.tr.close_open();
             self.status_text = None;
             // a dialog of the reply that ended has no one waiting any more
@@ -428,6 +435,9 @@ impl App {
             if end == JobEnd::Cancelled {
                 self.restore_queue();
                 self.say("Stopped");
+            } else if !self.steered.is_empty() {
+                // the reply ended before the model read them: they go back into the input
+                self.restore_queue();
             }
         }
         if self.pending == 0 && !self.queue.is_empty() {
@@ -439,10 +449,12 @@ impl App {
 
     /// The queued messages go back into the input (after a stop), and out of the conversation.
     fn restore_queue(&mut self) {
-        if self.queue.is_empty() {
+        if self.queue.is_empty() && self.steered.is_empty() {
             return;
         }
-        let mut text = std::mem::take(&mut self.queue).join("\n");
+        let mut waiting = std::mem::take(&mut self.steered);
+        waiting.append(&mut self.queue);
+        let mut text = waiting.join("\n");
         if !self.ed.is_empty() {
             text = format!("{text}\n{}", self.ed.text());
         }
@@ -455,6 +467,7 @@ impl App {
     pub fn on_ui(&mut self, e: UiEvent) {
         match e {
             UiEvent::ReplyStart => {
+                self.replying = true;
                 self.reply_started = Some(Instant::now());
                 self.streamed_chars = 0;
                 self.tokens_per_sec = None;
@@ -554,6 +567,18 @@ impl App {
             UiEvent::Shown(markdown) => {
                 self.tr.close_open();
                 self.tr.push(Block::Shown { markdown });
+            }
+            UiEvent::SteerRead(n) => {
+                for text in self.steered.drain(..n.min(self.steered.len())).collect::<Vec<_>>() {
+                    self.tr.edit_where(
+                        |b| matches!(b, Block::User { queued: true, text: t } if *t == text),
+                        |b| {
+                            if let Block::User { queued, .. } = b {
+                                *queued = false;
+                            }
+                        },
+                    );
+                }
             }
             UiEvent::ReplyEnd { meter, ok } => {
                 self.tr.close_open();
@@ -1140,10 +1165,28 @@ impl App {
         if text.starts_with('/') && !text.contains('\n') {
             return self.run_slash(&text);
         }
+        if self.busy() && self.replying {
+            return self.steer_message(text);
+        }
         if self.busy() {
             return self.queue_message(text);
         }
         self.send_now(text, false)
+    }
+
+    /// A message for the reply that runs: the model reads it at the next break between tool rounds (or
+    /// before the reply would end); until then it shows as waiting.
+    fn steer_message(&mut self, text: String) -> Vec<Effect> {
+        if self.steered.len() + self.queue.len() >= QUEUE_MAX {
+            self.say("Too many messages are waiting");
+            self.ed.set_text(&text);
+            return vec![];
+        }
+        self.tr.close_open();
+        self.tr.push(Block::User { text: text.clone(), queued: true });
+        self.steered.push(text.clone());
+        self.say("Sent to the reply: the model reads it at the next break");
+        vec![Effect::Steer(text)]
     }
 
     fn queue_message(&mut self, text: String) -> Vec<Effect> {
@@ -1557,6 +1600,34 @@ mod tests {
         let fx = a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true });
         assert_eq!(fx, vec![Effect::Send("two".into())]);
         assert!(a.busy() && a.queue.is_empty());
+        assert!(a.tr.blocks().all(|b| !matches!(b, Block::User { queued: true, .. })));
+    }
+
+    #[test]
+    fn enter_while_the_model_replies_reaches_it_at_the_next_break() {
+        let mut a = app();
+        type_text(&mut a, "build it");
+        a.on_key(k(KeyCode::Enter));
+        a.on_ui(UiEvent::ReplyStart);
+        type_text(&mut a, "use sqlite");
+        assert_eq!(a.on_key(k(KeyCode::Enter)), vec![Effect::Steer("use sqlite".into())]);
+        assert_eq!(a.pending, 1, "no new job");
+        assert!(a.tr.blocks().any(|b| matches!(b, Block::User { text, queued: true } if text == "use sqlite")));
+        assert!(a.message().unwrap().contains("next break"));
+        // the model read it: it is no longer waiting
+        a.on_ui(UiEvent::SteerRead(1));
+        assert!(a.steered.is_empty());
+        assert!(a.tr.blocks().any(|b| matches!(b, Block::User { text, queued: false } if text == "use sqlite")));
+        a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true });
+        assert!(a.ed.is_empty() && !a.replying);
+        // one the model never read goes back into the input when the reply stops
+        type_text(&mut a, "again");
+        a.on_key(k(KeyCode::Enter));
+        a.on_ui(UiEvent::ReplyStart);
+        type_text(&mut a, "not read");
+        a.on_key(k(KeyCode::Enter));
+        a.on_event(AppEvent::JobDone { end: JobEnd::Cancelled, reply: true });
+        assert_eq!(a.ed.text(), "not read");
         assert!(a.tr.blocks().all(|b| !matches!(b, Block::User { queued: true, .. })));
     }
 
