@@ -1,0 +1,5 @@
+# The Lean rules and the code generated from them are checked by their hashes: the same bytes on every system.
+rust/src/proved.rs text eol=lf
+rust/proved.txt text eol=lf
+rust/.leanfran/** text eol=lf
+rust/leanfran.* text eol=lf

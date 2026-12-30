@@ -340,7 +340,7 @@ pub mod redaction {
         padded.extend_from_slice(bytes);
         let text = engine.encode(&padded).replace('=', "");
         let head = [0, 2, 3][offset];
-        let tail = if (bytes.len() + offset) % 3 == 0 { 0 } else { 1 };
+        let tail = if (bytes.len() + offset).is_multiple_of(3) { 0 } else { 1 };
         if text.len() <= head + tail {
             return String::new();
         }

@@ -2,7 +2,7 @@
 name = "arce_base"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Shared foundational core for AInum"
 license = "MIT"
 
@@ -12,6 +12,8 @@ ed25519-dalek = "3"
 futures-util = "0.3.34"
 getrandom = "0.4"
 globset = "0.4.21"
+# runs the rules that are written and proved in Lean (src/proved.rs); the same version as leanfran-build
+leanfran = { version = "=0.33.0", default-features = false }
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream", "http2"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -23,6 +25,10 @@ tokio-util = "0.7"
 url = "2"
 # the Mozilla roots, for the command line on Android when the system's certificate folder cannot be read (http.rs)
 webpki-root-certs = "1"
+
+[build-dependencies]
+leanfran-build = "=0.33.0"
+sha2 = "0.11"
 
 [dev-dependencies]
 tempfile = "3"

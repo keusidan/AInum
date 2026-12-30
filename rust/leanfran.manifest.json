@@ -1,0 +1,20 @@
+{
+  "format": "leanfran-manifest",
+  "version": 1,
+  "languages": {
+    "rust": {
+      "compiler": "9/4.37.1",
+      "require": [],
+      "inputs": "",
+      "blocks": [
+        {
+          "name": "arce_base::proved::rules",
+          "source": "src/proved.rs",
+          "hash": "dd9040a6239f1381cc087fbfc7429fa7d511002fb21ea912754d0bbe44d89715",
+          "files": [".leanfran/rust/cache/dd9040a6239f1381cc087fbfc7429fa7d511002fb21ea912754d0bbe44d89715.rs"]
+        }
+      ],
+      "files": []
+    }
+  }
+}

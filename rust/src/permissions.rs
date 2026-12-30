@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use globset::{Glob, GlobMatcher};
 
+use crate::proved::rules;
 use crate::settings_spec::{HttpConfirm, PermissionMode, Permissions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,57 +66,15 @@ impl Rule {
     }
 }
 
-/// The simple commands of a shell line (split at `&&`, `||`, `;`, `|`, `&` and new lines), or None
-/// when the line does more than run commands one after another: substitutions (`$(…)`, backticks),
-/// redirections, or quotes that are not closed. A rule allows a line only when it allows every part.
+/// Whether a command may also be run by `cmd` (on Windows, outside a container): then a line counts only as
+/// what both shells read in it.
+const CMD_TOO: bool = cfg!(windows);
+
+/// The simple commands of a shell line, or None when the line does more than run commands one after another:
+/// substitutions, redirections, functions, or quotes that are not closed. A rule allows a line only when it
+/// allows every part.
 pub fn split_shell(command: &str) -> Option<Vec<String>> {
-    let mut parts = vec![];
-    let mut cur = String::new();
-    let mut chars = command.chars().peekable();
-    let mut single = false;
-    let mut double = false;
-    while let Some(c) = chars.next() {
-        if single {
-            cur.push(c);
-            if c == '\'' {
-                single = false;
-            }
-            continue;
-        }
-        match c {
-            '\\' => {
-                cur.push(c);
-                if let Some(n) = chars.next() {
-                    cur.push(n);
-                }
-            }
-            '\'' if !double => {
-                single = true;
-                cur.push(c);
-            }
-            '"' => {
-                double = !double;
-                cur.push(c);
-            }
-            '`' => return None,
-            '$' if matches!(chars.peek(), Some('(' | '\'')) => return None,
-            '\r' if !double => return None,
-            '>' | '<' if !double => return None,
-            '&' | '|' | ';' | '\n' if !double => {
-                if matches!(chars.peek(), Some('&') | Some('|')) {
-                    chars.next();
-                }
-                parts.push(std::mem::take(&mut cur));
-            }
-            _ => cur.push(c),
-        }
-    }
-    if single || double {
-        return None;
-    }
-    parts.push(cur);
-    let parts: Vec<String> = parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
-    (!parts.is_empty()).then_some(parts)
+    rules::commands(CMD_TOO, command)
 }
 
 /// `a/./b/../c` -> `a/c` without touching the disk.
@@ -235,102 +194,84 @@ impl PermissionState {
     /// command, a path, a URL); `[outside]`: a path outside the working folders; `[secret]`: the call
     /// carries a secret.
     pub fn decide(&self, tool: &str, kind: ToolKind, subjects: &[String], outside: bool, secret: bool) -> Decision {
-        // a command that is more than plain commands one after another is matched whole by deny and ask
-        // rules, and never allowed by a rule
-        let (parts, plain) = if kind == ToolKind::Command {
-            if subjects.is_empty() {
-                (vec![], false)
+        // a line that is more than plain commands is never allowed by a rule, but deny and ask rules see
+        // the whole line and everything in it that looks like a command
+        let command = kind == ToolKind::Command;
+        let mut plain = !(command && subjects.is_empty());
+        let mut parts = vec![];
+        for s in subjects {
+            if !command {
+                parts.push(s.clone());
+            } else if let Some(commands) = split_shell(s) {
+                parts.extend(commands);
             } else {
-                let mut all_parts = vec![];
-                let mut all_plain = true;
-                for s in subjects {
-                    match split_shell(s) {
-                        Some(p) => all_parts.extend(p),
-                        None => {
-                            all_plain = false;
-                            all_parts.push(s.clone());
-                        }
+                plain = false;
+                parts.extend(rules::suspects(CMD_TOO, s));
+            }
+        }
+        if parts.is_empty() {
+            parts.push(String::new());
+        }
+        let first = |list: &[Rule]| list.iter().find(|r| parts.iter().any(|s| r.matches(tool, s))).map(|r| r.text.clone());
+        let matches = |list: &[Rule], s: &str| list.iter().any(|r| r.matches(tool, s));
+        let after_external = self.confirm_after_external && self.external_seen;
+        let call = rules::Call {
+            kind: match kind {
+                ToolKind::Read => rules::Kind::Read,
+                ToolKind::Write => rules::Kind::Write,
+                ToolKind::Command => rules::Kind::Command,
+                ToolKind::Network => rules::Kind::Network,
+                ToolKind::Interaction => rules::Kind::Interaction,
+                ToolKind::Settings => rules::Kind::Settings,
+                ToolKind::Mcp => rules::Kind::External,
+            },
+            plain,
+            verdicts: parts
+                .iter()
+                .map(|s| rules::Verdict { denied: matches(&self.deny, s), asked: matches(&self.ask, s), allowed: matches(&self.allow, s) })
+                .collect(),
+            outside,
+            secret,
+            after_external,
+            approved: self.approved.contains(tool),
+            trusted: self.trusted_mcp.contains(tool),
+        };
+        let mode = match self.mode {
+            PermissionMode::Ask => rules::Mode::Ask,
+            PermissionMode::AutoEdit => rules::Mode::AutoEdit,
+            PermissionMode::Plan => rules::Mode::Plan,
+            PermissionMode::Yolo => rules::Mode::Yolo,
+        };
+        let confirm = match self.http_confirm {
+            HttpConfirm::Always => rules::Confirm::Always,
+            HttpConfirm::WithSecrets => rules::Confirm::WithSecrets,
+            HttpConfirm::Never => rules::Confirm::Never,
+        };
+        // the proved rules decide; below them is only the reason to show
+        match rules::judge(mode, confirm, call) {
+            rules::Decision::Allow => Decision::Allow,
+            rules::Decision::Deny => Decision::Deny(match first(&self.deny) {
+                Some(r) => format!("Denied by the settings rule {r}"),
+                None if command => "In plan mode, only commands in the allow rules can run".into(),
+                None => "Files cannot be changed in plan mode (switch with /mode)".into(),
+            }),
+            rules::Decision::Ask => Decision::Ask(match first(&self.ask) {
+                _ if kind == ToolKind::Settings => String::new(),
+                Some(r) => format!("The settings rule {r} requires confirmation"),
+                None if command && secret => {
+                    "Puts a secret into an environment variable or command. The command can send the value anywhere".into()
+                }
+                None if command && after_external => "A command after reading external content (web, HTTP, MCP)".into(),
+                None if kind == ToolKind::Network => {
+                    if secret {
+                        "Sends a secret".into()
+                    } else {
+                        String::new()
                     }
                 }
-                (all_parts, all_plain)
-            }
-        } else {
-            (subjects.to_vec(), true)
-        };
-        let subjects = &parts;
-        let any = |rules: &[Rule]| -> Option<String> {
-            rules
-                .iter()
-                .find(|r| subjects.iter().any(|s| r.matches(tool, s)) || (subjects.is_empty() && r.matches(tool, "")))
-                .map(|r| r.text.clone())
-        };
-        let all = |rules: &[Rule]| -> bool {
-            plain
-                && (!subjects.is_empty() && subjects.iter().all(|s| rules.iter().any(|r| r.matches(tool, s)))
-                    || subjects.is_empty() && rules.iter().any(|r| r.matches(tool, "")))
-        };
-        if let Some(r) = any(&self.deny) {
-            return Decision::Deny(format!("Denied by the settings rule {r}"));
-        }
-        let yolo = self.mode == PermissionMode::Yolo;
-        let after_external = self.confirm_after_external && self.external_seen;
-        if kind == ToolKind::Settings {
-            return Decision::Ask(String::new());
-        }
-        if self.mode == PermissionMode::Plan {
-            match kind {
-                ToolKind::Write => return Decision::Deny("Files cannot be changed in plan mode (switch with /mode)".into()),
-                ToolKind::Command if !all(&self.allow) => {
-                    return Decision::Deny("In plan mode, only commands in the allow rules can run".into());
-                }
-                _ => {}
-            }
-        }
-        if let Some(r) = any(&self.ask) {
-            return Decision::Ask(format!("The settings rule {r} requires confirmation"));
-        }
-        if kind == ToolKind::Command && secret && !yolo {
-            return Decision::Ask("Puts a secret into an environment variable or command. The command can send the value anywhere".into());
-        }
-        if kind == ToolKind::Command && after_external && !yolo {
-            return Decision::Ask("A command after reading external content (web, HTTP, MCP)".into());
-        }
-        if outside && !yolo && kind != ToolKind::Network {
-            return Decision::Ask("The path is outside the working folder".into());
-        }
-        if all(&self.allow) {
-            return Decision::Allow;
-        }
-        if kind != ToolKind::Command && self.approved.contains(tool) {
-            return Decision::Allow;
-        }
-        match kind {
-            ToolKind::Read | ToolKind::Interaction => Decision::Allow,
-            ToolKind::Write => match self.mode {
-                PermissionMode::Yolo | PermissionMode::AutoEdit => Decision::Allow,
-                _ => Decision::Ask(String::new()),
-            },
-            ToolKind::Command => {
-                if yolo {
-                    Decision::Allow
-                } else {
-                    Decision::Ask(String::new())
-                }
-            }
-            ToolKind::Network => match self.http_confirm {
-                _ if yolo => Decision::Allow,
-                HttpConfirm::Never => Decision::Allow,
-                HttpConfirm::WithSecrets if !secret => Decision::Allow,
-                _ => Decision::Ask(if secret { "Sends a secret".into() } else { String::new() }),
-            },
-            ToolKind::Mcp => {
-                if yolo || self.trusted_mcp.contains(tool) {
-                    Decision::Allow
-                } else {
-                    Decision::Ask(String::new())
-                }
-            }
-            ToolKind::Settings => Decision::Ask(String::new()),
+                None if outside => "The path is outside the working folder".into(),
+                None => String::new(),
+            }),
         }
     }
 }
@@ -355,7 +296,7 @@ mod tests {
     #[test]
     fn shell_lines_split_and_tricks_are_refused() {
         assert_eq!(split_shell("git status && cargo test | tail -5").unwrap(), vec!["git status", "cargo test", "tail -5"]);
-        assert_eq!(split_shell("echo 'a && b'").unwrap(), vec!["echo 'a && b'"]);
+        assert_eq!(split_shell("echo \"a && b\"").unwrap(), vec!["echo \"a && b\""]);
         assert_eq!(split_shell("echo '$foo'").unwrap(), vec!["echo '$foo'"]);
         assert!(split_shell("echo $(rm -rf /)").is_none());
         assert!(split_shell("echo `id`").is_none());
@@ -377,6 +318,48 @@ mod tests {
         assert!(matches!(s.decide("run_command", ToolKind::Command, &multi, false, false), Decision::Deny(_)));
         let multi_ask = vec!["git status && id".to_string(), "extra".to_string()];
         assert!(matches!(s.decide("run_command", ToolKind::Command, &multi_ask, false, false), Decision::Ask(_)));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn comments_and_single_quotes_are_read_like_sh_does() {
+        assert_eq!(split_shell("echo 'a && b'").unwrap(), vec!["echo 'a && b'"]);
+        assert_eq!(split_shell("ls # it's; here\nid").unwrap(), vec!["ls # it's; here", "id"]);
+        assert_eq!(split_shell("ls a#b").unwrap(), vec!["ls a#b"]);
+        let s = state(PermissionMode::Ask, &["run_command(ls*)"], &["run_command(rm *)"]);
+        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("ls # it's fine"), false, false), Decision::Allow);
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("ls # it's\nid #'"), false, false), Decision::Ask(_)));
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("ls # it's\nrm x #'"), false, false), Decision::Deny(_)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_line_that_cmd_reads_differently_is_never_allowed_by_a_rule() {
+        let s = state(PermissionMode::Ask, &["run_command(echo *)"], &["run_command(del *)"]);
+        for line in ["echo 'a & ver'", "echo a\\& ver", "echo a # b & ver", "echo a ^& ver", "echo %A%"] {
+            assert!(split_shell(line).is_none(), "{line}");
+            assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd(line), false, false), Decision::Ask(_)), "{line}");
+        }
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("echo 'a & del x'"), false, false), Decision::Deny(_)));
+        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("echo \"a & b\""), false, false), Decision::Allow);
+    }
+
+    #[test]
+    fn deny_rules_see_the_commands_of_a_line_that_is_not_split() {
+        let s = state(PermissionMode::Yolo, &[], &["run_command(rm *)"]);
+        for line in ["echo $(date); rm x", "(cd a && rm x)", "ls > out; rm x"] {
+            assert!(split_shell(line).is_none(), "{line}");
+            assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd(line), false, false), Decision::Deny(_)), "{line}");
+        }
+        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("echo $(date)"), false, false), Decision::Allow);
+    }
+
+    #[test]
+    fn a_very_long_line_is_read_too() {
+        let line = "echo \"a b\" c%d & ".repeat(20_000);
+        assert!(split_shell(&line).is_some_and(|p| p.len() == 20_000) || cfg!(windows));
+        assert!(split_shell(&"$(".repeat(100_000)).is_none());
+        assert_eq!(rules::suspects(true, "a;".repeat(100_000)).len(), 100_002);
     }
 
     #[test]

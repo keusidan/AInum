@@ -1,0 +1,23 @@
+{
+  "format": "leanfran-lock",
+  "version": 2,
+  "languages": {
+    "rust": {
+      "inputs": {
+        "compiler": "9/4.37.1",
+        "library": "945acb6a73f8b09b303abe1c06ed73bffd4a013928a60f751c8b6b18cf6c8b71",
+        "host": "",
+        "proofs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "blocks": [
+        {
+          "name": "arce_base::proved::rules",
+          "source": "src/proved.rs",
+          "hash": "91fd9b7e8cc6543bd0c2a212d913d84be71d693dfe88d7bd4fdc8e709a99b3ce"
+        }
+      ],
+      "theorems": [],
+      "functions": []
+    }
+  }
+}

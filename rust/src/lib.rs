@@ -10,6 +10,7 @@ pub mod model_hints;
 pub mod permissions;
 pub mod plan_graph;
 pub mod prompt;
+pub mod proved;
 pub mod provider;
 pub mod responses;
 pub mod safe_url;
