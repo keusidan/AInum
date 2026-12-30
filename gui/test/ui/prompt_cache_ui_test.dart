@@ -37,7 +37,7 @@ Future<void> save(WidgetTester tester) async {
 Finder field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
 
 void main() {
-  testWidgets('provider editor: the cache switch is off at first, shows the name of the field when it is on, and both are saved and shown again', (tester) async {
+  testWidgets('MODEL-062 provider editor: the cache switch is off at first, shows the name of the field when it is on, and both are saved and shown again', (tester) async {
     setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -87,7 +87,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('provider editor: a field name that cannot be used is refused with the reason, and nothing is saved', (tester) async {
+  testWidgets('MODEL-062 provider editor: a field name that cannot be used is refused with the reason, and nothing is saved', (tester) async {
     setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));

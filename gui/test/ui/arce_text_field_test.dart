@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('a text field takes suggestions, autocorrect and the keyboard learning, as the chat box does', (tester) async {
+  testWidgets('COMP-012 a text field takes suggestions, autocorrect and the keyboard learning, as the chat box does', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ArceTextField(controller: TextEditingController()))));
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.enableSuggestions, isTrue, reason: 'Japanese conversion candidates');

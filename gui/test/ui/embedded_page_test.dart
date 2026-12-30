@@ -37,7 +37,7 @@ const _html = '```html\n<h1>こんにちは</h1><script>document.title="x"</scri
 void main() {
   tearDown(() => EmbeddedPage.builder = null);
 
-  testWidgets('an HTML block has a button that shows the page inside the chat, and another that closes it', (tester) async {
+  testWidgets('ART-013 ART-014 an HTML block has a button that shows the page inside the chat, and another that closes it', (tester) async {
     final shown = <Uri>[];
     EmbeddedPage.builder = (context, address, height) {
       shown.add(address);
@@ -80,7 +80,7 @@ void main() {
     await tester.runAsync(app.preview.dispose);
   });
 
-  testWidgets('an SVG block is shown in a plain page; another language has no such button', (tester) async {
+  testWidgets('ART-016 an SVG block is shown in a plain page; another language has no such button', (tester) async {
     Uri? address;
     EmbeddedPage.builder = (context, uri, height) {
       address = uri;
@@ -105,7 +105,7 @@ void main() {
     await tester.runAsync(app.preview.dispose);
   });
 
-  testWidgets('the height is a setting, and 0 leaves the button out', (tester) async {
+  testWidgets('ART-015 the height is a setting, and 0 leaves the button out', (tester) async {
     EmbeddedPage.builder = (context, uri, height) => SizedBox(key: const ValueKey('page'), height: height);
     final app = await showing(tester, _html);
     await app.settings.update((s) => s.copyWith(inlinePreviewHeight: 0));
@@ -140,7 +140,7 @@ void main() {
   Future<void> startServer(WidgetTester tester, AppController app) => tester.runAsync(() => app.preview.publish('<p/>'));
 
   group('a page the tool show wrote into the reply', () {
-    testWidgets('it is a card for the page, not code: the title, the buttons, no JSON; the page is the one that was written', (tester) async {
+    testWidgets('ART-018 it is a card for the page, not code: the title, the buttons, no JSON; the page is the one that was written', (tester) async {
       Uri? address;
       EmbeddedPage.builder = (context, uri, height) {
         address = uri;
@@ -166,7 +166,7 @@ void main() {
       await tester.runAsync(app.preview.dispose);
     });
 
-    testWidgets('a port is drawn from this device\'s address; a file of the workspace is served from its folder', (tester) async {
+    testWidgets('ART-019 a port is drawn from this device\'s address; a file of the workspace is served from its folder', (tester) async {
       // real input and output does not run on the test's fake clock: the folder is made outside it
       final base = Directory.systemTemp.createTempSync('arce_view_ui');
       addTearDown(() => base.deleteSync(recursive: true));
@@ -208,7 +208,7 @@ void main() {
       await tester.runAsync(app.preview.dispose);
     });
 
-    testWidgets('a page that is not in the workspace (a PC has one too now) the card says so', (tester) async {
+    testWidgets('ART-020 a page that is not in the workspace (a PC has one too now) the card says so', (tester) async {
       EmbeddedPage.builder = (context, uri, height) => SizedBox(key: const ValueKey('page'), height: height);
       await showing(tester, PageBlocks.encode(const WorkspaceSource('app')));
       await tester.tap(find.text('表示'));
@@ -218,13 +218,13 @@ void main() {
       await tester.pump(const Duration(seconds: 30)); // the toast goes
     });
 
-    testWidgets('a block that holds nothing allowed stays plain code', (tester) async {
+    testWidgets('ART-021 a block that holds nothing allowed stays plain code', (tester) async {
       await showing(tester, '```arce-view\n{"port":22}\n```');
       expect(find.text('表示'), findsNothing, reason: 'port 22 is not one a user serves on');
       expect(find.textContaining('{"port":22}', findRichText: true), findsOneWidget, reason: 'shown as the code it is');
     });
 
-    testWidgets('a page opens by itself only when the setting says so, once', (tester) async {
+    testWidgets('ART-022 a page opens by itself only when the setting says so, once', (tester) async {
       var drawn = 0;
       EmbeddedPage.builder = (context, uri, height) {
         drawn++;

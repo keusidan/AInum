@@ -57,7 +57,7 @@ void main() {
   setUp(ArceDisclosure.memory.clear);
 
   group('the column', () {
-    testWidgets('820 wide with a line at each side from 900 dp, the whole width below it; no sidebar, and the menu bar at the bottom of the column', (tester) async {
+    testWidgets('NAV-002 820 wide with a line at each side from 900 dp, the whole width below it; no sidebar, and the menu bar at the bottom of the column', (tester) async {
       for (final (width, expected, lines) in [(1280.0, 820.0, true), (900.0, 820.0, true), (899.0, 899.0, false), (390.0, 390.0, false), (1920.0, 820.0, true)]) {
         await _open(tester, Size(width, 800));
         final column = find.byKey(const ValueKey('shell-column'));
@@ -72,7 +72,7 @@ void main() {
       }
     });
 
-    testWidgets('the header: the menu button, the name, who answers (a dot and provider · model) at the height of the design, and no 消去', (tester) async {
+    testWidgets('NAV-013 NAV-020 the header: the menu button, the name, who answers (a dot and provider · model) at the height of the design, and no 消去', (tester) async {
       final app = await _open(tester, const Size(1000, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
@@ -91,7 +91,7 @@ void main() {
       expect(find.byKey(const ValueKey('header-clear')), findsNothing);
     });
 
-    testWidgets('the status dot is grey while no model is connected, and red after an error', (tester) async {
+    testWidgets('NAV-014 the status dot is grey while no model is connected, and red after an error', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       Color? dot() => (tester.widget<Container>(find.byKey(const ValueKey('status-dot'))).decoration as BoxDecoration).color;
       expect(dot(), ArceColors.dark.faint, reason: 'the device model is not loaded here');
@@ -113,7 +113,7 @@ void main() {
   });
 
   group('the history drawer', () {
-    testWidgets('the close button on the menu button, 履歴, 新しい会話, search, rows with title and time, the open one lit; the footer has すべて表示 and the version', (tester) async {
+    testWidgets('HIST-002 HIST-008 HIST-011 HIST-012 HIST-020 HIST-038 NAV-027 UPD-015 the close button on the menu button, 履歴, 新しい会話, search, rows with title and time, the open one lit; the footer has すべて表示 and the version', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話', '明日の天気']);
       final menuAt = tester.getCenter(find.byKey(const ValueKey('header-menu')));
       await tester.tap(find.byKey(const ValueKey('header-menu')));
@@ -151,7 +151,7 @@ void main() {
       expect(row, isNotEmpty, reason: 'the conversation on the screen is highlighted');
     });
 
-    testWidgets('新しい会話 closes the drawer and empties the chat; すべて表示 opens the list; the close button closes it', (tester) async {
+    testWidgets('HIST-003 HIST-018 HIST-031 NAV-038 新しい会話 closes the drawer and empties the chat; すべて表示 opens the list; the close button closes it', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
@@ -185,7 +185,7 @@ void main() {
     });
 
     for (final size in const [Size(390, 844), Size(700, 900), Size(1100, 800)]) {
-      testWidgets('${size.width.toInt()} dp: the close button sits on the menu button', (tester) async {
+      testWidgets('HIST-002 ${size.width.toInt()} dp: the close button sits on the menu button', (tester) async {
         await _open(tester, size);
         final menuAt = tester.getCenter(find.byKey(const ValueKey('header-menu')));
         await tester.tap(find.byKey(const ValueKey('header-menu')));
@@ -196,7 +196,7 @@ void main() {
       });
     }
 
-    testWidgets('the dark-mode switch of the drawer changes the theme', (tester) async {
+    testWidgets('NAV-023 the dark-mode switch of the drawer changes the theme', (tester) async {
       final app = await _open(tester, const Size(1000, 800));
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
@@ -206,7 +206,7 @@ void main() {
       expect(app.settings.value.theme, ThemeMode.light);
     });
 
-    testWidgets('phone: a long press on a row shows 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
+    testWidgets('HIST-020 HIST-022 HIST-023 phone: a long press on a row shows 消去, which asks first; "やめる" keeps the conversation, "消去" deletes it', (tester) async {
       final app = await _open(tester, const Size(390, 844), saved: ['りんごの話', '明日の天気']);
       await tester.tap(find.byKey(const ValueKey('header-menu')));
       await tester.pumpAndSettle();
@@ -241,7 +241,7 @@ void main() {
   });
 
   group('消去 in the history (desktop)', () {
-    testWidgets('the header has no 消去; a right click on a row of the history shows it, which asks first and deletes the open conversation too', (tester) async {
+    testWidgets('HIST-021 HIST-022 HIST-024 the header has no 消去; a right click on a row of the history shows it, which asks first and deletes the open conversation too', (tester) async {
       final app = await _open(tester, const Size(1000, 800), saved: ['りんごの話']);
       await app.openConversation(app.conversations.first.id);
       await tester.pump();
@@ -282,7 +282,7 @@ void main() {
 
   group('the composer', () {
     for (final size in [const Size(1280, 800), const Size(390, 844)]) {
-      testWidgets('the line above the composer says who answers and, for an online provider, （外部送信） (at $size)', (tester) async {
+      testWidgets('CHAT-077 the line above the composer says who answers and, for an online provider, （外部送信） (at $size)', (tester) async {
         final app = await _open(tester, size);
         final line = find.descendant(of: find.byKey(const ValueKey('engine-line')), matching: find.byType(Text));
         expect(line, findsOneWidget);
@@ -298,7 +298,7 @@ void main() {
       });
     }
 
-    testWidgets('a pill with the placeholder, text-only tools (+, モデル, 思考, 検索, 分担) and a round send button', (tester) async {
+    testWidgets('COMP-001 COMP-002 COMP-027 COMP-046 a pill with the placeholder, text-only tools (+, モデル, 思考, 検索, 分担) and a round send button', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       await app.providers.save(_gem);
       await tester.runAsync(() => app.providers.setKey('gem', 'k'));
@@ -336,7 +336,7 @@ void main() {
       }
     });
 
-    testWidgets('検索 and 分担 are switches: lit when on, and each keeps its job', (tester) async {
+    testWidgets('COMP-043 COMP-044 検索 and 分担 are switches: lit when on, and each keeps its job', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       final before = app.settings.value.searchEnabled;
       await tester.tap(find.byKey(const ValueKey('tool-search')));
@@ -353,7 +353,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('モデル opens the picker of this conversation (the models page while no provider is saved)', (tester) async {
+    testWidgets('COMP-029 モデル opens the picker of this conversation (the models page while no provider is saved)', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       await tester.tap(find.byKey(const ValueKey('tool-model')));
       await tester.pumpAndSettle();
@@ -368,7 +368,7 @@ void main() {
       expect(find.text('この会話のモデル'), findsOneWidget);
     });
 
-    testWidgets('思考 opens the slider and 詳細 under it; the slider closes with another tap', (tester) async {
+    testWidgets('COMP-031 思考 opens the slider and 詳細 under it; the slider closes with another tap', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       expect(find.byKey(const ValueKey('thinking-panel')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('tool-thinking')));
@@ -386,7 +386,7 @@ void main() {
       expect(find.byKey(const ValueKey('thinking-panel')), findsNothing);
     });
 
-    testWidgets('focus: the border turns to the focus colour with a ring', (tester) async {
+    testWidgets('COMP-011 focus: the border turns to the focus colour with a ring', (tester) async {
       await _open(tester, const Size(1280, 800));
       BoxDecoration decoration() => tester.widget<Container>(find.byKey(const ValueKey('composer'))).decoration! as BoxDecoration;
       expect((decoration().border! as Border).top.color, ArceColors.dark.composerBorder);
@@ -398,7 +398,7 @@ void main() {
   });
 
   group('messages', () {
-    testWidgets('the user message is a full pill at the right, at most 86 % of the column; the reply keeps its look', (tester) async {
+    testWidgets('CHAT-004 the user message is a full pill at the right, at most 86 % of the column; the reply keeps its look', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       app.chat.restore(ConversationSnapshot(
         messages: [UiMessage(id: 0, role: Role.user, text: 'あ' * 200), const UiMessage(id: 1, role: Role.assistant, text: 'こたえ')],
@@ -414,7 +414,7 @@ void main() {
       expect(tester.getRect(bubble).right, greaterThan(820 + 230 - 40), reason: 'at the right of the column');
     });
 
-    testWidgets('the light theme keeps its own bubble colour (also a pill)', (tester) async {
+    testWidgets('CHAT-005 the light theme keeps its own bubble colour (also a pill)', (tester) async {
       final app = await _open(tester, const Size(1280, 800), dark: false);
       app.chat.restore(const ConversationSnapshot(messages: [UiMessage(id: 0, role: Role.user, text: 'こんにちは')], history: [], nextId: 1));
       await tester.pump();
@@ -426,7 +426,7 @@ void main() {
   });
 
   group('the menu bar at the bottom', () {
-    testWidgets('four items, an icon over its name, in this order; each opens its page and the open one is lit', (tester) async {
+    testWidgets('NAV-005 four items, an icon over its name, in this order; each opens its page and the open one is lit', (tester) async {
       final app = await _open(tester, const Size(1280, 800));
       const items = [('nav-chat', 'チャット', AppPage.chat), ('nav-models', 'モデル', AppPage.models), ('nav-artifacts', '生成物', AppPage.artifacts), ('nav-settings', '設定', AppPage.settings)];
       final bar = find.byKey(const ValueKey('bottom-nav'));
@@ -454,7 +454,7 @@ void main() {
       }
     });
 
-    testWidgets('phone: the bar is there and 設定 opens the settings sheet', (tester) async {
+    testWidgets('NAV-008 phone: the bar is there and 設定 opens the settings sheet', (tester) async {
       final app = await _open(tester, const Size(390, 844));
       expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('nav-settings')));
@@ -465,7 +465,7 @@ void main() {
   });
 
   group('the settings sheet (phone)', () {
-    testWidgets('the dark-mode switch in the sheet changes the theme', (tester) async {
+    testWidgets('NAV-023 SET-012 the dark-mode switch in the sheet changes the theme', (tester) async {
       final app = await _open(tester, const Size(390, 844));
       await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();

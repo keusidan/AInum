@@ -71,7 +71,7 @@ void main() {
   // which 詳細 is open is remembered for the run; every test starts closed
   setUp(ArceDisclosure.memory.clear);
 
-  testWidgets('phone layout: welcome screen, a header with 履歴 and 設定 only, and a demo reply', (tester) async {
+  testWidgets('CHAT-001 COMP-004 NAV-001 NAV-021 phone layout: welcome screen, a header with 履歴 and 設定 only, and a demo reply', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -102,7 +102,7 @@ void main() {
     expect(find.text('こんにちは'), findsWidgets);
   });
 
-  testWidgets('phone: 設定 opens a sheet with the seven pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
+  testWidgets('NAV-008 NAV-009 SET-010 UPD-015 phone: 設定 opens a sheet with the seven pages of 詳細設定 (same names, same order), and each opens its page', (tester) async {
     setSize(tester, const Size(411, 900));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -145,7 +145,7 @@ void main() {
     }
   });
 
-  testWidgets('wide: 設定 goes straight to the settings page (no sheet), and チャット comes back', (tester) async {
+  testWidgets('NAV-010 SET-011 wide: 設定 goes straight to the settings page (no sheet), and チャット comes back', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -163,7 +163,7 @@ void main() {
     expect(app.page, AppPage.chat);
   });
 
-  testWidgets('desktop layout below 1200 dp: one column, no sidebar; the drawer has the dark mode switch, the menu bar the pages', (tester) async {
+  testWidgets('HIST-008 HIST-038 UPD-015 desktop layout below 1200 dp: one column, no sidebar; the drawer has the dark mode switch, the menu bar the pages', (tester) async {
     setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -200,7 +200,7 @@ void main() {
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
-  testWidgets('models page: the Hub ranking per size, the file that fits picked by itself, the others a tap away', (tester) async {
+  testWidgets('MODEL-007 models page: the Hub ranking per size, the file that fits picked by itself, the others a tap away', (tester) async {
     setSize(tester, const Size(411, 2400));
     final app = await makeApp(tester);
     final asked = <String>[];
@@ -270,7 +270,7 @@ void main() {
     expect(prefs.getString('hub.ranking.v1'), contains('unsloth/Qwen3.5-4B-GGUF'));
   });
 
-  testWidgets('models page: with no ranking (offline, or not read yet) the built-in models are listed', (tester) async {
+  testWidgets('MODEL-008 models page: with no ranking (offline, or not read yet) the built-in models are listed', (tester) async {
     setSize(tester, const Size(411, 2400));
     final app = await makeApp(tester);
     app.models.hubGet = (url, headers) async => throw const SocketException('offline');
@@ -285,7 +285,7 @@ void main() {
     expect(find.text('組み込みのモデル'), findsNothing);
   });
 
-  testWidgets('settings page: the seven pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {
+  testWidgets('SET-001 settings page: the seven pages are a list (an icon, the name, what is in it), and nothing else is on the first screen', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -314,7 +314,7 @@ void main() {
     }
   });
 
-  testWidgets('settings page: the list of pages fits the column at every size and text scale, and every row is a touch target', (tester) async {
+  testWidgets('SET-002 settings page: the list of pages fits the column at every size and text scale, and every row is a touch target', (tester) async {
     for (final (size, scale) in [(const Size(360, 800), 1.0), (const Size(360, 800), 1.3), (const Size(411, 860), 1.3), (const Size(1280, 800), 1.0)]) {
       setSize(tester, size);
       final app = await makeApp(tester);
@@ -333,7 +333,7 @@ void main() {
     }
   });
 
-  testWidgets('settings page: a row moves to the page\'s own screen, which shows only its settings; back returns to the list', (tester) async {
+  testWidgets('SET-003 SET-004 settings page: a row moves to the page\'s own screen, which shows only its settings; back returns to the list', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -368,7 +368,7 @@ void main() {
     expect(app.settings.value.autoTitle, isFalse);
   });
 
-  testWidgets('settings page: the search field lists the matching rows of every page; a result opens its page; clearing brings the list back; nothing scrolls', (tester) async {
+  testWidgets('SET-014 SET-015 SET-016 SET-017 SET-018 SET-022 settings page: the search field lists the matching rows of every page; a result opens its page; clearing brings the list back; nothing scrolls', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -415,7 +415,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-page-models')), findsOneWidget);
   });
 
-  testWidgets('settings page: the system\'s back returns from a page to the list, and the screen keeps its place in the app', (tester) async {
+  testWidgets('SET-005 SET-006 settings page: the system\'s back returns from a page to the list, and the screen keeps its place in the app', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -443,7 +443,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-page-data')), findsOneWidget);
   });
 
-  testWidgets('settings page: opening a page does not scroll anything, and the page starts at its top', (tester) async {
+  testWidgets('SET-007 settings page: opening a page does not scroll anything, and the page starts at its top', (tester) async {
     // a short window, so that the list is taller than the screen
     setSize(tester, const Size(411, 520));
     final app = await makeApp(tester);
@@ -470,7 +470,7 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const ValueKey('settings-back'))).dy, lessThan(140), reason: 'the header is at the top of the screen');
   });
 
-  testWidgets('settings page: openSettings (the sidebar, the banner, the 分担 button) opens that page directly, also from another page', (tester) async {
+  testWidgets('SET-008 settings page: openSettings (the sidebar, the banner, the 分担 button) opens that page directly, also from another page', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -495,7 +495,7 @@ void main() {
     expect(app.settingsSection.value, isNull, reason: 'the request was taken');
   });
 
-  testWidgets('settings page: every name under the thinking icons stays on one line in its tile', (tester) async {
+  testWidgets('SET-092 settings page: every name under the thinking icons stays on one line in its tile', (tester) async {
     setSize(tester, const Size(1280, 1400));
     final app = await makeApp(tester);
     // a larger text, as on a phone set to it
@@ -518,7 +518,7 @@ void main() {
     }
   });
 
-  testWidgets('settings page: the KV cache file settings appear once the switch is on', (tester) async {
+  testWidgets('MODEL-034 settings page: the KV cache file settings appear once the switch is on', (tester) async {
     setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -540,7 +540,7 @@ void main() {
     expect(find.text('この端末（OS）では保存できません'), findsOneWidget, reason: 'there is no device engine in a test');
   });
 
-  testWidgets('settings page: the online models have the lookup switches, and a 256K length can be typed', (tester) async {
+  testWidgets('MODEL-031 settings page: the online models have the lookup switches, and a 256K length can be typed', (tester) async {
     setSize(tester, const Size(411, 1400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -559,7 +559,7 @@ void main() {
     expect(app.settings.value.onlineMaxTokens, 262144, reason: 'the old 32768 ceiling is gone');
   });
 
-  testWidgets('model editor: limits, the maker\'s note and a thinking format can be set and saved', (tester) async {
+  testWidgets('MODEL-072 model editor: limits, the maker\'s note and a thinking format can be set and saved', (tester) async {
     setSize(tester, const Size(500, 2600));
     final app = await makeApp(tester);
     const config = ProviderConfig(
@@ -636,7 +636,7 @@ void main() {
     expect(saved.thinking.replay, ReasoningReplay.never);
   });
 
-  testWidgets('chat: the thinking menu chooses how an online model thinks, and says when nothing is sent', (tester) async {
+  testWidgets('COMP-032 chat: the thinking menu chooses how an online model thinks, and says when nothing is sent', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(const ProviderConfig(
@@ -683,7 +683,7 @@ void main() {
     expect(stored().effort, isEmpty);
   });
 
-  testWidgets('chat: the thinking menu of the device model has the switch and the speed slider', (tester) async {
+  testWidgets('COMP-033 chat: the thinking menu of the device model has the switch and the speed slider', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -762,7 +762,7 @@ void main() {
     expect(app.engine.planner!(request('coding')), isNull);
   });
 
-  testWidgets('chat: the 分担 button turns the coding mode on and goes to its settings when it is not ready', (tester) async {
+  testWidgets('COMP-044 chat: the 分担 button turns the coding mode on and goes to its settings when it is not ready', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -777,7 +777,7 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // the toast's timer
   });
 
-  testWidgets('settings page: the limits are in groups behind 詳細, and a number is typed freely with guide chips under it', (tester) async {
+  testWidgets('SET-030 SET-033 SET-035 SET-036 SET-037 SET-039 SET-040 SET-103 settings page: the limits are in groups behind 詳細, and a number is typed freely with guide chips under it', (tester) async {
     setSize(tester, const Size(411, 1000));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -853,7 +853,7 @@ void main() {
     expect(find.text(full), findsWidgets, reason: 'the field now shows the choice');
   });
 
-  testWidgets('a chat can be left while it answers: it goes on in the background, is saved, and can be opened again', (tester) async {
+  testWidgets('HIST-028 a chat can be left while it answers: it goes on in the background, is saved, and can be opened again', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -899,7 +899,7 @@ void main() {
     expect(app.chat.state.messages.last.text, isNotEmpty);
   });
 
-  testWidgets('a new conversation gets its title from the model after the first answer; the first question is the title until then', (tester) async {
+  testWidgets('HIST-030 SET-056 a new conversation gets its title from the model after the first answer; the first question is the title until then', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     final asked = <String>[];
@@ -953,7 +953,7 @@ void main() {
     expect(asked, hasLength(3), reason: 'only the answer');
   });
 
-  testWidgets('with the setting off, or for the device model, no title is asked for', (tester) async {
+  testWidgets('HIST-030 SET-056 with the setting off, or for the device model, no title is asked for', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     var calls = 0;
@@ -1088,7 +1088,7 @@ void main() {
     expect(app.errors.recent.first.status, contains('トークンが未設定'));
   });
 
-  testWidgets('the text size is a setting and applies to the whole screen', (tester) async {
+  testWidgets('NAV-028 SET-089 the text size is a setting and applies to the whole screen', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1103,7 +1103,7 @@ void main() {
     expect(app.settings.value.toJson()['fontScale'], 1.5);
   });
 
-  testWidgets('a reply is plain text over the whole width: no name, no role, no bubble, no model button', (tester) async {
+  testWidgets('CHAT-008 a reply is plain text over the whole width: no name, no role, no bubble, no model button', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1120,7 +1120,7 @@ void main() {
     expect(find.byTooltip('モデル管理'), findsNothing, reason: 'the model button of the input row is gone');
   });
 
-  testWidgets('settings page: 検索 has its own page: shared values, the order, local servers, online APIs and DuckDuckGo', (tester) async {
+  testWidgets('SET-075 SET-076 settings page: 検索 has its own page: shared values, the order, local servers, online APIs and DuckDuckGo', (tester) async {
     setSize(tester, const Size(411, 2400));
     final app = await makeApp(tester);
     await app.settings.update((s) => s.copyWith(searxngUrl: 'http://192.168.0.10:8080', searchApis: [
@@ -1191,7 +1191,7 @@ void main() {
     expect(withKeyboard, 316, reason: 'above the keyboard, which already covers the bar');
   });
 
-  testWidgets('settings page: local and online model settings are kept apart', (tester) async {
+  testWidgets('MODEL-034 settings page: local and online model settings are kept apart', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1215,7 +1215,7 @@ void main() {
     expect(online.temperature, isNull);
   });
 
-  testWidgets('phone: 履歴 opens a drawer from the left where the history can be searched, and each row has 消去', (tester) async {
+  testWidgets('HIST-001 HIST-011 HIST-013 HIST-014 HIST-015 phone: 履歴 opens a drawer from the left where the history can be searched, and each row has 消去', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     Map<String, Object?> conversation(String text) => {
@@ -1276,7 +1276,7 @@ void main() {
     expect(app.chat.state.messages.first.text, 'りんごの話をして');
   });
 
-  testWidgets('desktop below 1200 dp: 履歴 opens the drawer from the left, the close button and the dimmed page close it; there is no sidebar', (tester) async {
+  testWidgets('HIST-001 HIST-003 desktop below 1200 dp: 履歴 opens the drawer from the left, the close button and the dimmed page close it; there is no sidebar', (tester) async {
     setSize(tester, const Size(1000, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1299,7 +1299,7 @@ void main() {
     expect(find.byKey(const ValueKey('history-sidebar')), findsNothing);
   });
 
-  testWidgets('wide (1200 dp and more): the history stays open at the left, the column keeps its width, and there is no menu button', (tester) async {
+  testWidgets('HIST-006 HIST-007 NAV-003 wide (1200 dp and more): the history stays open at the left, the column keeps its width, and there is no menu button', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1327,7 +1327,7 @@ void main() {
     expect(find.byKey(const ValueKey('header-menu')), findsOneWidget);
   });
 
-  testWidgets('above the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {
+  testWidgets('CHAT-072 above the input: the size of the next request in tokens, with what is typed counted, and the model\'s context when it is known', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(const ProviderConfig(
@@ -1367,14 +1367,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  test('the short token line says the share of the context in words once it takes most of it (not by colour alone)', () {
+  test('CHAT-073 the short token line says the share of the context in words once it takes most of it (not by colour alone)', () {
     expect(PromptTokenLine.brief(const PromptTokens(system: 1, tools: 2, conversation: 3, draft: 4)), '約 10 トークン');
     expect(PromptTokenLine.brief(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0, context: 100)), '約 50 トークン');
     expect(PromptTokenLine.brief(const PromptTokens(system: 85, tools: 0, conversation: 0, draft: 0, context: 100)), '約 85 トークン（文脈の 85%）');
     expect(PromptTokenLine.brief(const PromptTokens(system: 120, tools: 0, conversation: 0, draft: 0, context: 100)), '約 120 トークン（文脈の 120%）');
   });
 
-  test('the token line is written the way it is read: grouped digits, the parts, and the context when it is known', () {
+  test('CHAT-074 the token line is written the way it is read: grouped digits, the parts, and the context when it is known', () {
     expect(PromptTokenLine.group(1234567), '1,234,567');
     expect(PromptTokenLine.group(12), '12');
     expect(
@@ -1386,7 +1386,7 @@ void main() {
     expect(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0).ratio, isNull);
   });
 
-  testWidgets('the header has the menu button and no 消去 (it is in the history); 設定 is in the menu bar, with no icon button in the header', (tester) async {
+  testWidgets('NAV-010 NAV-020 NAV-021 the header has the menu button and no 消去 (it is in the history); 設定 is in the menu bar, with no icon button in the header', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1409,7 +1409,7 @@ void main() {
     expect(app.page, AppPage.settings);
   });
 
-  testWidgets('settings: the tools that are not asked about again are listed, and one can be taken out', (tester) async {
+  testWidgets('CHAT-046 SET-073 settings: the tools that are not asked about again are listed, and one can be taken out', (tester) async {
     setSize(tester, const Size(411, 2400));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -1432,7 +1432,7 @@ void main() {
   });
 
   group('notifications about a reply', () {
-    testWidgets('the app in front of the chat: nothing; away: one when the reply is finished; each kind has its own setting', (tester) async {
+    testWidgets('SET-095 the app in front of the chat: nothing; away: one when the reply is finished; each kind has its own setting', (tester) async {
       final shown = <ReplyEventKind>[];
       final app = await makeApp(tester, notifier: _FakeNotifier(shown));
       await tester.pumpWidget(ArceApp(app: app));

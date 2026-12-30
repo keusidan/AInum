@@ -10,7 +10,7 @@ void main() {
 
   DateTime at(int hour, [int minute = 0]) => DateTime(2026, 12, 16, hour, minute);
 
-  test('each hour falls in its part of the day', () {
+  test('CHAT-001 each hour falls in its part of the day', () {
     expect(dayPartOf(at(0)), DayPart.lateNight);
     expect(dayPartOf(at(4, 59)), DayPart.lateNight);
     expect(dayPartOf(at(5)), DayPart.earlyMorning);
@@ -25,7 +25,7 @@ void main() {
     expect(dayPartOf(at(23, 59)), DayPart.night);
   });
 
-  test('every part of the day has lines, and the pick chooses among them', () {
+  test('CHAT-001 every part of the day has lines, and the pick chooses among them', () {
     for (final part in DayPart.values) {
       expect(greetings[part], isNotEmpty, reason: part.name);
     }
@@ -35,7 +35,7 @@ void main() {
     expect(greetingFor(at(21), -3), isIn(greetings[DayPart.night]!));
   });
 
-  testWidgets('an empty conversation is greeted for the time of day', (tester) async {
+  testWidgets('CHAT-001 an empty conversation is greeted for the time of day', (tester) async {
     greetingClock = () => at(2, 30);
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);

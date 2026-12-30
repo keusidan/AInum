@@ -214,7 +214,7 @@ void page(String description, Future<void> Function(WidgetTester tester) body) =
 
 void main() {
   group('Sharing page, owner and guest flows', () {
-    page('opening the page looks at the relays once', (tester) async {
+    page('SHARE-002 opening the page looks at the relays once', (tester) async {
       final sharing = FakeOwnerSharing(_full());
       await pumpPage(tester, sharing);
       await tester.pump();
@@ -224,7 +224,7 @@ void main() {
       expect(sharing.refreshes, 1, reason: 'a change of the state is not a reason to ask again');
     });
 
-    page('both sides are shown with the words of the terms', (tester) async {
+    page('SHARE-011 SHARE-023 SHARE-024 SHARE-032 both sides are shown with the words of the terms', (tester) async {
       await pumpPage(tester, FakeOwnerSharing(_full()));
       for (final word in ['ゲスト', 'オーナー', '承認待ち', '許可中', 'アクセスを申請', '共有されたもの', '共有する']) {
         expect(find.text(word), findsOneWidget, reason: word);
@@ -237,7 +237,7 @@ void main() {
       expect(find.textContaining('キーがありません'), findsOneWidget, reason: 'a model without a key is said, before a guest asks');
     });
 
-    page('the guest sends an invitation with a name and a note', (tester) async {
+    page('SHARE-007 the guest sends an invitation with a name and a note', (tester) async {
       final sharing = FakeOwnerSharing(_full());
       await pumpPage(tester, sharing);
       await tester.tap(find.byKey(const ValueKey('share-request')));
@@ -251,7 +251,7 @@ void main() {
       expect(sharing.calls, ['invite:ainum-collab://invite?relay=https%3A%2F%2Fr.example&owner=o&code=ABCDE-FGHJK|Mina|よろしく']);
     });
 
-    page('the guest leaves a shared provider and withdraws a request', (tester) async {
+    page('SHARE-010 SHARE-012 the guest leaves a shared provider and withdraws a request', (tester) async {
       final sharing = FakeOwnerSharing(_full());
       await pumpPage(tester, sharing);
       await tester.tap(find.byKey(const ValueKey('share-leave-s1')));
@@ -260,7 +260,7 @@ void main() {
       expect(sharing.calls, ['leave:s1', 'dismiss:r1']);
     });
 
-    page('the request button waits while the service is not reachable', (tester) async {
+    page('SHARE-003 SHARE-004 SHARE-006 the request button waits while the service is not reachable', (tester) async {
       final sharing = FakeOwnerSharing(const SharingState(connected: false, canRequest: false, statusLabel: '接続できません', problem: 'リレーに届きません。アドレスと回線を確かめてください。'));
       await pumpPage(tester, sharing);
       expect(find.text('接続できません'), findsOneWidget);
@@ -268,7 +268,7 @@ void main() {
       expect(tester.widget<SoftButton>(find.byKey(const ValueKey('share-request'))).onTap, isNull);
     });
 
-    page('registering sends the address, the name and the code; the invitation is shown once with copy buttons', (tester) async {
+    page('SHARE-017 SHARE-019 registering sends the address, the name and the code; the invitation is shown once with copy buttons', (tester) async {
       final sharing = FakeOwnerSharing(const SharingState(
         connected: false,
         owner: OwnerState(available: true, link: OwnerLink.notRegistered, detail: '登録していません'),
@@ -308,7 +308,7 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
     });
 
-    page('the switch, the new code and the unregistering reach the controller', (tester) async {
+    page('SHARE-014 SHARE-016 SHARE-020 SHARE-021 the switch, the new code and the unregistering reach the controller', (tester) async {
       final sharing = FakeOwnerSharing(_full());
       await pumpPage(tester, sharing);
       await tester.tap(find.byKey(const ValueKey('share-owner-switch')));
@@ -324,7 +324,7 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
     });
 
-    page('approval: only the models that can be given are on offer, and what is over the limit is refused (not lowered)', (tester) async {
+    page('SHARE-026 approval: only the models that can be given are on offer, and what is over the limit is refused (not lowered)', (tester) async {
       final sharing = FakeOwnerSharing(_full())..form = _form;
       await pumpPage(tester, sharing, size: const Size(600, 3000));
       await tester.tap(find.byKey(const ValueKey('share-approve-p1')));
@@ -351,7 +351,7 @@ void main() {
       expect(sharing.calls, ['approveWith:p1|flash,pro|200000|86400|30|86400|false']);
     });
 
-    page('approval without a model to share says why and cannot be confirmed', (tester) async {
+    page('SHARE-027 approval without a model to share says why and cannot be confirmed', (tester) async {
       final sharing = FakeOwnerSharing(_full())
         ..form = const ApprovalForm(
           who: 'Ren',
@@ -367,7 +367,7 @@ void main() {
       expect(sharing.calls, isEmpty);
     });
 
-    page('approval starts from 400,000 tokens (over the whole grant), 60 a minute, 4 at once, 7 days, no tools and no model chosen', (tester) async {
+    page('SHARE-028 approval starts from 400,000 tokens (over the whole grant), 60 a minute, 4 at once, 7 days, no tools and no model chosen', (tester) async {
       final sharing = FakeOwnerSharing(_full())
         ..form = const ApprovalForm(
           who: 'Ren',
@@ -406,7 +406,7 @@ void main() {
       expect(sharing.calls, ['approveWith:p1|flash|400000|$approvalDefaultPeriodSecs|60|604800|false']);
     });
 
-    page('deny and block reach the controller; pause, change and revoke work on a grant', (tester) async {
+    page('SHARE-030 SHARE-031 deny and block reach the controller; pause, change and revoke work on a grant', (tester) async {
       final sharing = FakeOwnerSharing(_full())..form = _form;
       await pumpPage(tester, sharing, size: const Size(600, 3000));
       await tester.tap(find.text('断る'));
@@ -425,7 +425,7 @@ void main() {
       expect(sharing.calls.last, 'update:g1|flash|300000');
     });
 
-    page('a paused grant offers 再開; an ended one offers nothing', (tester) async {
+    page('SHARE-031 a paused grant offers 再開; an ended one offers nothing', (tester) async {
       final sharing = FakeOwnerSharing(const SharingState(
         connected: true,
         owner: OwnerState(available: true, registered: true, link: OwnerLink.connected),
@@ -441,7 +441,7 @@ void main() {
       expect(find.textContaining('取り消し済み'), findsOneWidget);
     });
 
-    page('honest owner states: the detail line says what to do', (tester) async {
+    page('SHARE-034 honest owner states: the detail line says what to do', (tester) async {
       for (final (link, detail) in [
         (OwnerLink.unreachable, 'リレーに届きません。回線とアドレスを確かめてください。'),
         (OwnerLink.rejected, 'リレーが登録を認めません。登録し直してください。'),
@@ -453,7 +453,7 @@ void main() {
       }
     });
 
-    page('the rows follow the copy rules: short titles, short notes, not too many rows', (tester) async {
+    page('SHARE-037 the rows follow the copy rules: short titles, short notes, not too many rows', (tester) async {
       final sharing = FakeOwnerSharing(_full());
       await pumpPage(tester, sharing);
       final rows = tester.widgetList<SettingRow>(find.byType(SettingRow, skipOffstage: false)).toList();
@@ -464,7 +464,7 @@ void main() {
       }
     });
 
-    page('a controller that only knows the first four actions still works (one line to ask)', (tester) async {
+    page('SHARE-008 a controller that only knows the first four actions still works (one line to ask)', (tester) async {
       final sharing = _Legacy();
       await pumpPage(tester, sharing);
       await tester.tap(find.byKey(const ValueKey('share-request')));

@@ -97,7 +97,7 @@ void main() {
   setUp(ArceDisclosure.memory.clear);
 
   group('Models page', () {
-    testWidgets('wide: the list and the provider are side by side; narrow: the provider is a screen of its own, and back returns to the list', (tester) async {
+    testWidgets('MODEL-018 wide: the list and the provider are side by side; narrow: the provider is a screen of its own, and back returns to the list', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await appWithProvider(tester);
       await show(tester, app);
@@ -125,7 +125,7 @@ void main() {
       expect(find.byKey(const ValueKey('provider-tile-gem')), findsNothing, reason: 'back again: the list of settings pages');
     });
 
-    testWidgets('a provider has no model of its own: the list counts its models, its page has no 使う, and the header says モデル未設定 with no model chosen', (tester) async {
+    testWidgets('MODEL-023 a provider has no model of its own: the list counts its models, its page has no 使う, and the header says モデル未設定 with no model chosen', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await appWithProvider(tester);
       await show(tester, app);
@@ -141,7 +141,7 @@ void main() {
       expect(app.modelLabelFor(null), 'モデル未設定');
     });
 
-    testWidgets('a provider: the enable switch and a model switch are saved; the test says it worked with its time; the key is never shown', (tester) async {
+    testWidgets('MODEL-035 MODEL-037 MODEL-038 MODEL-046 a provider: the enable switch and a model switch are saved; the test says it worked with its time; the key is never shown', (tester) async {
       setSize(tester, const Size(1280, 1400));
       final app = await appWithProvider(tester);
       await show(tester, app);
@@ -185,7 +185,7 @@ void main() {
   });
 
   group('search and keys', () {
-    testWidgets('a hit opens its page, opens the 詳細 it sits in, and leaves the search empty', (tester) async {
+    testWidgets('SET-019 a hit opens its page, opens the 詳細 it sits in, and leaves the search empty', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await appWithProvider(tester);
       await show(tester, app, SettingsSection.basic);
@@ -200,7 +200,7 @@ void main() {
       expect(tester.widget<ArceTextField>(find.byKey(const ValueKey('settings-search'))).controller.text, isEmpty);
     });
 
-    testWidgets('"/" and Ctrl+K focus the search; "/" typed in a field is just a letter', (tester) async {
+    testWidgets('SET-024 SET-025 "/" and Ctrl+K focus the search; "/" typed in a field is just a letter', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await appWithProvider(tester);
       await show(tester, app, SettingsSection.basic);
@@ -223,7 +223,7 @@ void main() {
   });
 
   group('Sharing page', () {
-    testWidgets('not connected: it says so, shows nothing, and the request button is off', (tester) async {
+    testWidgets('SHARE-001 not connected: it says so, shows nothing, and the request button is off', (tester) async {
       setSize(tester, const Size(411, 1400));
       final app = await makeApp(tester);
       await show(tester, app, SettingsSection.sharing);
@@ -235,7 +235,7 @@ void main() {
       expect(tester.widget<SoftButton>(find.byKey(const ValueKey('share-request'))).onTap, isNull);
     });
 
-    testWidgets('a controller fills both sides; the four actions reach it', (tester) async {
+    testWidgets('SHARE-008 SHARE-025 SHARE-038 a controller fills both sides; the four actions reach it', (tester) async {
       setSize(tester, const Size(411, 2000));
       final sharing = FakeSharing(SharingState(
         connected: true,
@@ -309,7 +309,7 @@ void main() {
 }
 
 void _numberGuide() {
-  test('number guide: the range of the guide values, what 0 means, and whether a value is outside', () {
+  test('SET-040 number guide: the range of the guide values, what 0 means, and whether a value is outside', () {
     String limit(int v) => v == 0 ? '制限なし' : '$v';
     expect(NumberGuide.line(const [0, 300, 800, 1500, 3000], limit, ' 文字'), '目安 300〜3000 文字・0 は制限なし');
     expect(NumberGuide.line(const [1, 3, 5, 10, 20], (v) => '$v', ''), '目安 1〜20');

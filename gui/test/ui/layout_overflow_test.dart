@@ -68,7 +68,7 @@ void main() {
       for (final scale in _scales) {
         final label = '${dark ? 'dark' : 'light'} ${size.width.round()}x${size.height.round()} text x$scale';
 
-        testWidgets('no overflow or exception: chat screens, $label', (tester) async {
+        testWidgets('NAV-030 no overflow or exception: chat screens, $label', (tester) async {
           final app = await _open(tester, size, scale, dark);
           expect(tester.takeException(), isNull, reason: 'empty chat');
 
@@ -90,7 +90,7 @@ void main() {
           expect(tester.takeException(), isNull, reason: 'a tool waiting for approval');
         });
 
-        testWidgets('no overflow or exception: header, history drawer, settings sheet, composer tools, $label', (tester) async {
+        testWidgets('HIST-040 NAV-030 NAV-038 no overflow or exception: header, history drawer, settings sheet, composer tools, $label', (tester) async {
           final app = await _open(tester, size, scale, dark);
           Future<void> look(String reason) async {
             await _frames(tester);
@@ -129,7 +129,7 @@ void main() {
           }
         });
 
-        testWidgets('no overflow or exception: settings, $label', (tester) async {
+        testWidgets('NAV-030 no overflow or exception: settings, $label', (tester) async {
           final app = await _open(tester, size, scale, dark);
           app.goTo(AppPage.settings);
           await _frames(tester);
@@ -156,7 +156,7 @@ void main() {
           }
         });
 
-        testWidgets('no overflow or exception: models, $label', (tester) async {
+        testWidgets('MODEL-089 NAV-030 no overflow or exception: models, $label', (tester) async {
           final app = await _open(tester, size, scale, dark);
           // the 詳細 of the provider open: the longest of the pages
           ArceDisclosure.memory['models.provider.gem'] = true;

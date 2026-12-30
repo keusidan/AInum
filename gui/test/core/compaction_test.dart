@@ -162,7 +162,7 @@ void main() {
       expect(chat.state.task, TaskState.completed);
     });
 
-    test('the button: summarizes at once, whatever the context says, and the next request carries the summary', () async {
+    test('CHAT-076 the button: summarizes at once, whatever the context says, and the next request carries the summary', () async {
       await setUpChat([
         ('答え1', FinishReason.eog),
         ('答え2', FinishReason.eog),
@@ -198,7 +198,7 @@ void main() {
       expect(engine.requests.last.prompt, contains('質問1' * 40));
     });
 
-    test('a model that gives no summary leaves the conversation as it is', () async {
+    test('CHAT-076 a model that gives no summary leaves the conversation as it is', () async {
       await setUpChat([
         ('答え1', FinishReason.eog),
         ('答え2', FinishReason.eog),

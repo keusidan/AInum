@@ -68,7 +68,7 @@ void main() {
   const askJson =
       '{"name":"ask_user","arguments":{"title":"どの言語？","options":["Kotlin","Java"],"allow_free_input":true}}';
 
-  test('an attached image is marked in the prompt and its bytes go with the request', () async {
+  test('COMP-018 an attached image is marked in the prompt and its bytes go with the request', () async {
     final engine = ScriptedEngine([('見えます', FinishReason.eog)]);
     final chat = ChatController(engine);
     final image = ImageData('image/png', Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]));
@@ -108,7 +108,7 @@ void main() {
     expect(chat.userInputs, 3, reason: 'an approval card of a setting is not an answer to the design');
   });
 
-  test('separates thinking from the answer', () async {
+  test('CHAT-026 separates thinking from the answer', () async {
     final chat = ChatController(
       ScriptedEngine([('<think>考え中</think>こんにちは', FinishReason.eog)]),
     );
@@ -120,7 +120,7 @@ void main() {
   });
 
   test(
-    'a tool call becomes a question tile and the answer resumes generation',
+    'CHAT-047 a tool call becomes a question tile and the answer resumes generation',
     () async {
       final engine = ScriptedEngine([
         (
@@ -169,7 +169,7 @@ void main() {
     expect(chat.state.task, TaskState.userWait);
   });
 
-  test('a reply cut by the token budget goes on by itself, without the user pressing 続行', () async {
+  test('CHAT-054 a reply cut by the token budget goes on by itself, without the user pressing 続行', () async {
     final engine = ScriptedEngine([
       ('前半はここで切れる', FinishReason.length),
       ('と後半で終わる', FinishReason.eog),
@@ -200,7 +200,7 @@ void main() {
     expect(chat.state.canContinue, isFalse);
   });
 
-  test('only a reply the user stopped or that failed can be continued by hand, never one cut by the token budget', () {
+  test('CHAT-054 only a reply the user stopped or that failed can be continued by hand, never one cut by the token budget', () {
     ChatState withLast(FinishReason finish) {
       final chat = ChatController(ScriptedEngine(const []))
         ..restore(
@@ -240,7 +240,7 @@ void main() {
     expect(chat.state.error, contains('新しい内容を生成できませんでした'));
   });
 
-  test('a reply the user stopped ends as cancelled, not as completed', () async {
+  test('CHAT-053 a reply the user stopped ends as cancelled, not as completed', () async {
     final engine = ScriptedEngine([('途中で', FinishReason.cancelled)]);
     final chat = ChatController(engine);
     await chat.send('説明して');
@@ -249,7 +249,7 @@ void main() {
     expect(chat.state.messages.last.finish, FinishReason.cancelled);
   });
 
-  test('a stopped reply can be continued from where it ended', () async {
+  test('CHAT-055 a stopped reply can be continued from where it ended', () async {
     final engine = ScriptedEngine([
       ('<think>x</think>前半', FinishReason.cancelled),
       ('と後半', FinishReason.eog),
@@ -269,7 +269,7 @@ void main() {
     expect(engine.requests.last.prompt, endsWith('前半'));
   });
 
-  test('regenerate replaces the last reply using the same prompt', () async {
+  test('CHAT-024 regenerate replaces the last reply using the same prompt', () async {
     final engine = ScriptedEngine([
       ('一回目', FinishReason.eog),
       ('二回目', FinishReason.eog),
@@ -353,7 +353,7 @@ void main() {
     expect(told, lessThan(100), reason: 'the screen is given the state a few times, not for every piece');
   });
 
-  test('how long the model thought is counted from its first thinking text to its first word, and the live mark is cleared', () async {
+  test('CHAT-026 how long the model thought is counted from its first thinking text to its first word, and the live mark is cleared', () async {
     final engine = _SlowThinker();
     final chat = ChatController(engine, store: (_, {required generating}) {});
     final seen = <int>[]; // the live marks the screen saw
@@ -384,7 +384,7 @@ void main() {
     expect(chat.state.messages.last.thinkingMs, greaterThan(0));
   });
 
-  test('a stop pressed before the request is sent (the tools are still being listed) is not forgotten', () async {
+  test('CHAT-057 a stop pressed before the request is sent (the tools are still being listed) is not forgotten', () async {
     final engine = ScriptedEngine([('この返信は届かない', FinishReason.eog)]);
     final listing = Completer<List<ToolDefinition>>();
     final chat = ChatController(engine, extraTools: () => listing.future, store: (_, {required generating}) {});
@@ -474,7 +474,7 @@ void main() {
   });
 
   group('the size of the next request', () {
-    test('the parts add up to what is actually sent: instructions, tools, the conversation so far and what is typed', () async {
+    test('CHAT-072 the parts add up to what is actually sent: instructions, tools, the conversation so far and what is typed', () async {
       final engine = ScriptedEngine([('はい、Dart です。', FinishReason.eog), ('どうも', FinishReason.eog)]);
       final tool = ToolDefinition(name: 'mcp_x__list_things', description: 'lists things', parameters: Protocol.runCommand.parameters);
       final chat = ChatController(engine, extraTools: () async => [tool]);
@@ -660,7 +660,7 @@ void main() {
       expect(second.state.task, TaskState.userWait, reason: 'the earlier search result is still in the conversation');
     });
 
-    test('pressing 実行する shows the work at once, runs the tool, and the model goes on', () async {
+    test('CHAT-045 pressing 実行する shows the work at once, runs the tool, and the model goes on', () async {
       final gate = Completer<void>();
       final runtime = _Runtime((call) => const ToolOutcome('pushed', ToolActivity('MCP', 'gh: push_files')));
       final slow = _SlowRuntime(runtime, gate.future);
@@ -726,7 +726,7 @@ void main() {
       expect(ran, ['mcp_call'], reason: 'it reaches the runtime as mcp_call, which refuses it: never as run_command');
     });
 
-    test('「次から確認しない」 runs the tool and tells the app to remember it; 実行する alone does not', () async {
+    test('CHAT-046 「次から確認しない」 runs the tool and tells the app to remember it; 実行する alone does not', () async {
       final remembered = <String>[];
       final runtime = _Runtime((call) => const ToolOutcome('pushed', ToolActivity('MCP', 'gh: push_files')));
       final once = make(ScriptedEngine([(push, FinishReason.eog), ('済', FinishReason.eog)]), runtime: runtime, remember: (n) async => remembered.add(n));
@@ -742,7 +742,7 @@ void main() {
       expect(always.state.messages.last.text, contains('済'));
     });
 
-    test('a tool that throws does not take the chat down: the model is told it failed', () async {
+    test('CHAT-045 a tool that throws does not take the chat down: the model is told it failed', () async {
       final runtime = _Runtime((call) => throw StateError('boom'));
       final engine = ScriptedEngine([(push, FinishReason.eog), ('失敗しました', FinishReason.eog)]);
       final chat = make(engine, runtime: runtime);
@@ -754,7 +754,7 @@ void main() {
       expect(chat.state.messages.last.text, contains('失敗しました'));
     });
 
-    test('a stop pressed while the tool runs ends the reply without asking the model again', () async {
+    test('CHAT-058 a stop pressed while the tool runs ends the reply without asking the model again', () async {
       final gate = Completer<void>();
       final runtime = _SlowRuntime(_Runtime((call) => const ToolOutcome('pushed', ToolActivity('MCP', 'gh'))), gate.future);
       final engine = ScriptedEngine([(push, FinishReason.eog), ('呼ばれないはず', FinishReason.eog)]);
@@ -771,7 +771,7 @@ void main() {
     });
   });
 
-  test('a reply that is empty after thinking is asked again, and says so when it stays empty', () async {
+  test('CHAT-069 a reply that is empty after thinking is asked again, and says so when it stays empty', () async {
     final retried = ScriptedEngine([('<think>考えた</think>', FinishReason.eog), ('<think></think>書けました', FinishReason.eog)]);
     final a = ChatController(retried);
     await a.send('hi');
@@ -790,7 +790,7 @@ void main() {
     expect(failures, hasLength(1));
   });
 
-  test('a reply that spent its tokens on thinking says the limit was reached, and is not asked again', () async {
+  test('CHAT-070 a reply that spent its tokens on thinking says the limit was reached, and is not asked again', () async {
     final engine = ScriptedEngine([('<think>長い長い考え</think>', FinishReason.length)]);
     final chat = ChatController(engine);
     await chat.send('hi');
@@ -811,7 +811,7 @@ void main() {
     expect(chat.state.messages.last.text, contains('a.py'));
   });
 
-  test('a long prompt says what the wait is for: its size, and that a device model needs minutes for it', () async {
+  test('CHAT-063 a long prompt says what the wait is for: its size, and that a device model needs minutes for it', () async {
     final engine = ScriptedEngine([('答え', FinishReason.eog)]);
     final chat = ChatController(engine);
     final stages = <String>[];
@@ -833,7 +833,7 @@ void main() {
     expect(stages, contains('モデルに送信しています（返信を待っています）'), reason: 'a short prompt keeps the plain text');
   });
 
-  test('the progress says what the reply is doing, and counts the requests and the tools', () async {
+  test('CHAT-063 the progress says what the reply is doing, and counts the requests and the tools', () async {
     final engine = ScriptedEngine([
       ('<think>**検索の計画**\n語を決める</think><tool_call>\n{"name":"web_search","arguments":{"query":"kotlin"}}\n</tool_call>', FinishReason.eog),
       ('<think></think>答え', FinishReason.eog),
@@ -865,7 +865,7 @@ void main() {
     expect(chat.state.progress, isNull);
   });
 
-  test('tool loops are cut off', () async {
+  test('CHAT-071 tool loops are cut off', () async {
     const call =
         '<tool_call>\n{"name":"get_time","arguments":{}}\n</tool_call>';
     final engine = ScriptedEngine([
@@ -915,7 +915,7 @@ void main() {
     expect(other.snapshot().nextId, 4);
   });
 
-  test('engine errors surface in the state', () async {
+  test('CHAT-066 engine errors surface in the state', () async {
     final engine = ScriptedEngine([])..failWith = 'model load failed';
     final chat = ChatController(engine);
     await chat.send('hi');
@@ -923,7 +923,7 @@ void main() {
     expect(chat.state.error, 'model load failed');
   });
 
-  test('同じ道具を同じ引数で3回続けたら止まる', () async {
+  test('CHAT-071 同じ道具を同じ引数で3回続けたら止まる', () async {
     const call = '{"name":"get_time","arguments":{}}';
     final engine = ScriptedEngine([
       ('<tool_call>\n$call\n</tool_call>', FinishReason.eog),
@@ -947,7 +947,7 @@ void main() {
 
   String timeCall(String zone) => '<tool_call>\n{"name":"get_time","arguments":{"timezone":"$zone"}}\n</tool_call>';
 
-  test('引数が違う呼び出しは、何回続いても止めない（以前は4回で「上限」になった）', () async {
+  test('CHAT-071 引数が違う呼び出しは、何回続いても止めない（以前は4回で「上限」になった）', () async {
     final zones = ['Asia/Tokyo', 'Europe/London', 'America/New_York', 'Asia/Seoul', 'Europe/Paris', 'Asia/Dubai', 'Australia/Sydney'];
     final engine = ScriptedEngine([
       for (final zone in zones) (timeCall(zone), FinishReason.eog),
@@ -984,7 +984,7 @@ void main() {
     expect(engine.requests, hasLength(6));
   });
 
-  test('上限に達したときは日本語で、どこで増やせるかを言う。0なら上限なし', () async {
+  test('CHAT-071 上限に達したときは日本語で、どこで増やせるかを言う。0なら上限なし', () async {
     final engine = ScriptedEngine([
       (timeCall('Asia/Tokyo'), FinishReason.eog),
       (timeCall('Asia/Seoul'), FinishReason.eog),
@@ -1041,7 +1041,7 @@ void main() {
     const search = '<tool_call>\n{"name":"web_search","arguments":{"query":"q"}}\n</tool_call>';
     final runtime = _Runtime((call) => const ToolOutcome('結果', ToolActivity('Search', 'q')));
 
-    test('is read by the model at the next break between two tools, as a message of its own', () async {
+    test('CHAT-062 is read by the model at the next break between two tools, as a message of its own', () async {
       final gate = Completer<void>();
       final engine = ScriptedEngine([(search, FinishReason.eog), ('両方答えます', FinishReason.eog)]);
       final chat = ChatController(engine, toolRuntime: _SlowRuntime(runtime, gate.future));
@@ -1072,7 +1072,7 @@ void main() {
       expect(chat.state.task, TaskState.completed);
     });
 
-    test('when the reply ends first, it is sent as the next message', () async {
+    test('CHAT-062 when the reply ends first, it is sent as the next message', () async {
       final engine = ScriptedEngine([('一つ目', FinishReason.eog), ('二つ目', FinishReason.eog)]);
       final chat = ChatController(_Paced(engine));
       final sending = chat.send('こんにちは');
@@ -1085,7 +1085,7 @@ void main() {
       expect(chat.state.queued, isEmpty);
     });
 
-    test('nothing running: it is not taken (the screen sends it as a message); an empty text is never taken', () async {
+    test('CHAT-062 nothing running: it is not taken (the screen sends it as a message); an empty text is never taken', () async {
       final chat = ChatController(ScriptedEngine(const []));
       expect(chat.interject('こんにちは'), isFalse);
       expect(chat.state.queued, isEmpty);
@@ -1101,7 +1101,7 @@ void main() {
       await sending;
     });
 
-    test('a queued text can be taken back before the model reads it', () async {
+    test('CHAT-061 a queued text can be taken back before the model reads it', () async {
       final gate = Completer<void>();
       final engine = ScriptedEngine([(search, FinishReason.eog), ('終', FinishReason.eog)]);
       final chat = ChatController(engine, toolRuntime: _SlowRuntime(runtime, gate.future));
@@ -1118,7 +1118,7 @@ void main() {
       expect(engine.requests.last.prompt, contains('二つ目'));
     });
 
-    test('several texts go in as one message', () async {
+    test('CHAT-062 several texts go in as one message', () async {
       final gate = Completer<void>();
       final engine = ScriptedEngine([(search, FinishReason.eog), ('終', FinishReason.eog)]);
       final chat = ChatController(engine, toolRuntime: _SlowRuntime(runtime, gate.future));
@@ -1133,7 +1133,7 @@ void main() {
   });
 
   group('エラー中断時の途中継続', () {
-    test('本文・ツール履歴・思考がある途中で EngineException が起きても途中から続行できる', () async {
+    test('CHAT-067 本文・ツール履歴・思考がある途中で EngineException が起きても途中から続行できる', () async {
       final engine = _SequenceEngine([
         (const [Piece('<tool_call>\n{"name":"get_time","arguments":{}}\n</tool_call>'), Finished(FinishReason.eog)], null),
         (const [Piece('<think>確認中</think>途中まで')], '通信が切れました'),
@@ -1161,7 +1161,7 @@ void main() {
       expect(chat.state.messages.last.activities, hasLength(1));
     });
 
-    test('思考の途中で EngineException が起きたら thinkingPrefill を使って続きから再開できる', () async {
+    test('CHAT-067 思考の途中で EngineException が起きたら thinkingPrefill を使って続きから再開できる', () async {
       final engine = _SequenceEngine([
         (const [Piece('<think>前半の思考')], '接続中断'),
         (const [Piece('・後半の思考</think>最終の答え'), Finished(FinishReason.eog)], null),

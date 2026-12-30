@@ -54,7 +54,7 @@ void main() {
       }
     });
 
-    test('the title of a page finds the page, first', () {
+    test('SET-027 the title of a page finds the page, first', () {
       for (final page in settingsPages) {
         final hits = SettingsSearch.search(settingsIndex, page.title);
         expect(hits, isNotEmpty, reason: page.title);
@@ -63,7 +63,7 @@ void main() {
       }
     });
 
-    test('a hit says where it is: the page and the group', () {
+    test('SET-017 a hit says where it is: the page and the group', () {
       expect(settingsBreadcrumb('chat.commands'), 'チャットと作業 › コマンド実行');
       expect(settingsBreadcrumb('share.status'), '共有', reason: 'a group that is the page says it once');
       expect(settingsBreadcrumb('models'), 'モデル設定');
@@ -172,14 +172,14 @@ void main() {
     Set<String> sections(String query) => {for (final h in find(query)) h.entry.sectionId};
     Set<String?> keys(String query) => {for (final h in find(query)) h.entry.settingKey};
 
-    test('通知 finds the page that has them, and then the four notification settings', () {
+    test('SET-029 通知 finds the page that has them, and then the four notification settings', () {
       final hits = find('通知');
       expect(hits.first.entry.isGroup, isTrue);
       expect(hits.first.entry.sectionId, 'look');
       expect(hits.skip(1).take(4).map((h) => h.entry.settingKey).toSet(), {'notifyNeedsYou', 'notifyDone', 'notifyFailed', 'notifyOnlyAway'});
     });
 
-    test('トークン, token and とーくん find the token rows of every group that has one', () {
+    test('SET-016 トークン, token and とーくん find the token rows of every group that has one', () {
       for (final query in ['トークン', 'token', 'とーくん', 'ＴＯＫＥＮ']) {
         expect(sections(query), containsAll(['chat.mcp', 'adv.update', 'data.reports', 'models.provider', 'data.secrets']), reason: query);
       }
@@ -232,7 +232,7 @@ void main() {
       expect(find(''), isEmpty);
     });
 
-    test('two words narrow the search', () {
+    test('SET-028 two words narrow the search', () {
       final both = keys('mcp タイムアウト');
       expect(both, contains('mcpTimeoutSeconds'));
       expect(both, isNot(contains('httpTimeoutSeconds')));

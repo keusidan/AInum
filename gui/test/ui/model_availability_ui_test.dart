@@ -71,7 +71,7 @@ Future<AppController> appWith(WidgetTester tester, Scripted script) async {
 
 void main() {
   group('the model list shows what is known', () {
-    testWidgets('a model this key cannot use is greyed with its reason; a usable one is marked; an unchecked one says nothing', (tester) async {
+    testWidgets('MODEL-068 a model this key cannot use is greyed with its reason; a usable one is marked; an unchecked one says nothing', (tester) async {
       final model = ModelTrees.forProvider(
         gemini,
         marks: ModelMarks(
@@ -101,7 +101,7 @@ void main() {
       expect(plain.opacity, 1);
     });
 
-    testWidgets('a greyed model can still be picked (a plan may have changed)', (tester) async {
+    testWidgets('MODEL-068 a greyed model can still be picked (a plan may have changed)', (tester) async {
       final model = ModelTrees.forProvider(gemini, marks: ModelMarks(lookup: (p, m) => m == 'gemini-2.5-pro' ? const AvailabilityRecord(ModelAvailability.blocked, 'r', 1) : null));
       String? picked;
       await tester.pumpWidget(
@@ -116,7 +116,7 @@ void main() {
   });
 
   group('finding out from a real request', () {
-    testWidgets('a "this key cannot use it" answer marks the model, says which one and what to do; another model is not marked; an answer takes the mark back', (tester) async {
+    testWidgets('MODEL-092 a "this key cannot use it" answer marks the model, says which one and what to do; another model is not marked; an answer takes the mark back', (tester) async {
       final script = Scripted({'gemini-2.5-pro': (429, _limit0)});
       final app = await appWith(tester, script);
       await tester.pumpWidget(ArceApp(app: app));
@@ -170,7 +170,7 @@ void main() {
       expect(app.availability.length, 0);
     });
 
-    testWidgets('with the setting off nothing is marked, but the message still says which model cannot be used', (tester) async {
+    testWidgets('MODEL-092 with the setting off nothing is marked, but the message still says which model cannot be used', (tester) async {
       final script = Scripted({'gemini-2.5-flash': (429, _limit0)});
       final app = await appWith(tester, script);
       await app.settings.update((s) => s.copyWith(markBlockedModels: false));
@@ -243,7 +243,7 @@ void main() {
   });
 
   group('on the screen', () {
-    testWidgets('the models sheet: one button checks only the models that are set up, with no question first; the result is said model by model and the marks are on the list', (tester) async {
+    testWidgets('MODEL-030 MODEL-048 the models sheet: one button checks only the models that are set up, with no question first; the result is said model by model and the marks are on the list', (tester) async {
       setSize(tester, const Size(411, 1000));
       final script = Scripted({'gemini-2.5-pro': (429, _limit0)});
       final app = await appWith(tester, script);
@@ -297,7 +297,7 @@ void main() {
       expect(keyed.availability.length, 0);
     });
 
-    testWidgets('choosing a model asks that one model once, and says when this key cannot use it; not at start, not when the setting is off, not when a result is fresh', (tester) async {
+    testWidgets('MODEL-086 choosing a model asks that one model once, and says when this key cannot use it; not at start, not when the setting is off, not when a result is fresh', (tester) async {
       final script = Scripted({'gemini-2.5-pro': (429, _limit0)});
       final app = await appWith(tester, script);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -329,7 +329,7 @@ void main() {
       await tester.pump(const Duration(seconds: 30)); // the toast's timer
     });
 
-    testWidgets('the settings: the switches and the numbers are there, and change the settings; the marks can be cleared', (tester) async {
+    testWidgets('MODEL-080 the settings: the switches and the numbers are there, and change the settings; the marks can be cleared', (tester) async {
       setSize(tester, const Size(411, 2600));
       final app = await appWith(tester, Scripted({}));
       await app.availability.record('gem', 'gemini-2.5-pro', const AvailabilityVerdict(ModelAvailability.blocked, 'r'), trustDays: 7);
@@ -357,7 +357,7 @@ void main() {
   });
 
   group('hiding', () {
-    testWidgets('with the setting on, the models the lists know to be unusable are left out, the one in use stays', (tester) async {
+    testWidgets('MODEL-071 with the setting on, the models the lists know to be unusable are left out, the one in use stays', (tester) async {
       final app = await appWith(tester, Scripted({}));
       await app.availability.record('gem', 'gemini-1.0-pro', const AvailabilityVerdict(ModelAvailability.blocked, 'r'), trustDays: 7);
       await app.availability.record('gem', 'gemini-2.5-pro', const AvailabilityVerdict(ModelAvailability.blocked, 'r'), trustDays: 7);

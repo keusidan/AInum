@@ -38,7 +38,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('an online model whose format names the levels: the steps are オフ・自動 and the levels; the one picked is saved to the model', (tester) async {
+  testWidgets('COMP-034 an online model whose format names the levels: the steps are オフ・自動 and the levels; the one picked is saved to the model', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.openaiEffort));
@@ -68,7 +68,7 @@ void main() {
     expect((saved.mode, saved.effort), (ThinkingMode.auto, ''));
   });
 
-  testWidgets('DeepSeek and Z.ai name 低・高・最大, not 中', (tester) async {
+  testWidgets('COMP-035 DeepSeek and Z.ai name 低・高・最大, not 中', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.deepseekApi, mode: ThinkingMode.on, effort: 'max'));
@@ -80,7 +80,7 @@ void main() {
     expect(find.descendant(of: find.byType(ThinkingLevelSlider), matching: find.text('最大')), findsOneWidget);
   });
 
-  testWidgets('a model with no format sends nothing: the slider is greyed out and a tap opens the menu', (tester) async {
+  testWidgets('COMP-036 a model with no format sends nothing: the slider is greyed out and a tap opens the menu', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.none));
@@ -96,7 +96,7 @@ void main() {
     expect(app.providers.byId('gem')!.models.single.thinking.format, ThinkingFormat.none);
   });
 
-  testWidgets('nothing tells how thinking is sent: the menu says to choose by hand', (tester) async {
+  testWidgets('COMP-037 nothing tells how thinking is sent: the menu says to choose by hand', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(provider(ThinkingFormat.none));
@@ -109,7 +109,7 @@ void main() {
     expect(find.byKey(const ValueKey('thinking-probe')), findsOneWidget, reason: 'the 試して判定 button, sent only on a press');
   });
 
-  testWidgets('a known address: the way is guessed, the slider moves, and choosing by hand is kept', (tester) async {
+  testWidgets('COMP-038 a known address: the way is guessed, the slider moves, and choosing by hand is kept', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await app.providers.save(ProviderConfig(
@@ -142,7 +142,7 @@ void main() {
     expect(app.providers.buildActive()!.modelConfig!.thinking.format, ThinkingFormat.none, reason: 'a hand-chosen 送らない is not guessed over');
   });
 
-  testWidgets('the device model: the slider is 速度⇔精度, and the fast end says オフ', (tester) async {
+  testWidgets('COMP-039 the device model: the slider is 速度⇔精度, and the fast end says オフ', (tester) async {
     setSize(tester, const Size(411, 860));
     final app = await makeApp(tester);
     await open(tester, app);

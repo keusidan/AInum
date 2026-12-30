@@ -40,7 +40,7 @@ void main() {
       expect(SecretHostsInput.parse(''), isEmpty);
     });
 
-    test('firstInvalid: hosts, a wildcard name, *, and a URL are fine; the rest is named', () {
+    test('SEC-011 firstInvalid: hosts, a wildcard name, *, and a URL are fine; the rest is named', () {
       expect(SecretHostsInput.firstInvalid(['api.example.com', '*.example.com', '*', 'https://api.example.com/v1']), isNull);
       expect(SecretHostsInput.firstInvalid(['ok.example.com', 'bad host']), 'bad host');
       expect(SecretHostsInput.firstInvalid(['exa*mple.com']), 'exa*mple.com');
@@ -49,7 +49,7 @@ void main() {
     });
   });
 
-  testWidgets('every item that holds a key is listed with its placeholder, its hosts and a switch; a typed one can be edited and deleted', (tester) async {
+  testWidgets('SEC-002 SEC-003 SEC-005 SEC-013 SEC-016 SEC-018 every item that holds a key is listed with its placeholder, its hosts and a switch; a typed one can be edited and deleted', (tester) async {
     final app = await pumpScreen(tester);
     await tester.runAsync(() async {
       await app.providers.save(const ProviderConfig(id: 'gem', label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', models: [ModelConfig(id: 'm', name: 'm')]));
@@ -101,7 +101,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('an item that has no value or no host says why a model cannot use it', (tester) async {
+  testWidgets('SEC-007 an item that has no value or no host says why a model cannot use it', (tester) async {
     final app = await pumpScreen(tester);
     await tester.runAsync(() async {
       await app.providers.save(const ProviderConfig(id: 'p', label: 'Plain', baseUrl: 'https://api.plain.example/v1', models: [ModelConfig(id: 'm', name: 'm')]));
@@ -113,7 +113,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('the editor: a name that cannot be used and a host that cannot be read are refused, * is warned about, and nothing is saved', (tester) async {
+  testWidgets('SEC-009 SEC-010 SEC-011 SEC-012 the editor: a name that cannot be used and a host that cannot be read are refused, * is warned about, and nothing is saved', (tester) async {
     final app = await pumpScreen(tester);
     await tester.ensureVisible(find.text('秘密を追加'));
     await tester.tap(find.text('秘密を追加'));
@@ -148,7 +148,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('http_request: the switch, the confirmation, the insecure switch and the two numbers are saved; the risky ones warn', (tester) async {
+  testWidgets('SEC-020 SEC-021 SEC-022 SEC-023 http_request: the switch, the confirmation, the insecure switch and the two numbers are saved; the risky ones warn', (tester) async {
     final app = await pumpScreen(tester);
     expect(app.settings.value.httpRequestEnabled, isTrue);
     expect(find.byKey(const ValueKey('http-confirm-warning')), findsNothing);
@@ -186,7 +186,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('a large text scale and a narrow screen do not overflow', (tester) async {
+  testWidgets('SEC-027 a large text scale and a narrow screen do not overflow', (tester) async {
     setSize(tester, const Size(320, 2400));
     final app = await makeApp(tester);
     await tester.pumpWidget(MaterialApp(

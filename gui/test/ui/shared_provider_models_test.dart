@@ -92,7 +92,7 @@ TextField _field(WidgetTester tester, String title) => tester.widget<TextField>(
 void main() {
   tearDown(() => SharingBackend.current = NotConnectedSharing());
 
-  testWidgets('the list: a shared provider carries the badge 共有, an own one does not', (tester) async {
+  testWidgets('MODEL-026 the list: a shared provider carries the badge 共有, an own one does not', (tester) async {
     final app = await _appWith(tester, _Wire());
     await _openModels(tester, app);
     final badge = find.descendant(of: find.byKey(const ValueKey('provider-tile-shared-s1')), matching: find.byKey(const ValueKey('provider-shared-badge')));
@@ -102,7 +102,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('provider-tile-local')), matching: find.byKey(const ValueKey('provider-shared-badge'))), findsNothing);
   });
 
-  testWidgets('the pane of a shared provider: no API key row, the address cannot be edited, budget and end are shown from what the sharing page knows', (tester) async {
+  testWidgets('MODEL-087 the pane of a shared provider: no API key row, the address cannot be edited, budget and end are shown from what the sharing page knows', (tester) async {
     SharingBackend.current = _Sharing(_stateWithGrant());
     final wire = _Wire();
     final app = await _appWith(tester, wire);
@@ -127,7 +127,7 @@ void main() {
     expect(find.byKey(const ValueKey('shared-remaining')), findsNothing);
   });
 
-  testWidgets('the pane of a shared provider says when the budget is not known yet', (tester) async {
+  testWidgets('MODEL-087 the pane of a shared provider says when the budget is not known yet', (tester) async {
     final app = await _appWith(tester, _Wire());
     await _openModels(tester, app);
     await tester.tap(find.byKey(const ValueKey('provider-tile-shared-s1')));
@@ -135,7 +135,7 @@ void main() {
     expect(find.text('分かりません'), findsWidgets);
   });
 
-  testWidgets('the connection test and the model list are off for a shared provider, with the reason in the (i); nothing is sent', (tester) async {
+  testWidgets('MODEL-087 the connection test and the model list are off for a shared provider, with the reason in the (i); nothing is sent', (tester) async {
     final wire = _Wire();
     final app = await _appWith(tester, wire);
     await _openModels(tester, app);
@@ -158,14 +158,14 @@ void main() {
     expect(tester.widget<SoftButton>(find.byKey(const ValueKey('provider-fetch-models'))).onTap, isNotNull);
   });
 
-  testWidgets('the button of the list leaves out shared providers: with only those it is off', (tester) async {
+  testWidgets('MODEL-030 the button of the list leaves out shared providers: with only those it is off', (tester) async {
     final app = await _appWith(tester, _Wire());
     await tester.runAsync(() => app.providers.remove('gem'));
     await _openModels(tester, app);
     expect(tester.widget<SoftButton>(find.byKey(const ValueKey('providers-check-configured'))).onTap, isNull);
   });
 
-  testWidgets('the editor of a shared provider: no key field, the address is read-only, no connection check, and saving keeps the token', (tester) async {
+  testWidgets('MODEL-088 the editor of a shared provider: no key field, the address is read-only, no connection check, and saving keeps the token', (tester) async {
     final wire = _Wire();
     final app = await _appWith(tester, wire);
     setSize(tester, const Size(500, 1600));

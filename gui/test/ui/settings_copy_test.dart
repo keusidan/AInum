@@ -30,7 +30,7 @@ void main() {
   List<SettingRow> rowsOnScreen(WidgetTester tester) => tester.widgetList<SettingRow>(find.byType(SettingRow, skipOffstage: false)).toList();
 
   for (final page in settingsPages) {
-    testWidgets('page ${page.id}: titles at most ${SettingRow.maxTitleChars} characters, notes one line, and not too many rows with 詳細 closed', (tester) async {
+    testWidgets('SET-048 page ${page.id}: titles at most ${SettingRow.maxTitleChars} characters, notes one line, and not too many rows with 詳細 closed', (tester) async {
       await open(tester, page.id);
       final rows = rowsOnScreen(tester);
       final problems = <String>[];
@@ -76,7 +76,7 @@ void main() {
     expect(long, hasLength(1));
   });
 
-  testWidgets('the Models pages: the list, the common settings and a provider keep the same rules', (tester) async {
+  testWidgets('MODEL-090 the Models pages: the list, the common settings and a provider keep the same rules', (tester) async {
     await open(tester, 'models', size: const Size(1280, 6000));
     for (final key in ['provider-tile-local', 'provider-tile-common']) {
       await tester.tap(find.byKey(ValueKey(key)));

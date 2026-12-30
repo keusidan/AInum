@@ -15,7 +15,7 @@ Uint8List text(String s) => Uint8List.fromList(utf8.encode(s));
 
 void main() {
   group('ファイルの種類', () {
-    test('先頭のバイトから、画像の種類を見分ける（名前は見ない）', () {
+    test('COMP-020 先頭のバイトから、画像の種類を見分ける（名前は見ない）', () {
       expect(AttachmentReader.imageType(png()), 'image/png');
       expect(AttachmentReader.imageType(jpeg()), 'image/jpeg');
       expect(AttachmentReader.imageType(gif()), 'image/gif');
@@ -26,32 +26,32 @@ void main() {
       expect(AttachmentReader.imageType(Uint8List(0)), isNull);
     });
 
-    test('画像に対応するモデルでは画像として読む', () {
+    test('COMP-020 画像に対応するモデルでは画像として読む', () {
       final a = AttachmentReader.read('photo.png', png(), acceptImages: true);
       expect(a.image?.mimeType, 'image/png');
       expect(a.text, isEmpty);
     });
 
-    test('名前が .txt でも、中身が画像なら画像として読む', () {
+    test('COMP-020 名前が .txt でも、中身が画像なら画像として読む', () {
       final a = AttachmentReader.read('renamed.txt', jpeg(), acceptImages: true);
       expect(a.image?.mimeType, 'image/jpeg');
     });
 
-    test('画像に対応しないモデルでは、画像を理由つきで断る（文字化けをテキストとして渡さない）', () {
+    test('COMP-019 画像に対応しないモデルでは、画像を理由つきで断る（文字化けをテキストとして渡さない）', () {
       expect(
         () => AttachmentReader.read('photo.png', png(), acceptImages: false),
         throwsA(isA<AttachmentException>().having((e) => e.message, 'message', contains('画像に対応していません'))),
       );
     });
 
-    test('画像の大きさには上限がある', () {
+    test('COMP-021 画像の大きさには上限がある', () {
       expect(
         () => AttachmentReader.read('big.png', png(AttachmentReader.maxImageBytes), acceptImages: true),
         throwsA(isA<AttachmentException>().having((e) => e.message, 'message', contains('大きすぎます'))),
       );
     });
 
-    test('画像以外はテキストとして読む（対応モデルでも同じ）', () {
+    test('COMP-022 画像以外はテキストとして読む（対応モデルでも同じ）', () {
       for (final accept in [true, false]) {
         final a = AttachmentReader.read('notes.md', text('# 見出し\n本文'), acceptImages: accept);
         expect(a.text, '# 見出し\n本文');
@@ -65,12 +65,12 @@ void main() {
       expect(a.text, startsWith('<svg'));
     });
 
-    test('UTF-8 の BOM は取り除く', () {
+    test('COMP-022 UTF-8 の BOM は取り除く', () {
       final a = AttachmentReader.read('bom.txt', Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode('こんにちは')]), acceptImages: false);
       expect(a.text, 'こんにちは');
     });
 
-    test('テキストでも画像でもないものは断る', () {
+    test('COMP-022 テキストでも画像でもないものは断る', () {
       final garbage = Uint8List.fromList([0x00, 0xFF, 0xFE, 0x80, 0x81]);
       expect(() => AttachmentReader.read('a.bin', garbage, acceptImages: true), throwsA(isA<AttachmentException>()));
       // 0 のバイトは UTF-8 としては正しいが、テキストファイルには無い
@@ -126,7 +126,7 @@ void main() {
   });
 
   group('上限は設定で変えられる', () {
-    test('ファイルの数・1ファイルの文字数・全体の文字数を、渡した上限で切る', () {
+    test('COMP-050 ファイルの数・1ファイルの文字数・全体の文字数を、渡した上限で切る', () {
       final files = [for (var i = 0; i < 4; i++) Attachment('f$i.txt', 'x' * 100)];
       const limits = AttachmentLimits(maxFiles: 2, maxCharsPerFile: 30, maxTotalChars: 50);
       final composed = AttachmentPolicy.compose('質問', files, limits: limits);
@@ -136,12 +136,12 @@ void main() {
       expect(composed, contains('[2 more files not included]'));
     });
 
-    test('上限を渡さなければ、これまでの既定値のまま', () {
+    test('COMP-050 上限を渡さなければ、これまでの既定値のまま', () {
       final composed = AttachmentPolicy.compose('q', [Attachment('a.txt', 'x' * 9000)]);
       expect(composed, contains('[… 1000 characters omitted …]'));
     });
 
-    test('画像の大きさの上限も、渡した値で決まる', () {
+    test('COMP-021 画像の大きさの上限も、渡した値で決まる', () {
       expect(
         () => AttachmentReader.read('a.png', png(2000), acceptImages: true, maxImageBytes: 1000),
         throwsA(isA<AttachmentException>()),

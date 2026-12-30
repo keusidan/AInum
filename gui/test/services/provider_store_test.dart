@@ -34,7 +34,7 @@ void main() {
     expect(again.byId('orca')!.catalog.single.contextTokens, 200000);
   });
 
-  test('一覧にだけあるモデルを選ぶと、上限つきで設定に加わり、使用中になる', () async {
+  test('MODEL-085 一覧にだけあるモデルを選ぶと、上限つきで設定に加わり、使用中になる', () async {
     final s = await store();
     await s.save(orca(catalog: const [ModelInfo('anthropic/claude-opus-5', contextTokens: 200000, maxOutputTokens: 32000)]));
     expect(s.byId('orca')!.models, isEmpty);
@@ -90,7 +90,7 @@ void main() {
       expect((again.activeId, again.activeModelId), ('deepinfra', 'deepseek-ai/DeepSeek-V3'));
     });
 
-    test('使用中のモデルが提供元から消えたら「モデル未設定」になり、知らせる（ほかのモデルに切り替えない）', () async {
+    test('MODEL-084 使用中のモデルが提供元から消えたら「モデル未設定」になり、知らせる（ほかのモデルに切り替えない）', () async {
       final s = await store();
       final lost = <String>[];
       s.onActiveModelLost = lost.add;
@@ -147,7 +147,7 @@ void main() {
     });
   });
 
-  test('画像に対応するかを設定していないモデルは、ほかの提供元の一覧にある同じ系統のモデルに従う（送るときも同じ判断）', () async {
+  test('MODEL-078 画像に対応するかを設定していないモデルは、ほかの提供元の一覧にある同じ系統のモデルに従う（送るときも同じ判断）', () async {
     final s = await store();
     await s.save(const ProviderConfig(
       id: 'heabsy',
@@ -168,7 +168,7 @@ void main() {
     expect(s.activeModel!.vision, isNull, reason: 'nothing is saved: the user can still set it in the model');
   });
 
-  test('一覧にも設定にも無いモデルは選べない', () async {
+  test('MODEL-085 一覧にも設定にも無いモデルは選べない', () async {
     final s = await store();
     await s.save(orca());
     expect(await s.selectModel('orca', 'nothing'), isFalse);

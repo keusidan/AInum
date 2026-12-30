@@ -7,7 +7,7 @@ import 'app_test.dart' show makeApp, setSize;
 import 'prompt_cache_ui_test.dart' show editProvider, field, save;
 
 void main() {
-  testWidgets('provider editor: Cloudflare AI Gateway is made from the account ID, the gateway and the token, with a first model', (tester) async {
+  testWidgets('MODEL-058 provider editor: Cloudflare AI Gateway is made from the account ID, the gateway and the token, with a first model', (tester) async {
     setSize(tester, const Size(411, 1600));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));

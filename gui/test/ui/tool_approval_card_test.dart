@@ -30,7 +30,7 @@ void main() {
   final long = '${'void main() {\n  print("長い内容");\n}\n' * 30}end';
   final push = McpCall('mcp_github__create_or_update_file', {'owner': 'keusidan', 'path': 'lib/a.dart', 'content': long});
 
-  testWidgets('a tool is shown by server and name, with the arguments one to a line, a long one folded', (tester) async {
+  testWidgets('CHAT-038 a tool is shown by server and name, with the arguments one to a line, a long one folded', (tester) async {
     await pump(tester, push);
     expect(find.text('この道具を実行しますか？'), findsOneWidget);
     expect(find.text('github · create_or_update_file'), findsOneWidget);
@@ -50,7 +50,7 @@ void main() {
     expect(find.text('全文を見る（${long.length} 文字）'), findsOneWidget);
   });
 
-  testWidgets('three buttons for a tool, and each answers once and only once', (tester) async {
+  testWidgets('CHAT-039 three buttons for a tool, and each answers once and only once', (tester) async {
     final answers = await pump(tester, push);
     expect(find.text(ToolApproval.approve), findsOneWidget);
     expect(find.text(ToolApproval.approveAlways), findsOneWidget);
@@ -69,7 +69,7 @@ void main() {
     expect(answers, hasLength(1));
   });
 
-  testWidgets('pressing やめる does not claim anything is running', (tester) async {
+  testWidgets('CHAT-040 pressing やめる does not claim anything is running', (tester) async {
     final answers = await pump(tester, push);
     await tester.tap(find.text(ToolApproval.reject));
     await tester.pump();
@@ -83,7 +83,7 @@ void main() {
     expect(answers, hasLength(1), reason: 'the card is answered');
   });
 
-  testWidgets('pressing 実行する says it is running and cannot be pressed again', (tester) async {
+  testWidgets('CHAT-041 pressing 実行する says it is running and cannot be pressed again', (tester) async {
     final answers = await pump(tester, push);
     await tester.tap(find.text(ToolApproval.approve));
     await tester.pump();
@@ -95,7 +95,7 @@ void main() {
     ]);
   });
 
-  testWidgets('a command is shown as the command, with where it runs, and the reason when it asks after reading from outside', (tester) async {
+  testWidgets('CHAT-042 a command is shown as the command, with where it runs, and the reason when it asks after reading from outside', (tester) async {
     const shell = McpCall(Protocol.runCommandName, {'command': 'pip install requests', 'cwd': '/workspace/app', 'timeout_seconds': 90});
     await pump(tester, shell, note: '検索や外部ツールの結果を読んだあとなので、確認します');
     expect(find.text('このコマンドを実行しますか？'), findsOneWidget);
@@ -107,13 +107,13 @@ void main() {
     expect(find.text(ToolApproval.reject), findsOneWidget);
   });
 
-  testWidgets('a tool with no arguments says so', (tester) async {
+  testWidgets('CHAT-043 a tool with no arguments says so', (tester) async {
     await pump(tester, const McpCall('mcp_x__list_things', {}), rememberable: false);
     expect(find.text('（引数なし）'), findsOneWidget);
     expect(find.text(ToolApproval.approveAlways), findsNothing);
   });
 
-  testWidgets('a card the command line asked for shows its title, detail and reason, and a no carries a reason', (tester) async {
+  testWidgets('CHAT-044 a card the command line asked for shows its title, detail and reason, and a no carries a reason', (tester) async {
     tester.view.physicalSize = const Size(411, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

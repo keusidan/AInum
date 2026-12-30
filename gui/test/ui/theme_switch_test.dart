@@ -13,7 +13,7 @@ Color _c(tokens.ArceRgb v) => Color(v.argb);
 
 void main() {
   group('colour themes', () {
-    test('AInum keeps its own colours; another theme takes its palette; a dark-only theme is dark on a light page', () {
+    test('NAV-026 AInum keeps its own colours; another theme takes its palette; a dark-only theme is dark on a light page', () {
       expect(ArceColors.of('ainum', dark: true).bg, ArceColors.dark.bg);
       expect(ArceColors.of('ainum', dark: false).bg, ArceColors.light.bg);
       final nord = tokens.ArceTheme.byId('nord');
@@ -25,7 +25,7 @@ void main() {
       expect(ArceColors.of('nope', dark: true).bg, ArceColors.dark.bg, reason: 'an unknown id is AInum');
     });
 
-    test('on a derived light page, the filled things are dark and readable', () {
+    test('NAV-026 on a derived light page, the filled things are dark and readable', () {
       for (final t in tokens.ArceTheme.all.skip(1)) {
         final light = t.light;
         if (light == null) continue;
@@ -35,7 +35,7 @@ void main() {
       }
     });
 
-    testWidgets('choosing a theme in the settings changes the page at once', (tester) async {
+    testWidgets('NAV-025 SET-087 choosing a theme in the settings changes the page at once', (tester) async {
       setSize(tester, const Size(1280, 900));
       final app = await makeApp(tester);
       await app.settings.update((s) => s.copyWith(theme: ThemeMode.dark));
@@ -79,7 +79,7 @@ void main() {
   });
 
   group('numbers typed in, with guide chips', () {
-    testWidgets('the text size is a percent typed freely (50 to 300), with chips; a typed size stays after a restart', (tester) async {
+    testWidgets('NAV-028 SET-037 SET-043 SET-089 the text size is a percent typed freely (50 to 300), with chips; a typed size stays after a restart', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await makeApp(tester);
       await tester.pumpWidget(ArceApp(app: app));
@@ -103,7 +103,7 @@ void main() {
       expect(AppSettings.fromJson({...app.settings.value.toJson(), 'fontScale': 2.5}).fontScale, 2.5, reason: '250 % is read back as it was saved');
     });
 
-    testWidgets('速度⇔精度 is typed in percent too, with a chip for each step of thinking', (tester) async {
+    testWidgets('SET-043 SET-050 速度⇔精度 is typed in percent too, with a chip for each step of thinking', (tester) async {
       setSize(tester, const Size(1280, 1000));
       final app = await makeApp(tester);
       await tester.pumpWidget(ArceApp(app: app));

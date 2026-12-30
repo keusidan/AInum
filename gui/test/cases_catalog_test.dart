@@ -13,7 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 final _id = RegExp(r'^[A-Z][A-Z0-9]*-\d{3}$');
 final _row = RegExp(r'^\|\s*([A-Z][A-Z0-9]*-\d{3})\s*\|');
 final _area = RegExp(r'^##\s+([A-Z][A-Z0-9]*)\s');
-final _testStart = RegExp(r'''\b(?:testWidgets|test)\(\s*(?:'|")([^'"]*)''');
+/// A string that starts with an ID: the description of a test (`testWidgets(`, `test(`, or a file's own wrapper).
+final _testStart = RegExp(r'''(?:'|")((?:[A-Z][A-Z0-9]*-\d{3} )+[^'"]*)''');
 
 /// The IDs of the catalogue, with the area each was listed under.
 Map<String, String> catalogue(String text) {

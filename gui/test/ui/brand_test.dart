@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'app_test.dart' show makeApp, setSize;
 
 void main() {
-  testWidgets('the product is called AInum on the screen, with the AInum mark, and the old name is not shown', (tester) async {
+  testWidgets('NAV-022 the product is called AInum on the screen, with the AInum mark, and the old name is not shown', (tester) async {
     setSize(tester, const Size(1280, 900));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));

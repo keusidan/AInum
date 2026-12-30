@@ -76,7 +76,7 @@ void main() {
   for (final size in _sizes) {
     for (final scale in _scales) {
       testWidgets(
-        'nothing overflows at ${size.width.toInt()} px wide, text ${scale}x',
+        'HIST-040 NAV-030 nothing overflows at ${size.width.toInt()} px wide, text ${scale}x',
         (tester) async {
           setSize(tester, size);
           final app = await makeApp(tester);
@@ -268,7 +268,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('at a large text size the control goes under the text, whole and inside the row, at the right', (tester) async {
+    testWidgets('SET-047 at a large text size the control goes under the text, whole and inside the row, at the right', (tester) async {
       for (final scale in [1.5, 2.0]) {
         await pumpRow(tester, scale, 360);
         final control = tester.getRect(find.byKey(const ValueKey('control')));
@@ -280,7 +280,7 @@ void main() {
       }
     });
 
-    testWidgets('a control wider than the row shrinks to fit instead of overflowing', (tester) async {
+    testWidgets('SET-047 a control wider than the row shrinks to fit instead of overflowing', (tester) async {
       tester.view.physicalSize = const Size(360, 600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

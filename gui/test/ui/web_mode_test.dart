@@ -17,7 +17,7 @@ void main() {
   });
   tearDown(() => Host.web = false);
 
-  testWidgets('the browser version starts and shows every page', (tester) async {
+  testWidgets('NAV-012 WEB-001 the browser version starts and shows every page', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -30,7 +30,7 @@ void main() {
     }
   });
 
-  testWidgets('phone: the bottom bar has no モデル (no device model in a browser)', (tester) async {
+  testWidgets('NAV-012 WEB-002 phone: the bottom bar has no モデル (no device model in a browser)', (tester) async {
     setSize(tester, const Size(390, 844));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -40,7 +40,7 @@ void main() {
     expect(find.byKey(const ValueKey('nav-models')), findsNothing);
   });
 
-  testWidgets('the chat never speaks of a device model: no model is set until a provider is added', (tester) async {
+  testWidgets('WEB-003 the chat never speaks of a device model: no model is set until a provider is added', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -53,7 +53,7 @@ void main() {
     expect(find.textContaining('モデル未設定'), findsWidgets);
   });
 
-  testWidgets('wide: the history sidebar has no モデル管理', (tester) async {
+  testWidgets('WEB-004 wide: the history sidebar has no モデル管理', (tester) async {
     setSize(tester, const Size(1280, 800));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -63,7 +63,7 @@ void main() {
     expect(find.byKey(const ValueKey('drawer-models')), findsNothing);
   });
 
-  testWidgets('model settings: no ローカル tile, and the wide pane opens on オンライン共通', (tester) async {
+  testWidgets('MODEL-019 WEB-005 model settings: no ローカル tile, and the wide pane opens on オンライン共通', (tester) async {
     setSize(tester, const Size(1280, 6000));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -75,7 +75,7 @@ void main() {
     expect(find.text('ローカル（この端末）'), findsNothing);
   });
 
-  testWidgets('advanced settings: the update section is a note, and the download limits are gone', (tester) async {
+  testWidgets('UPD-018 WEB-006 advanced settings: the update section is a note, and the download limits are gone', (tester) async {
     setSize(tester, const Size(411, 6000));
     final app = await makeApp(tester);
     await tester.pumpWidget(ArceApp(app: app));
@@ -89,7 +89,7 @@ void main() {
     expect(find.text('ダウンロード', skipOffstage: false), findsNothing);
   });
 
-  test('the settings search leaves out what the browser version does not show', () {
+  test('WEB-007 the settings search leaves out what the browser version does not show', () {
     final hidden = settingsIndex.where((e) => !settingsEntryOnWeb(e)).map((e) => e.sectionId).toSet();
     expect(hidden, {'adv.update', 'models.local', 'adv.limits'});
     expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '更新を確認'), isFalse);

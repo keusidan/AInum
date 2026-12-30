@@ -10,7 +10,7 @@ Future<void> pump(WidgetTester tester, RunProgress progress) => tester.pumpWidge
     ));
 
 void main() {
-  testWidgets('while the reply goes on: the step, the line more, the numbers and a clock that counts', (tester) async {
+  testWidgets('CHAT-063 while the reply goes on: the step, the line more, the numbers and a clock that counts', (tester) async {
     final started = DateTime.now().millisecondsSinceEpoch - 65000;
     await pump(
       tester,
@@ -35,13 +35,13 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('when it is over: one quiet line with the totals, and nothing to spin', (tester) async {
+  testWidgets('CHAT-064 when it is over: one quiet line with the totals, and nothing to spin', (tester) async {
     await pump(tester, const RunProgress(startedAtMs: 0, finishedAtMs: 84000, modelRequests: 3, developerRequests: 2));
     expect(find.text('通信 5 回（plan 3・coding 2） · 所要 1:24'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('a reply that sent nothing leaves no line', (tester) async {
+  testWidgets('CHAT-065 a reply that sent nothing leaves no line', (tester) async {
     await pump(tester, const RunProgress(startedAtMs: 0, finishedAtMs: 10));
     expect(find.byType(Text), findsNothing);
   });

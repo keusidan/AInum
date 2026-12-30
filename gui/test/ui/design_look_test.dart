@@ -21,7 +21,7 @@ Future<void> _pump(WidgetTester tester, Widget child, {Brightness brightness = B
 TextStyle _styleOf(WidgetTester tester, String text) => tester.widget<RichText>(find.text(text, findRichText: true).first).text.style!;
 
 void main() {
-  testWidgets('the main button is the light fill with black text, the other button is bordered', (tester) async {
+  testWidgets('NAV-033 the main button is the light fill with black text, the other button is bordered', (tester) async {
     await _pump(tester, Row(children: [
       PrimaryButton(label: '保存', onTap: () {}),
       SoftButton(label: 'やめる', onTap: () {}),
@@ -46,7 +46,7 @@ void main() {
     expect(_styleOf(tester, '使用中').fontSize, 11);
   });
 
-  testWidgets('a switch that is on is the dark green gradient with the pale knob, 52 x 30', (tester) async {
+  testWidgets('NAV-039 a switch that is on is the dark green gradient with the pale knob, 52 x 30', (tester) async {
     await _pump(tester, Center(child: ArceSwitch(value: true, onChanged: (_) {})));
     final track = tester.widget<AnimatedContainer>(find.byType(AnimatedContainer));
     final decoration = track.decoration! as BoxDecoration;
@@ -56,7 +56,7 @@ void main() {
     expect(tester.getSize(find.byType(AnimatedContainer)), const Size(52, 30));
   });
 
-  testWidgets('the thinking is the logo mark and a plain label with an arrow, not a rainbow or a card', (tester) async {
+  testWidgets('CHAT-026 the thinking is the logo mark and a plain label with an arrow, not a rainbow or a card', (tester) async {
     await _pump(tester, const ThinkingBlock(text: '27B 前後のモデルを探す。', live: false, thinkingMs: 15000, expanded: false));
     expect(find.text('思考（15秒）'), findsOneWidget);
     expect(find.descendant(of: find.byType(ThinkingBlock), matching: find.byType(ShaderMask)), findsNothing, reason: 'no rainbow letters');
@@ -71,7 +71,7 @@ void main() {
         reason: 'the folded label has no frame');
   });
 
-  testWidgets('the tools a reply used fold into one line: open while it writes, folded afterwards, a tap opens them', (tester) async {
+  testWidgets('CHAT-034 the tools a reply used fold into one line: open while it writes, folded afterwards, a tap opens them', (tester) async {
     const uses = [ToolActivity('read_file', 'Cargo.toml を読みました'), ToolActivity('web_search', '検索に失敗しました', failed: true)];
     await _pump(tester, const ActivityGroup(activities: uses, live: true));
     expect(find.text('ツールを使っています（2 回・失敗 1）'), findsOneWidget);
@@ -89,7 +89,7 @@ void main() {
     expect(find.byType(ActivityView), findsNothing);
   });
 
-  testWidgets('a tool result names the site first, in its own colour, with no icon', (tester) async {
+  testWidgets('CHAT-036 a tool result names the site first, in its own colour, with no icon', (tester) async {
     await _pump(
       tester,
       const ActivityView(activity: ToolActivity('Search', 'モデル一覧 API で 27B 前後を取得', links: [Link('Models', 'https://www.huggingface.co/models')])),
@@ -112,7 +112,7 @@ void main() {
     expect(ActivityView.siteOf('not a url'), isNull);
   });
 
-  testWidgets('the reply is written at 15 px, semi-bold, with a line height of 1.75', (tester) async {
+  testWidgets('CHAT-008 the reply is written at 15 px, semi-bold, with a line height of 1.75', (tester) async {
     await _pump(tester, const RichReply(text: '補足: この環境では検索 API が未設定です。'));
     final style = _styleOf(tester, '補足: この環境では検索 API が未設定です。');
     expect(style.fontSize, 15);

@@ -3,7 +3,7 @@ import 'package:arce_ai/core/chat_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('lists only finished code blocks of assistant replies', () {
+  test('ART-003 ART-004 ART-007 lists only finished code blocks of assistant replies', () {
     const messages = [
       UiMessage(id: 0, role: Role.user, text: '```python\nprint(1)\n```'),
       UiMessage(

@@ -26,7 +26,7 @@ void main() {
     expect(ReleaseParser.parseChecksum('nope'), isNull);
   });
 
-  test('assets are chosen by their suffix, so the old and the new release names both work', () {
+  test('UPD-023 assets are chosen by their suffix, so the old and the new release names both work', () {
     for (final prefix in ['ARCE.AI', 'AInum']) {
       final release = ReleaseParser.parse('''{"tag_name":"v0.9.0","assets":[
         {"id":1,"name":"$prefix-v0.9.0-android.apk","size":1},
@@ -50,7 +50,7 @@ void main() {
     expect(ReleaseParser.latestFor(list, UpdateTarget.windows)!.assetFor(UpdateTarget.windows)!.id, 2);
   });
 
-  test('each platform has its own tags and the newest one of its own is picked', () {
+  test('UPD-023 each platform has its own tags and the newest one of its own is picked', () {
     const list = '''[
       {"tag_name":"ios-v0.5.0","assets":[{"id":1,"name":"ARCE.AI-v0.5.0-ios-unsigned.ipa","size":1}]},
       {"tag_name":"v0.4.0","assets":[{"id":2,"name":"ARCE.AI-v0.4.0-android.apk","size":1}]},

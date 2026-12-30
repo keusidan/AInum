@@ -155,7 +155,7 @@ void main() {
   File partFile(Directory root) =>
       File('${updates(root).path}${Platform.pathSeparator}${assetName()}.part');
 
-  test('ダウンロードが途中で切れても、途中までのファイルを残す', () async {
+  test('UPD-019 ダウンロードが途中で切れても、途中までのファイルを残す', () async {
     final github = FakeGitHub(payload: payload, checksum: good, cutOff: true);
     final (service, dir) = await serviceFor(github.client());
 
@@ -169,7 +169,7 @@ void main() {
     expect(kept, lessThan(payload.length));
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('通信が切れても、続きから自動で取り直して最後まで届ける', () async {
+  test('UPD-019 通信が切れても、続きから自動で取り直して最後まで届ける', () async {
     final github = FakeGitHub(payload: payload, checksum: good, dropFirst: 2);
     final (service, dir) = await serviceFor(github.client());
 
@@ -182,7 +182,7 @@ void main() {
     expect(await partFile(dir).exists(), isFalse);
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('無言になった接続は止まったものとして扱い、続きから取り直す', () async {
+  test('UPD-019 無言になった接続は止まったものとして扱い、続きから取り直す', () async {
     final github = FakeGitHub(payload: payload, checksum: good, stallFirst: 1);
     final (service, _) = await serviceFor(github.client());
 
@@ -194,7 +194,7 @@ void main() {
     expect(github.ranges, [null, 'bytes=20000-']);
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('大きなファイルは、複数の接続に分けて取り、同じ中身になる', () async {
+  test('UPD-024 大きなファイルは、複数の接続に分けて取り、同じ中身になる', () async {
     final big = List<int>.generate(9 * 1024 * 1024, (i) => (i * 7 + i ~/ 1000) & 0xff);
     final github = FakeGitHub(payload: big, checksum: sha256.convert(big).toString());
     final (service, dir) = await serviceFor(github.client());
@@ -219,7 +219,7 @@ void main() {
       return File('${dir.path}/base.apk')..writeAsBytesSync(base);
     }
 
-    test('差分から新しいファイルを組み立て、全体は取らない', () async {
+    test('UPD-021 差分から新しいファイルを組み立て、全体は取らない', () async {
       final github = FakeGitHub(payload: built, checksum: bsdiffNewSha256, patch: bsdiffPatch);
       final installed = await baseFile();
       final (service, dir) = await serviceFor(github.client(), baseApk: () async => installed.path);
@@ -235,7 +235,7 @@ void main() {
           reason: 'the patch and the work files are removed');
     }, skip: canDownload ? false : 'this platform has no update files');
 
-    test('土台のファイルが違えば、全体を取り直す', () async {
+    test('UPD-021 土台のファイルが違えば、全体を取り直す', () async {
       final github = FakeGitHub(payload: built, checksum: bsdiffNewSha256, patch: bsdiffPatch);
       final installed = await baseFile();
       installed.writeAsBytesSync(Uint8List.fromList(base)..[10] ^= 0xff);
@@ -250,7 +250,7 @@ void main() {
       expect(github.ranges, hasLength(1), reason: 'the whole file was downloaded after the check failed');
     }, skip: canDownload ? false : 'this platform has no update files');
 
-    test('差分が無いか、土台が分からないときは、全体を取る', () async {
+    test('UPD-021 差分が無いか、土台が分からないときは、全体を取る', () async {
       final noPatch = FakeGitHub(payload: built, checksum: bsdiffNewSha256);
       final installed = await baseFile();
       final (a, _) = await serviceFor(noPatch.client(), baseApk: () async => installed.path);
@@ -267,7 +267,7 @@ void main() {
       expect(github.patchRequests, 0, reason: 'without the installed file the patch is not even downloaded');
     }, skip: canDownload ? false : 'this platform has no update files');
 
-    test('設定で差分をオフにすると、全体を取る', () async {
+    test('UPD-021 設定で差分をオフにすると、全体を取る', () async {
       final github = FakeGitHub(payload: built, checksum: bsdiffNewSha256, patch: bsdiffPatch);
       final installed = await baseFile();
       final (service, _) = await serviceFor(github.client(), baseApk: () async => installed.path, delta: false);
@@ -280,7 +280,7 @@ void main() {
     }, skip: canDownload ? false : 'this platform has no update files');
   });
 
-  test('切れ続けるときは、決めた回数で諦めて理由を出す', () async {
+  test('UPD-020 切れ続けるときは、決めた回数で諦めて理由を出す', () async {
     final github = FakeGitHub(payload: payload, checksum: good, cutOff: true);
     final (service, _) = await serviceFor(github.client());
 
@@ -291,7 +291,7 @@ void main() {
     expect((service.state as UpdateFailed).reason, contains('通信が途切れました'));
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('残っていた分は Range で続きだけを取り、全体の SHA-256 で検証する', () async {
+  test('UPD-019 残っていた分は Range で続きだけを取り、全体の SHA-256 で検証する', () async {
     final github = FakeGitHub(payload: payload, checksum: good);
     final (service, dir) = await serviceFor(github.client());
     await updates(dir).create(recursive: true);
@@ -306,7 +306,7 @@ void main() {
     expect(await partFile(dir).exists(), isFalse, reason: 'the part file becomes the real one');
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('サーバーが Range を無視したら、最初から取り直す', () async {
+  test('UPD-019 サーバーが Range を無視したら、最初から取り直す', () async {
     final github = FakeGitHub(payload: payload, checksum: good, honourRange: false);
     final (service, dir) = await serviceFor(github.client());
     await updates(dir).create(recursive: true);
@@ -320,7 +320,7 @@ void main() {
     expect(github.ranges, ['bytes=10000-', null]);
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('壊れた途中ファイルは捨てて取り直す', () async {
+  test('UPD-019 壊れた途中ファイルは捨てて取り直す', () async {
     final github = FakeGitHub(payload: payload, checksum: good);
     final (service, dir) = await serviceFor(github.client());
     await updates(dir).create(recursive: true);
@@ -335,7 +335,7 @@ void main() {
     expect(github.ranges, [null], reason: 'it is a fresh download, not a range request');
   }, skip: canDownload ? false : 'this platform has no update files');
 
-  test('更新後は、いま動いている版のダウンロードを消す', () async {
+  test('UPD-022 更新後は、いま動いている版のダウンロードを消す', () async {
     final (service, dir) = await serviceFor(
       FakeGitHub(payload: payload, checksum: good).client(),
       current: '0.4.0',

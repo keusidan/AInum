@@ -20,7 +20,7 @@ http.Client _client() => MockClient((request) async {
     });
 
 void main() {
-  testWidgets('providers pasted as JSON, every list read at once, and any of their models chosen from one tree', (tester) async {
+  testWidgets('MODEL-061 MODEL-063 providers pasted as JSON, every list read at once, and any of their models chosen from one tree', (tester) async {
     setSize(tester, const Size(1280, 1800));
     final app = await makeApp(tester);
     await app.settings.update((s) => s.copyWith(modelListAutoFetch: false));

@@ -43,7 +43,7 @@ List<TextSpan> tappableSpans(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('a Markdown reply shows its heading, table, lists, quote and code, without overflow', (tester) async {
+  testWidgets('CHAT-009 a Markdown reply shows its heading, table, lists, quote and code, without overflow', (tester) async {
     await pumpReply(tester, _reply);
     expect(tester.takeException(), isNull);
 
@@ -61,13 +61,13 @@ void main() {
     expect(find.byType(CodeCard), findsOneWidget);
   });
 
-  testWidgets('links (written as [text](address) or bare) can be tapped; other text cannot', (tester) async {
+  testWidgets('CHAT-010 links (written as [text](address) or bare) can be tapped; other text cannot', (tester) async {
     await pumpReply(tester, _reply);
     final links = tappableSpans(tester).map((s) => s.text).toList();
     expect(links, ['公式', 'https://fireworks.ai/pricing']);
   });
 
-  testWidgets('a wide table scrolls sideways instead of overflowing, on a narrow screen', (tester) async {
+  testWidgets('CHAT-012 a wide table scrolls sideways instead of overflowing, on a narrow screen', (tester) async {
     final header = [for (var i = 0; i < 8; i++) '列その$i'].join(' | ');
     final separator = [for (var i = 0; i < 8; i++) '---'].join('|');
     final row = [for (var i = 0; i < 8; i++) 'とても長いセルの内容 $i です'].join(' | ');
@@ -77,14 +77,14 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal), findsOneWidget);
   });
 
-  testWidgets('half-written Markdown shows as typed and does not throw while it streams', (tester) async {
+  testWidgets('CHAT-013 half-written Markdown shows as typed and does not throw while it streams', (tester) async {
     for (final partial in ['**太', '| a | b |\n|--', '```dart\nvoid main() {', '[公式](https://exa', '- ', '> ', '## ']) {
       await pumpReply(tester, partial);
       expect(tester.takeException(), isNull, reason: partial);
     }
   });
 
-  testWidgets('a long quote and a long code block have copy buttons; a short quote does not', (tester) async {
+  testWidgets('CHAT-014 a long quote and a long code block have copy buttons; a short quote does not', (tester) async {
     final longCode = [for (var i = 0; i < 20; i++) 'line $i'].join('\n');
     await pumpReply(tester, '> 短い引用\n\n> 一行目の指示です。\n> 二行目の指示です。\n> 三行目の指示です。\n\n```text\n$longCode\n```\n\n```text\nshort\n```');
     expect(tester.takeException(), isNull);
@@ -92,7 +92,7 @@ void main() {
     expect(find.text('コピー'), findsNWidgets(1 + 2 + 1));
   });
 
-  testWidgets('the copy button of a quote puts the text without > on the clipboard', (tester) async {
+  testWidgets('CHAT-015 the copy button of a quote puts the text without > on the clipboard', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
@@ -113,13 +113,13 @@ void main() {
       await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: SingleChildScrollView(child: child))));
     }
 
-    test('時間の表記：10 秒までは小数 1 桁、1 分を超えたら分と秒', () {
+    test('CHAT-027 時間の表記：10 秒までは小数 1 桁、1 分を超えたら分と秒', () {
       expect(ThinkingBlock.duration(3400), '3.4秒');
       expect(ThinkingBlock.duration(12400), '12秒');
       expect(ThinkingBlock.duration(65000), '1分05秒');
     });
 
-    testWidgets('考えている間は秒数を数え、中身が流れ込む。終わると「思考（○秒）」になり、見出しで折りたためる', (tester) async {
+    testWidgets('CHAT-026 考えている間は秒数を数え、中身が流れ込む。終わると「思考（○秒）」になり、見出しで折りたためる', (tester) async {
       final since = DateTime.now().millisecondsSinceEpoch - 5000;
       await pump(tester, ThinkingBlock(text: '手順を考える', live: true, thinkingSince: since));
       expect(find.textContaining('考えています… 5'), findsOneWidget, reason: 'the seconds so far');
@@ -137,14 +137,14 @@ void main() {
       expect(find.text('手順を考えた'), findsOneWidget);
     });
 
-    testWidgets('設定で折りたたむなら、思考が終わったあとは閉じている。考えている間は開いている', (tester) async {
+    testWidgets('CHAT-028 設定で折りたたむなら、思考が終わったあとは閉じている。考えている間は開いている', (tester) async {
       await pump(tester, const ThinkingBlock(text: '中身', live: false, expanded: false, thinkingMs: 3000));
       expect(find.text('中身'), findsNothing);
       await pump(tester, ThinkingBlock(text: '中身', live: true, expanded: false, thinkingSince: DateTime.now().millisecondsSinceEpoch));
       expect(find.text('中身'), findsOneWidget);
     });
 
-    testWidgets('コードブロックは見出しで折りたためる。折りたたむと行数が出る', (tester) async {
+    testWidgets('CHAT-016 コードブロックは見出しで折りたためる。折りたたむと行数が出る', (tester) async {
       final code = [for (var i = 0; i < 20; i++) 'line $i'].join('\n');
       await pump(tester, CodeCard(block: CodeBlock('python', code, closed: true)));
       expect(find.textContaining('line 3'), findsOneWidget);
@@ -157,7 +157,7 @@ void main() {
       expect(find.textContaining('line 3'), findsOneWidget);
     });
 
-    testWidgets('書いている途中のコードブロックは、いつも開いている', (tester) async {
+    testWidgets('CHAT-017 書いている途中のコードブロックは、いつも開いている', (tester) async {
       await pump(tester, const CodeCard(block: CodeBlock('dart', 'void main() {', closed: false)));
       expect(find.textContaining('void main'), findsOneWidget);
     });

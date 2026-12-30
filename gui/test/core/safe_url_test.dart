@@ -3,13 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   secretsInTheClear();
-  test('a web address is opened', () {
+  test('CHAT-011 a web address is opened', () {
     expect(safeWebUri('https://github.com/keusidan/arce.ai/releases')!.host, 'github.com');
     expect(safeWebUri('http://192.168.0.10:8080/search?q=a b')!.port, 8080);
     expect(safeWebUri('  HTTPS://Example.com/x\n')!.host, 'example.com', reason: 'spaces and line breaks around it are dropped');
   });
 
-  test('anything that would start another app, read a file or run a script is not opened', () {
+  test('CHAT-011 anything that would start another app, read a file or run a script is not opened', () {
     for (final bad in [
       'intent://scan/#Intent;scheme=zxing;end',
       'tel:+819012345678',

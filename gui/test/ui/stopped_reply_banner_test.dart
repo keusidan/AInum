@@ -40,7 +40,7 @@ Future<ChatController> _shown(WidgetTester tester, FinishReason finish) async {
 }
 
 void main() {
-  testWidgets('a reply the user stopped shows 途中から続行 and 最初から', (tester) async {
+  testWidgets('CHAT-053 a reply the user stopped shows 途中から続行 and 最初から', (tester) async {
     final chat = await _shown(tester, FinishReason.cancelled);
     expect(chat.state.canContinue, isTrue);
     expect(find.text('返信を止めました'), findsOneWidget);
@@ -48,7 +48,7 @@ void main() {
     expect(find.text('最初から'), findsOneWidget);
   });
 
-  testWidgets('a finished reply shows no 続行', (tester) async {
+  testWidgets('CHAT-054 a finished reply shows no 続行', (tester) async {
     final chat = await _shown(tester, FinishReason.eog);
     expect(chat.state.canContinue, isFalse);
     expect(find.text('返信を止めました'), findsNothing);

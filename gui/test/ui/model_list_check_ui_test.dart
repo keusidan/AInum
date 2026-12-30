@@ -78,7 +78,7 @@ void main() {
     expect(fake.listRequests, hasLength(1));
   });
 
-  testWidgets('the key\'s list decides: a model that is not in it, or does no chat, is marked; a listed one is not; no chat request was sent', (tester) async {
+  testWidgets('MODEL-091 the key\'s list decides: a model that is not in it, or does no chat, is marked; a listed one is not; no chat request was sent', (tester) async {
     final fake = FakeGemini(list: [entry('gemini-2.5-flash'), entry('gemini-2.5-pro'), entry('text-embedding-004', methods: ['embedContent'])]);
     final app = await appWith(tester, fake);
     late Map<String, String> lines;
@@ -152,7 +152,7 @@ void main() {
     expect(fake.chatModels, isEmpty);
   });
 
-  testWidgets('choosing a model: a model the key\'s list does not have is said at once, with no chat request', (tester) async {
+  testWidgets('MODEL-091 choosing a model: a model the key\'s list does not have is said at once, with no chat request', (tester) async {
     final fake = FakeGemini(list: [entry('gemini-2.5-flash'), entry('gemini-2.5-pro')]);
     final app = await appWith(tester, fake);
     await app.settings.update((s) => s.copyWith(autoCheckSelectedModel: true));

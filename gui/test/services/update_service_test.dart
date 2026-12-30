@@ -67,7 +67,7 @@ void main() {
   final payload = utf8.encode('pretend this is an archive');
   final good = sha256.convert(payload).toString();
 
-  test('finds a newer release, and reports an up-to-date app', () async {
+  test('UPD-003 UPD-004 finds a newer release, and reports an up-to-date app', () async {
     final (newer, _) = await serviceFor(githubWith(payload: payload, checksum: good));
     await newer.check();
     expect(newer.state, isA<UpdateAvailable>());
@@ -78,7 +78,7 @@ void main() {
     expect(same.state, isA<UpdateUpToDate>());
   }, skip: UpdateService.target == null);
 
-  test('downloads through the redirect and verifies the SHA-256', () async {
+  test('UPD-008 downloads through the redirect and verifies the SHA-256', () async {
     final (service, dir) = await serviceFor(githubWith(payload: payload, checksum: good));
     await service.check();
     await service.download();
@@ -87,7 +87,7 @@ void main() {
     expect(ready.file.parent.path, startsWith(dir.path));
   }, skip: UpdateService.target == null || UpdateService.target == UpdateTarget.ios);
 
-  test('the asset is found by its ending, whether the release is named AInum-v… or ARCE.AI-v…', () async {
+  test('UPD-023 the asset is found by its ending, whether the release is named AInum-v… or ARCE.AI-v…', () async {
     for (final product in ['AInum', 'ARCE.AI']) {
       final (service, _) = await serviceFor(githubWith(payload: payload, checksum: good, product: product));
       await service.check();
@@ -99,7 +99,7 @@ void main() {
     }
   }, skip: UpdateService.target == null || UpdateService.target == UpdateTarget.ios);
 
-  test('a download that does not match its checksum is discarded', () async {
+  test('UPD-017 a download that does not match its checksum is discarded', () async {
     final (service, dir) = await serviceFor(githubWith(payload: payload, checksum: 'ab' * 32));
     await service.check();
     await service.download();
@@ -107,13 +107,13 @@ void main() {
     expect(Directory('${dir.path}/updates').listSync(), isEmpty, reason: 'the bad file is deleted');
   }, skip: UpdateService.target == null || UpdateService.target == UpdateTarget.ios);
 
-  test('explains a private repository without a token', () async {
+  test('UPD-006 explains a private repository without a token', () async {
     final (service, _) = await serviceFor(githubWith(payload: payload, checksum: good, status: 404));
     await service.check();
     expect((service.state as UpdateFailed).reason, contains('404'));
   });
 
-  test('a silent check keeps quiet when it fails', () async {
+  test('UPD-016 a silent check keeps quiet when it fails', () async {
     final (service, _) = await serviceFor(githubWith(payload: payload, checksum: good, status: 500));
     await service.check(silent: true);
     expect(service.state, isA<UpdateIdle>());

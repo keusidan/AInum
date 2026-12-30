@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'app_test.dart' show makeApp, setSize;
 
 void main() {
-  testWidgets('PC: the Linux group offers only "sandbox or not"; without it, the approval mode and the dangerous list', (tester) async {
+  testWidgets('SET-059 PC: the Linux group offers only "sandbox or not"; without it, the approval mode and the dangerous list', (tester) async {
     setSize(tester, const Size(1280, 2400));
     final app = await makeApp(tester);
     expect(app.desktopShell, isNotNull, reason: 'the tests run on a PC');

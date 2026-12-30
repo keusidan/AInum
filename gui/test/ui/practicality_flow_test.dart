@@ -14,7 +14,7 @@ void main() {
     );
   }
 
-  testWidgets('code block renders even while incomplete', (tester) async {
+  testWidgets('CHAT-017 code block renders even while incomplete', (tester) async {
     await pump(tester, const CodeCard(block: CodeBlock('dart', 'void main() {', closed: false)));
     expect(find.textContaining('void main'), findsOneWidget);
   });
