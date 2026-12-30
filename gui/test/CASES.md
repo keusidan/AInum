@@ -165,6 +165,8 @@ The input box and its tools under it. New tests: `test/cases/chat_cases_test.dar
 | COMP-049 | A screen reader | The send button reads 「送信」, a button that is off until something is typed; while a reply is written 「停止」 |
 | COMP-050 | Long files are attached | Each file and all of them together are cut to the limits, and the model is told how much was left out |
 | COMP-051 | 「権限」 beside 分担, in a chat on the command line (PC, Android) | It shows what the tools may do without asking (確認する, 編集は自動, 計画だけ, すべて許可; at first the command line's `mode`); a tap goes to the next in that order, says what it means, and the next turns run with it until the app ends. The app's own loop (iOS, browser) has no 「権限」 |
+| COMP-052 | A `/` typed at the start of the input | A list of the commands that start with what is typed shows over the input (48 tall on a phone): /new, /compact, /context, /export everywhere, and in a chat on the command line /undo, /mode and its own; a tap puts `/name ` in the input; sending runs the command (/context says the parts, /new starts a conversation) and nothing goes to the model. A `/` text that names no command (`/etc/hosts を読んで`) is a message |
+| COMP-053 | /init, /memory and the custom commands (`.ainum/commands/*.md`) in a chat on the command line (PC, Android) | They are listed from the command line; /init and a custom command send the message they stand for (its `$ARGUMENTS` filled in) while the chat shows what was typed; /memory text adds `- text` to AGENTS.md at the project's root and says where |
 
 ## HIST — history (drawer, sidebar and page)
 

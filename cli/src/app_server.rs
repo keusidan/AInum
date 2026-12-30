@@ -75,6 +75,10 @@
 //! * `session/approvals` `{sessionId}` → `{tools}`: the tools the user said not to ask about again in
 //!   the session (`acceptForSession`), sorted; none for a session that is not loaded. [BUSY] while a turn runs.
 //! * `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (all, when left out) ask again.
+//! * `commands/list` `{cwd?}` → `{commands: [{name, description, kind}]}`: `/init` and `/memory` (`builtin`)
+//!   and the custom commands of the project and the user (`custom`)
+//! * `commands/expand` `{name, args?, cwd?}` → `{input}`: the message `/name args` sends
+//! * `memory/add` `{text, cwd?}` → `{path}`: `- text` added to AGENTS.md at the project root (as `/memory`)
 //! * `doctor` `{ping?, cwd?}` → `{checks: [{level, text}]}`: what `ainum doctor` (with `--ping`) checks, one
 //!   entry a line; `level` is `ok`, `warn`, `error` or `info`.
 //!
@@ -280,6 +284,9 @@ impl Handler {
             "sessions/append" => self.sessions_append(params),
             "sessions/rename" => self.sessions_rename(params),
             "sessions/delete" => self.sessions_delete(params),
+            "commands/list" => commands_list(&self.paths, params),
+            "commands/expand" => commands_expand(&self.paths, params),
+            "memory/add" => memory_add(params),
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         }
     }
@@ -549,6 +556,73 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
             Err(e)
         }
     }
+}
+
+/// What `/init` asks the model, the same words the terminal sends.
+pub const INIT_PROMPT: &str = "Look through this repository (its layout, build files, how it is built and tested, its conventions) and write AGENTS.md at the project root for coding agents: the commands to build, test and lint, the layout, the rules that are easy to break, and the style to follow. Keep it short and concrete. If AGENTS.md exists, improve it instead of replacing what the user wrote.";
+
+/// The built-in commands the app can ask of the server: (name, description).
+const BUILT_IN_COMMANDS: &[(&str, &str)] =
+    &[("init", "Have AGENTS.md written for this repository"), ("memory", "Add a line to AGENTS.md (/memory <text>)")];
+
+/// The folder of the `cwd` param (a folder that is there), or this process's.
+fn folder_param(params: &Value) -> Result<std::path::PathBuf, RpcError> {
+    match params.get("cwd") {
+        None | Some(Value::Null) => std::env::current_dir().map_err(|e| RpcError::new(IO_ERROR, format!("no working folder: {e}"))),
+        Some(Value::String(d)) => std::path::PathBuf::from(d)
+            .canonicalize()
+            .ok()
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("{d} is not a folder"))),
+        Some(_) => Err(RpcError::new(INVALID_PARAMS, "cwd must be a text")),
+    }
+}
+
+/// `commands/list` `{cwd?}` → `{commands: [{name, description, kind}]}`: the built-in commands the server runs
+/// (`kind` `builtin`) and the custom commands of the project and the user (`custom`, `.ainum/commands/*.md`).
+fn commands_list(paths: &Paths, params: &Value) -> Result<Value, RpcError> {
+    let root = crate::settings::project_root(&folder_param(params)?);
+    let mut out: Vec<Value> = BUILT_IN_COMMANDS.iter().map(|(n, d)| json!({"name": n, "description": d, "kind": "builtin"})).collect();
+    for (name, _, description) in crate::app::custom_commands(paths, &root) {
+        if !BUILT_IN_COMMANDS.iter().any(|(n, _)| *n == name) {
+            out.push(json!({"name": name, "description": description, "kind": "custom"}));
+        }
+    }
+    Ok(json!({"commands": out}))
+}
+
+/// `commands/expand` `{name, args?, cwd?}` → `{input}`: the message `/name args` sends (`init`, or a custom
+/// command with `$ARGUMENTS` filled in). Invalid params for a command that is not there.
+fn commands_expand(paths: &Paths, params: &Value) -> Result<Value, RpcError> {
+    let name = params.get("name").and_then(Value::as_str).map(|n| n.trim_start_matches('/')).unwrap_or_default();
+    let args = params.get("args").and_then(Value::as_str).unwrap_or_default();
+    if name == "init" {
+        return Ok(json!({"input": INIT_PROMPT}));
+    }
+    let root = crate::settings::project_root(&folder_param(params)?);
+    let Some((_, path, _)) = crate::app::custom_commands(paths, &root).into_iter().find(|(n, _, _)| n == name) else {
+        return Err(RpcError::new(INVALID_PARAMS, format!("no command /{name}")));
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| RpcError::new(IO_ERROR, format!("{}: {e}", path.display())))?;
+    let (_, body) = crate::app::split_frontmatter(&text);
+    Ok(json!({"input": crate::app::expand_command(&body, args)}))
+}
+
+/// `memory/add` `{text, cwd?}` → `{path}`: adds `- text` to AGENTS.md at the project root, as `/memory` does.
+/// The sessions read it again at their next turn.
+fn memory_add(params: &Value) -> Result<Value, RpcError> {
+    let text = params.get("text").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    if text.is_empty() {
+        return Err(RpcError::new(INVALID_PARAMS, "write the text to remember"));
+    }
+    let path = crate::settings::project_root(&folder_param(params)?).join("AGENTS.md");
+    let mut body = std::fs::read_to_string(&path).unwrap_or_default();
+    if !body.is_empty() && !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.push_str(&format!("- {text}\n"));
+    std::fs::write(&path, body).map_err(|e| RpcError::new(IO_ERROR, format!("{}: {e}", path.display())))?;
+    Ok(json!({"path": path.display().to_string()}))
 }
 
 /// One line of `doctor`: how it went (`ok`, `warn`, `error`, or `info` for a plain fact) and what it says.
@@ -1110,5 +1184,40 @@ mod tests {
         // a file it wrote that someone else then removed is gone
         std::fs::remove_file(sessions.join("old.jsonl")).unwrap();
         assert_eq!(session_notes(&h.changes()), Some((vec![], vec!["old".to_string()])));
+    }
+
+    #[test]
+    fn commands_are_listed_and_expanded_and_memory_is_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = handler(dir.path());
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::create_dir_all(project.join(".ainum/commands")).unwrap();
+        std::fs::write(project.join(".ainum/commands/review.md"), "---\ndescription: Review the diff\n---\nReview $ARGUMENTS carefully.\n")
+            .unwrap();
+        std::fs::write(project.join(".ainum/commands/memory.md"), "not this one").unwrap();
+        let cwd = project.display().to_string();
+        let list = call(&h, "commands/list", json!({"cwd": cwd}));
+        let names: Vec<(String, String)> = list["result"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (c["name"].as_str().unwrap().to_string(), c["kind"].as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(names, [("init".into(), "builtin".into()), ("memory".into(), "builtin".into()), ("review".into(), "custom".into())]);
+        let review = &list["result"]["commands"][2];
+        assert_eq!(review["description"], "Review the diff");
+        let r = call(&h, "commands/expand", json!({"cwd": cwd, "name": "review", "args": "src/main.rs"}));
+        assert_eq!(r["result"]["input"], "Review src/main.rs carefully.\n");
+        assert_eq!(call(&h, "commands/expand", json!({"name": "/init"}))["result"]["input"], INIT_PROMPT);
+        assert_eq!(call(&h, "commands/expand", json!({"cwd": cwd, "name": "nope"}))["error"]["code"], INVALID_PARAMS);
+        assert_eq!(call(&h, "commands/list", json!({"cwd": "/no/such/folder"}))["error"]["code"], INVALID_PARAMS);
+        // memory: a line in AGENTS.md at the project's root, from a folder inside it
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("AGENTS.md"), "# Rules").unwrap();
+        let r = call(&h, "memory/add", json!({"cwd": project.join("src").display().to_string(), "text": " use tabs "}));
+        assert!(r["result"]["path"].as_str().unwrap().ends_with("AGENTS.md"), "{r}");
+        assert_eq!(std::fs::read_to_string(project.join("AGENTS.md")).unwrap(), "# Rules\n- use tabs\n");
+        assert_eq!(call(&h, "memory/add", json!({"cwd": cwd, "text": "  "}))["error"]["code"], INVALID_PARAMS);
     }
 }

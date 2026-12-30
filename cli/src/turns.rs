@@ -470,6 +470,8 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
             Err(e) => (Outcome::Failed(format!("cannot open the session: {e}")), RunMeter::default()),
             Ok(c) => {
                 c.steer = run.steer.clone();
+                // AGENTS.md may have changed since the last turn (`/init`, `/memory`, an edit)
+                c.reload_instructions();
                 let saved = (c.settings.model.clone(), c.settings.agent.clone(), c.settings.thinking);
                 let saved_mode = c.perms.mode;
                 if let Some(m) = req.permission_mode {

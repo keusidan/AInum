@@ -1375,6 +1375,57 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('COMP-052 a / at the start lists the commands of this chat; a tap puts one in the input; an unknown one is a message', (tester) async {
+      final app = await _app(tester, size: const Size(390, 844));
+      final engine = _Live();
+      final chat = _show(app, engine);
+      await _type(tester, '/');
+      await tester.pump();
+      for (final name in ['new', 'compact', 'context', 'export']) {
+        expect(find.byKey(ValueKey('slash-$name')), findsOneWidget, reason: '/$name');
+      }
+      // the app's own loop: nothing that only the command line runs
+      for (final name in ['undo', 'mode', 'init', 'memory']) {
+        expect(find.byKey(ValueKey('slash-$name')), findsNothing, reason: '/$name');
+      }
+      expect(tester.getSize(find.byKey(const ValueKey('slash-new'))).height, greaterThanOrEqualTo(48), reason: 'a finger hits it on a phone');
+      await _type(tester, '/co');
+      expect(find.byKey(const ValueKey('slash-compact')), findsOneWidget);
+      expect(find.byKey(const ValueKey('slash-context')), findsOneWidget);
+      expect(find.byKey(const ValueKey('slash-new')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('slash-context')));
+      await tester.pump();
+      expect(_inputText(tester), '/context ');
+      expect(find.byKey(const ValueKey('slash-list')), findsNothing, reason: 'the list goes once a space is typed');
+
+      // /context says the parts of the next request, and sends nothing
+      await tester.tap(_sendButton);
+      await tester.pump();
+      await tester.pump();
+      expect(engine.requests, isEmpty);
+      expect(app.toast.value, startsWith('約 '));
+      expect(app.toast.value, contains('トークン（会話'));
+      expect(_inputText(tester), isEmpty);
+
+      // a path is no command: it goes to the model
+      await _send(tester, '/etc/hosts を読んで');
+      await tester.pump();
+      expect(engine.requests, hasLength(1));
+      expect(chat.state.messages.first.text, '/etc/hosts を読んで');
+      engine.finish();
+      await _settle(tester);
+    });
+
+    testWidgets('COMP-052 /new starts a new conversation', (tester) async {
+      final app = await _app(tester);
+      app.chat.restore(_conversation(1));
+      await tester.pump();
+      await _send(tester, '/new');
+      await tester.pump();
+      expect(app.chat.state.messages, isEmpty);
+      await _settle(tester);
+    });
+
     testWidgets('COMP-047 with large text the send button goes on a line of its own at the right, under the input', (tester) async {
       final app = await _app(tester, size: const Size(390, 844));
       await app.settings.update((s) => s.copyWith(fontScale: 1.5));

@@ -12,11 +12,15 @@ import '../core/attachments.dart';
 import '../core/chat_controller.dart';
 import '../core/generation.dart' show FinishReason;
 import '../services/app_controller.dart';
+import '../services/app_server.dart' show AppServerException;
+import '../services/cli_chat.dart' show CliChatController;
 import '../services/cli_permissions.dart' show CliPermissionMode;
+import '../services/slash_commands.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
 import 'greeting.dart';
+import 'history_page.dart' show saveConversationsMarkdown;
 import 'provider_widgets.dart' show pickChatModel;
 import 'shell_parts.dart';
 import 'svg_icons.dart';
@@ -59,6 +63,10 @@ class _ChatPageState extends State<ChatPage> {
 
   /// The slider of the 思考 button is open under the tools.
   bool _thinkingOpen = false;
+
+  /// The `/` commands the input offers, read when the user types a `/` at the start ([AppController.slashCommands]).
+  List<SlashCommand> _slash = const [];
+  bool _slashAsked = false;
 
   void _onFocus() {
     if (_focused != _focus.hasFocus) setState(() => _focused = _focus.hasFocus);
@@ -184,10 +192,96 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _send() {
+  /// Reads the `/` commands once the input starts with a `/` (again for each new `/`).
+  void _askSlash(AppController app) {
+    if (!_input.text.startsWith('/')) {
+      _slashAsked = false;
+      return;
+    }
+    if (_slashAsked) return;
+    _slashAsked = true;
+    unawaited(app.slashCommands().then((list) {
+      if (mounted) setState(() => _slash = list);
+    }));
+  }
+
+  /// Puts `/name ` in the input (a command picked in the list under it).
+  void _pickSlash(SlashCommand command) {
+    _input.value = TextEditingValue(text: '/${command.name} ', selection: TextSelection.collapsed(offset: command.name.length + 2));
+    _syncDraft();
+    setState(() {});
+    _focus.requestFocus();
+  }
+
+  /// Runs the `/` command [text]; false when it names none (it is then sent as a message).
+  Future<bool> _runCommand(AppController app, String text) async {
+    final parsed = SlashCommands.parse(text);
+    if (parsed == null) return false;
+    final (name, args) = parsed;
+    var known = _slash;
+    if (known.where((c) => c.name == name).isEmpty) known = await app.slashCommands();
+    final command = known.where((c) => c.name == name).firstOrNull;
+    if (command == null) return false;
+    final current = app.chat.current;
+    final cli = current is CliChatController ? current : null;
+    final client = app.cliTurns?.client;
+    try {
+      switch (command.kind) {
+        case SlashKind.app:
+          switch (name) {
+            case 'new':
+              app.newConversation();
+            case 'compact':
+              app.showToast(await app.chat.compactNow());
+            case 'context':
+              app.showToast(PromptTokenLine.describe(await app.promptTokens('')));
+            case 'export':
+              final id = app.conversationId;
+              if (id == null) {
+                app.showToast('保存する会話がありません');
+              } else {
+                await saveConversationsMarkdown(app, [id]);
+              }
+          }
+        case SlashKind.commandLine:
+          if (cli == null) return false;
+          if (name == 'undo') app.showToast(await cli.undoFiles());
+          if (name == 'mode') {
+            final line = app.setPermissionMode(args);
+            if (line != null) app.showToast(line);
+            if (line == null && args.isNotEmpty) app.showToast('「$args」という権限はありません（ask・auto-edit・plan・yolo）');
+          }
+        case SlashKind.builtIn when name == 'memory':
+          if (client == null) return false;
+          if (args.isEmpty) {
+            app.showToast('覚えさせることを /memory のあとに書いてください');
+          } else {
+            app.showToast('AGENTS.md に足しました: ${await client.addMemory(args, cwd: app.cliWorkingFolder)}');
+          }
+        case SlashKind.builtIn || SlashKind.custom:
+          if (cli == null || client == null) return false;
+          final input = await client.expandCommand(name, args, cwd: app.cliWorkingFolder);
+          unawaited(cli.sendExpanded(text.trim(), input));
+      }
+    } catch (e) {
+      app.showToast('/$name: ${e is AppServerException ? e.message : e}');
+    }
+    return true;
+  }
+
+  Future<void> _send() async {
     final app = ArceScope.of(context);
     final text = _input.text;
     if (text.trim().isEmpty && _attachments.isEmpty) return;
+    if (text.trimLeft().startsWith('/') && _attachments.isEmpty && !app.chat.isRunning) {
+      if (await _runCommand(app, text)) {
+        _input.clear();
+        _slashAsked = false;
+        _syncDraft();
+        if (mounted) setState(() {});
+        return;
+      }
+    }
     if (app.chat.isRunning) {
       // a reply is going on: the text is read by the model at the next break between two tools
       if (_attachments.isNotEmpty) {
@@ -371,6 +465,8 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                       ]),
                     ),
+                  if (SlashCommands.matching(_input.text, _slash) case final matches when matches.isNotEmpty)
+                    _SlashList(commands: matches.take(8).toList(), onPick: _pickSlash),
                   Focus(
                     onKeyEvent: (node, event) {
                       // Enter sends on desktop; Shift+Enter adds a line
@@ -379,7 +475,7 @@ class _ChatPageState extends State<ChatPage> {
                           event.logicalKey == LogicalKeyboardKey.enter &&
                           !HardwareKeyboard.instance.isShiftPressed &&
                           !_input.value.composing.isValid) {
-                        _send();
+                        unawaited(_send());
                         return KeyEventResult.handled;
                       }
                       return KeyEventResult.ignored;
@@ -394,6 +490,7 @@ class _ChatPageState extends State<ChatPage> {
                       onChanged: (_) {
                         setState(() {});
                         _syncDraft();
+                        _askSlash(app);
                       },
                       style: ts(context, 15, height: 1.6),
                       decoration: InputDecoration(
@@ -642,6 +739,49 @@ class _WelcomeState extends State<_Welcome> {
 
 /// A tool of the composer: its name in text, 13 px bold, grey; lit green when it is on; the lighter text while the
 /// pointer is over it. [value] is a second word after the name (the model, the thinking step).
+/// The `/` commands that match what is typed, over the input: a tap puts `/name ` in the input.
+class _SlashList extends StatelessWidget {
+  const _SlashList({required this.commands, required this.onPick});
+
+  final List<SlashCommand> commands;
+  final void Function(SlashCommand command) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      key: const ValueKey('slash-list'),
+      padding: const EdgeInsets.fromLTRB(0, 6, 4, 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final command in commands)
+          InkWell(
+            key: ValueKey('slash-${command.name}'),
+            borderRadius: BorderRadius.circular(ArceColors.radius),
+            onTap: () => onPick(command),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: context.touch(32)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(children: [
+                  Text('/${command.name}', style: ts(context, 13, weight: FontWeight.w700, color: c.ink)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      command.description.isEmpty && command.kind == SlashKind.custom ? '自分のコマンド' : command.description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(context, 12, color: c.muted),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
 class _ToolText extends StatefulWidget {
   const _ToolText({
     super.key,

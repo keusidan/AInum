@@ -386,6 +386,28 @@ class AppServerClient {
     ];
   }
 
+  /// `commands/list`: the command line's own commands (`/init`, `/memory`) and the custom ones of the project
+  /// of [cwd] and of the user, as the raw list (`{name, description, kind}`).
+  Future<List<Object?>> listCommands({String? cwd}) async {
+    final r = await call('commands/list', {if (cwd != null && cwd.isNotEmpty) 'cwd': cwd});
+    final list = r is Map ? r['commands'] : null;
+    return list is List ? list : const [];
+  }
+
+  /// `commands/expand`: the message `/name args` sends (`/init`, or a custom command with its arguments).
+  Future<String> expandCommand(String name, String args, {String? cwd}) async {
+    final r = await call('commands/expand', {'name': name, 'args': args, if (cwd != null && cwd.isNotEmpty) 'cwd': cwd});
+    final input = r is Map ? r['input'] : null;
+    if (input is! String) throw AppServerException('commands/expand: no message');
+    return input;
+  }
+
+  /// `memory/add`: adds `- text` to AGENTS.md at the root of the project of [cwd] (as `/memory`); its path.
+  Future<String> addMemory(String text, {String? cwd}) async {
+    final r = await call('memory/add', {'text': text, if (cwd != null && cwd.isNotEmpty) 'cwd': cwd});
+    return r is Map && r['path'] is String ? r['path'] as String : 'AGENTS.md';
+  }
+
   void _onLine(String line) {
     final trimmed = line.trim();
     if (trimmed.isEmpty) return;

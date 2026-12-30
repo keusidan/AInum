@@ -80,6 +80,7 @@ import 'local_server.dart';
 import 'provider_store.dart';
 import 'session_engine.dart';
 import 'settings.dart';
+import 'slash_commands.dart';
 import 'update_service.dart';
 import 'host.dart';
 
@@ -299,7 +300,41 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// What the command line's tools may do without asking in the chats that run on it, chosen in the chat
+  /// The folder the command line works in for the chat on the screen (null: the chats do not run on it).
+  String? get cliWorkingFolder => cliTurns == null ? null : workspaceDirectory?.path;
+
+  /// The command line's own `/` commands and the custom ones, as it said them last.
+  List<SlashCommand> _cliCommands = const [];
+
+  /// The `/` commands the input offers in the chat on the screen: the app's own, and where the chats run on
+  /// the command line, its `/undo` and `/mode` and what the command line lists (`/init`, `/memory`, custom).
+  Future<List<SlashCommand>> slashCommands() async {
+    final turns = cliTurns;
+    if (turns == null) return SlashCommands.app;
+    try {
+      _cliCommands = SlashCommands.fromCommandLine(await turns.client.listCommands(cwd: cliWorkingFolder));
+    } catch (_) {
+      // the last list stands
+    }
+    final own = {for (final c in [...SlashCommands.app, ...SlashCommands.commandLineOnly]) c.name};
+    return [...SlashCommands.app, ...SlashCommands.commandLineOnly, for (final c in _cliCommands) if (!own.contains(c.name)) c];
+  }
+
+  /// What the tools may do without asking: [mode] (`ask`, `auto-edit`, `plan`, `yolo`, or the command line's other
+  /// spellings) from now on, or the next one when it is empty. The line to show; null for a mode there is not.
+  String? setPermissionMode(String mode) {
+    if (mode.trim().isEmpty) {
+      cyclePermissionMode();
+      return null;
+    }
+    final normal = CliPermissionMode.normal(mode);
+    if (!CliPermissionMode.values.contains(normal)) return null;
+    permissionMode = normal;
+    notifyListeners();
+    return '権限: ${CliPermissionMode.label(normal)}（${CliPermissionMode.note(normal)}）';
+  }
+
+  /// What the tools may do without asking in the chats that run on the command line, chosen in the chat
   /// bar for as long as the app runs (as Shift+Tab chooses it for a run of the terminal); null: the command
   /// line's own `mode`.
   String? permissionMode;

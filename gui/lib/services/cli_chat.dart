@@ -259,11 +259,17 @@ class CliChatController extends ChatController {
   );
 
   @override
-  Future<void> send(String text, {List<Attachment> attachments = const []}) {
+  Future<void> send(String text, {List<Attachment> attachments = const []}) => _send(text, attachments: attachments);
+
+  /// Sends [input] as the message while the chat shows [shown] (a `/` command shows as typed, and the
+  /// command line gets what it stands for).
+  Future<void> sendExpanded(String shown, String input) => _send(shown, input: input);
+
+  Future<void> _send(String text, {List<Attachment> attachments = const [], String? input}) {
     if ((text.trim().isEmpty && attachments.isEmpty) || isRunning) return Future.value();
     final limits = _config().attachments;
     final kept = attachments.take(limits.maxFiles).toList();
-    final input = AttachmentPolicy.compose(text, [for (final a in kept) if (a.image == null) a], limits: limits);
+    final composed = input ?? AttachmentPolicy.compose(text, [for (final a in kept) if (a.image == null) a], limits: limits);
     final images = [for (final a in kept) if (a.image != null) a.image!.dataUrl];
     countUserInput();
     updateState(
@@ -280,7 +286,7 @@ class CliChatController extends ChatController {
         ],
       ),
     );
-    return _begin(TurnMode.send, input: input, images: images);
+    return _begin(TurnMode.send, input: composed, images: images);
   }
 
   @override
