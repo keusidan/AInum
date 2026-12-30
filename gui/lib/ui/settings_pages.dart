@@ -383,7 +383,7 @@ class _ChatSettingsState extends State<ChatSettings> {
             'オフ：この PC の上で、あなたの権限のまま動きます。PC 全体のファイルを読み書きでき、止める仕組みは「実行前の確認」だけです。',
         modified: rows.modified('desktopSandbox'),
         onReset: () => rows.reset('desktopSandbox'),
-        trailing: ArceSwitch(value: sandbox, onChanged: (v) => rows.set((x) => x.copyWith(desktopSandbox: v))),
+        trailing: ArceSwitch(label: 'サンドボックス', value: sandbox, onChanged: (v) => rows.set((x) => x.copyWith(desktopSandbox: v))),
       ),
       if (sandbox)
         rows.toggle('shellConfirm', '毎回確認する', s.shellConfirm, (x, v) => x.copyWith(shellConfirm: v),

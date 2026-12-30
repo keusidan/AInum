@@ -1,4 +1,5 @@
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -45,6 +46,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// What the models page is asked to show (a pane, or the list); see [ModelsSettings.request].
   final _modelsRequest = ValueNotifier<String?>(null);
 
+  /// The way back inside a page (a provider open over the list on a phone), tried before leaving the page.
+  final _innerBack = ValueNotifier<VoidCallback?>(null);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -71,6 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _searchFocus.dispose();
     _focus.dispose();
     _modelsRequest.dispose();
+    _innerBack.dispose();
     super.dispose();
   }
 
@@ -97,6 +102,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _back() {
     _focus.clear();
+    _innerBack.value = null;
     setState(() => _page = null);
     _report();
   }
@@ -200,14 +206,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (page == null) const PageHeading('設定', ''),
-                  if (page != null) _PageHeader(page: settingsPage(page), onBack: _back),
+                  if (page != null) _PageHeader(page: settingsPage(page), onBack: _back, inner: page == 'models' && !searching ? _innerBack : null),
                   _SearchField(controller: _query, focus: _searchFocus, onChanged: () => setState(() {})),
                   if (searching)
                     _Results(hits: SettingsSearch.search(Host.web ? settingsIndex.where(settingsEntryOnWeb).toList() : settingsIndex, text, limit: 40), onOpen: _openHit)
                   else if (page == null)
                     _PageList(onOpen: _openPage)
                   else if (page == 'models')
-                    ModelsSettings(request: _modelsRequest)
+                    ModelsSettings(request: _modelsRequest, back: _innerBack)
                   else
                     SettingsPageBody(page: page),
                   Padding(
@@ -254,6 +260,7 @@ class _SearchField extends StatelessWidget {
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(ArceColors.radius), borderSide: BorderSide(color: c.controlBorder)),
           prefixIcon: Padding(padding: const EdgeInsets.all(13), child: ArceIcon(ArceSvg.search, size: 16, color: c.muted)),
           prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          constraints: BoxConstraints(minHeight: context.touch(44)),
           suffixIcon: text.isEmpty
               ? null
               : IconTap(
@@ -359,10 +366,13 @@ class _PageList extends StatelessWidget {
 
 /// The top of a page: the way back, and which page it is.
 class _PageHeader extends StatelessWidget {
-  const _PageHeader({required this.page, required this.onBack});
+  const _PageHeader({required this.page, required this.onBack, required this.inner});
 
   final SettingsPageDef page;
   final VoidCallback onBack;
+
+  /// A way back inside the page; when there is one, the button takes it before leaving the page.
+  final ValueListenable<VoidCallback?>? inner;
 
   @override
   Widget build(BuildContext context) {
@@ -371,11 +381,30 @@ class _PageHeader extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          IconTap(key: const ValueKey('settings-back'), svg: ArceSvg.chevronLeft, tooltip: '設定の一覧へ戻る', onTap: onBack),
+          ValueListenableBuilder<VoidCallback?>(
+            valueListenable: inner ?? const _NoStep(),
+            builder: (context, step, _) => IconTap(
+              key: const ValueKey('settings-back'),
+              svg: ArceSvg.chevronLeft,
+              tooltip: step == null ? '設定の一覧へ戻る' : '${page.title}の一覧へ戻る',
+              onTap: step ?? onBack,
+            ),
+          ),
           const SizedBox(width: 4),
           Expanded(child: Text(page.title, style: ts(context, 18, weight: FontWeight.w800, color: c.accent))),
         ],
       ),
     );
   }
+}
+
+/// No way back inside the page: the button leaves it.
+class _NoStep implements ValueListenable<VoidCallback?> {
+  const _NoStep();
+  @override
+  VoidCallback? get value => null;
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
 }

@@ -63,7 +63,7 @@ class _HistoryPageState extends State<HistoryPage> {
                   filled: true,
                   fillColor: c.field,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: BoxConstraints(minHeight: context.touch(44)),
                   suffixIcon: query.isEmpty
                       ? null
                       : IconTap(

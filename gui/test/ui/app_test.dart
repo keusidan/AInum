@@ -1349,7 +1349,10 @@ void main() {
     expect(line(), isNotNull);
     expect(tester.getBottomLeft(find.byKey(const ValueKey('prompt-tokens'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('composer'))).dy),
         reason: 'the count sits above the input');
-    expect(line(), allOf(startsWith('約 '), contains('トークン（会話 0・入力 0・'), contains('／文脈 8,000（')));
+    expect(line(), allOf(startsWith('約 '), endsWith('トークン')), reason: 'the total alone, in plain words');
+    await tester.tap(find.byKey(const ValueKey('prompt-tokens-tap')));
+    await tester.pump();
+    expect(line(), allOf(startsWith('約 '), contains('トークン（会話 0・入力 0・'), contains('／文脈 8,000（')), reason: 'a tap opens the parts');
     final empty = RegExp(r'約 ([\d,]+)').firstMatch(line()!)!.group(1)!.replaceAll(',', '');
 
     await tester.enterText(find.byType(TextField).first, 'あ' * 600);
@@ -1358,7 +1361,17 @@ void main() {
     final typed = RegExp(r'約 ([\d,]+)').firstMatch(line()!)!.group(1)!.replaceAll(',', '');
     expect(int.parse(typed), greaterThan(int.parse(empty) + 400), reason: 'what is typed is in the count before it is sent');
     expect(line(), isNot(contains('入力 0')));
+    await tester.tap(find.byKey(const ValueKey('prompt-tokens-tap')));
+    await tester.pump();
+    expect(line(), isNot(contains('（会話')), reason: 'another tap closes them');
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  test('the short token line says the share of the context in words once it takes most of it (not by colour alone)', () {
+    expect(PromptTokenLine.brief(const PromptTokens(system: 1, tools: 2, conversation: 3, draft: 4)), '約 10 トークン');
+    expect(PromptTokenLine.brief(const PromptTokens(system: 50, tools: 0, conversation: 0, draft: 0, context: 100)), '約 50 トークン');
+    expect(PromptTokenLine.brief(const PromptTokens(system: 85, tools: 0, conversation: 0, draft: 0, context: 100)), '約 85 トークン（文脈の 85%）');
+    expect(PromptTokenLine.brief(const PromptTokens(system: 120, tools: 0, conversation: 0, draft: 0, context: 100)), '約 120 トークン（文脈の 120%）');
   });
 
   test('the token line is written the way it is read: grouped digits, the parts, and the context when it is known', () {

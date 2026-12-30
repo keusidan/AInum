@@ -68,6 +68,7 @@ class SettingsRows {
         modified: modified(key),
         onReset: () => reset(key),
         trailing: ArceSwitch(
+          label: title,
           value: value,
           onChanged: (v) {
             set((x) => apply(x, v));
@@ -404,7 +405,7 @@ class GuideChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(ArceColors.radius),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: context.touch(28)),
+            constraints: BoxConstraints(minHeight: context.touch(28), minWidth: context.touch(0)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               child: Center(widthFactor: 1, heightFactor: 1, child: Text(text, style: ts(context, 11, weight: on ? FontWeight.w700 : FontWeight.w500, color: on ? c.accent : c.muted))),
@@ -441,7 +442,8 @@ class SettingsDropdown<T> extends StatelessWidget {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: items.containsKey(value) ? value : items.keys.first,
-          isDense: true,
+          // dense on wide screens; on a phone the button is a full 48 dp target, like every other control
+          isDense: !context.isPhone,
           dropdownColor: c.surface,
           icon: ArceIcon(ArceSvg.chevronDown, size: 14, color: c.muted),
           style: ts(context, 11, weight: FontWeight.w600),

@@ -115,9 +115,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('provider-test')), findsOneWidget);
       expect(find.byKey(const ValueKey('provider-tile-gem')), findsNothing, reason: 'narrow: the list is left for the provider');
-      await tester.tap(find.byKey(const ValueKey('models-back')));
+      expect(find.byKey(const ValueKey('models-back')), findsNothing, reason: 'one back button on the page, not two');
+      expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('provider-tile-gem')), findsOneWidget, reason: 'back: the list again');
+      expect(find.byKey(const ValueKey('provider-tile-gem')), findsOneWidget, reason: 'back: the list again, still on モデル設定');
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('provider-tile-gem')), findsNothing, reason: 'back again: the list of settings pages');
     });
 
     testWidgets('a provider has no model of its own: the list counts its models, its page has no 使う, and the header says モデル未設定 with no model chosen', (tester) async {

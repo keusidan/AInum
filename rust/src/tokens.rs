@@ -50,16 +50,16 @@ impl Palette {
         surface3: Rgb(0xE9, 0xEC, 0xF2),
         ink: Rgb(0x1C, 0x20, 0x2B),
         muted: Rgb(0x55, 0x60, 0x68),
-        faint: Rgb(0x66, 0x72, 0x80),
+        faint: Rgb(0x63, 0x6F, 0x7D),
         line: Rgb(0xE4, 0xE7, 0xED),
-        accent: Rgb(0x5D, 0x67, 0xE8),
+        accent: Rgb(0x52, 0x5D, 0xE6),
         accent2: Rgb(0x7A, 0x82, 0xF3),
         accent_soft: Rgb(0xEE, 0xF0, 0xFF),
-        green: Rgb(0x2E, 0x9D, 0x76),
+        green: Rgb(0x24, 0x7B, 0x5D),
         green_soft: Rgb(0xE7, 0xF6, 0xF0),
-        amber: Rgb(0xBD, 0x7A, 0x1D),
+        amber: Rgb(0x98, 0x62, 0x17),
         amber_soft: Rgb(0xFF, 0xF4, 0xE4),
-        red: Rgb(0xC0, 0x4B, 0x52),
+        red: Rgb(0xBD, 0x43, 0x4B),
         user_bubble: Rgb(0xE9, 0xEB, 0xFF),
     };
 
@@ -355,9 +355,9 @@ mod tests {
     #[test]
     fn rgb_hex_round_trip() {
         let accent = Palette::LIGHT.accent;
-        assert_eq!(accent.to_hex(), "#5D67E8");
-        assert_eq!(Rgb::from_hex("#5D67E8"), Some(accent));
-        assert_eq!(Rgb::from_hex("#5d67e8"), Some(accent));
+        assert_eq!(accent.to_hex(), "#525DE6");
+        assert_eq!(Rgb::from_hex("#525DE6"), Some(accent));
+        assert_eq!(Rgb::from_hex("#525de6"), Some(accent));
         assert_eq!(Rgb::from_hex("5D67E8"), None);
         assert_eq!(Rgb::from_hex("#XYZ123"), None);
     }

@@ -49,10 +49,14 @@ class _Check {
 /// online models share), on the right the item that is chosen. On a phone the list is the page, and an item opens
 /// over it (back returns).
 class ModelsSettings extends StatefulWidget {
-  const ModelsSettings({super.key, this.request});
+  const ModelsSettings({super.key, this.request, this.back});
 
   /// A pane another part of the app asks for (`local`, `common`, `p:<provider id>`); null for none.
   final ValueNotifier<String?>? request;
+
+  /// Where the page's own back button looks first: while a provider is open over the list (phone), it holds the way
+  /// back to the list, so the page has one back button, not two. Without it the pane shows its own back row.
+  final ValueNotifier<VoidCallback?>? back;
 
   @override
   State<ModelsSettings> createState() => _ModelsSettingsState();
@@ -85,6 +89,22 @@ class _ModelsSettingsState extends State<ModelsSettings> {
     super.dispose();
   }
 
+  // the settings page forgets this when it leaves the models page (it owns the notifier); a late call does nothing
+  void _closePane() {
+    if (mounted) _open(null);
+  }
+
+  /// Tells the page's back button whether a pane is open over the list (after the frame: not while building).
+  void _publishBack(bool open) {
+    final back = widget.back;
+    bool done(ValueNotifier<VoidCallback?> b) => open ? b.value == _closePane : b.value == null;
+    if (back == null || done(back)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || done(back)) return;
+      back.value = open ? _closePane : null;
+    });
+  }
+
   void _ask() {
     final wanted = widget.request?.value;
     if (wanted == null || !mounted) return;
@@ -112,6 +132,7 @@ class _ModelsSettingsState extends State<ModelsSettings> {
             if (Host.web && pane == 'local') pane = null;
             if (wide && pane == null) pane = Host.web ? 'common' : 'local';
             final list = _ModelList(app: app, rows: rows, selected: pane, checks: _checks, onOpen: _open, wide: wide);
+            _publishBack(!wide && pane != null);
             if (wide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,7 +153,7 @@ class _ModelsSettingsState extends State<ModelsSettings> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _PaneBack(onBack: () => _open(null)),
+                  if (widget.back == null) _PaneBack(onBack: () => _open(null)),
                   _Pane(key: ValueKey(pane), app: app, rows: rows, pane: pane, checks: _checks, onChecked: () => setState(() {}), onGone: () => _open(null), wide: false),
                 ],
               ),
@@ -382,7 +403,7 @@ class _PickerButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(ArceColors.radius),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: BoxConstraints(minHeight: context.touch(40)),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(ArceColors.radius), border: Border.all(color: c.line)),
         child: Row(children: [
@@ -889,7 +910,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
               SettingRow(
                 title: '有効',
                 info: 'オフにすると、モデルの選択に出ません（設定は残ります）。使用中のプロバイダは切れません。',
-                trailing: ArceSwitch(key: const ValueKey('provider-enabled'), value: on, onChanged: _setProviderOn),
+                trailing: ArceSwitch(key: const ValueKey('provider-enabled'), label: '有効', value: on, onChanged: _setProviderOn),
               ),
               _CommitRow(
                 title: 'Base URL',
@@ -1095,7 +1116,7 @@ extension on SettingsRows {
   Widget toggleLike({required String title, required bool value, required Future<void> Function(bool) onChanged, String? info}) => SettingRow(
         title: title,
         info: info,
-        trailing: ArceSwitch(value: value, onChanged: (v) => unawaited(onChanged(v))),
+        trailing: ArceSwitch(label: title, value: value, onChanged: (v) => unawaited(onChanged(v))),
       );
 }
 
@@ -1154,6 +1175,7 @@ class _CommitRow extends StatelessWidget {
                 filled: true,
                 fillColor: c.surface2,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                constraints: BoxConstraints(minHeight: context.touch(40)),
               ),
             ),
           ),
@@ -1273,7 +1295,7 @@ class _ModelRow extends StatelessWidget {
       title: id,
       last: last,
       child: Row(children: [
-        ArceSwitch(key: ValueKey('model-switch-$id'), value: on, onChanged: onSwitch),
+        ArceSwitch(key: ValueKey('model-switch-$id'), label: '$id を一覧に出す', value: on, onChanged: onSwitch),
         const SizedBox(width: 6),
         Expanded(
           child: InkWell(

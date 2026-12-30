@@ -84,7 +84,7 @@ class ThinkingSheet extends StatelessWidget {
               title: '思考の内容を開いたまま表示',
               subtitle: '返信の上に、考えた内容を出します',
               last: true,
-              trailing: ArceSwitch(value: s.thinkingExpanded, onChanged: (v) => app.settings.update((x) => x.copyWith(thinkingExpanded: v))),
+              trailing: ArceSwitch(label: '思考の内容を開いたまま表示', value: s.thinkingExpanded, onChanged: (v) => app.settings.update((x) => x.copyWith(thinkingExpanded: v))),
             ),
             if (cloud) ...[
               const SizedBox(height: 12),
@@ -113,7 +113,7 @@ class ThinkingSheet extends StatelessWidget {
       SettingRow(
         title: '思考する',
         subtitle: '速度⇔精度が左端に近いと、オンでも思考しません',
-        trailing: ArceSwitch(value: s.thinking, onChanged: (v) => app.settings.update((x) => x.copyWith(thinking: v))),
+        trailing: ArceSwitch(label: '思考する', value: s.thinking, onChanged: (v) => app.settings.update((x) => x.copyWith(thinking: v))),
       ),
       const SizedBox(height: 10),
       Row(children: [

@@ -35,7 +35,7 @@ class AinumLogo extends StatelessWidget {
 }
 
 /// A text button with a 1 px border: 履歴, 消去, 設定, 閉じる. [height] is its least height (38 on a desktop,
-/// 44 on a phone); it grows with the text.
+/// [touchTarget] on a phone); it grows with the text.
 class ChromeButton extends StatelessWidget {
   const ChromeButton({super.key, required this.label, required this.onTap, this.height, this.color});
 
@@ -45,7 +45,7 @@ class ChromeButton extends StatelessWidget {
   final Color? color;
 
   /// The least height of a button of the header and the sheets on this screen.
-  static double heightFor(BuildContext context) => context.isPhone ? 44 : 38;
+  static double heightFor(BuildContext context) => context.isPhone ? touchTarget : 38;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +60,7 @@ class ChromeButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(ArceColors.radius),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height ?? heightFor(context), minWidth: 44),
+            constraints: BoxConstraints(minHeight: height ?? heightFor(context), minWidth: context.isPhone ? touchTarget : 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Center(
@@ -92,7 +92,7 @@ class PrimaryChromeButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(ArceColors.radius),
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: BoxConstraints(minHeight: context.touch(44)),
           child: Center(
             child: Text(label, style: ts(context, 14, weight: FontWeight.w800, color: context.isDark ? Colors.black : Colors.white)),
           ),

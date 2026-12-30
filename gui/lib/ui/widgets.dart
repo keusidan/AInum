@@ -231,16 +231,21 @@ class _ButtonShell extends StatelessWidget {
 /// The on/off switch of the interface (52x30). On is a dark green gradient with a pale knob; off is the
 /// colour of a button with its border.
 class ArceSwitch extends StatelessWidget {
-  const ArceSwitch({super.key, required this.value, required this.onChanged});
+  const ArceSwitch({super.key, required this.value, required this.onChanged, this.label});
   final bool value;
   final ValueChanged<bool>? onChanged;
+
+  /// What a screen reader says for the switch (usually the title of its row), so it never reads a bare "on/off".
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final enabled = onChanged != null;
     return Semantics(
+      label: label,
       toggled: value,
+      enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : .5,
         // a 48 dp tap area around the 52x30 track (the touch target of a phone)

@@ -1089,9 +1089,10 @@ class _QuestionCardState extends State<QuestionCard> {
 }
 
 /// The size of the next request in tokens, above the input box: what is typed counts too, so a long
-/// paste shows its cost before it is sent. "約 12,340 トークン（会話 8,000・入力 340・指示 1,500・道具 2,500）／
-/// 文脈 131,072（9%）"; amber when it takes most of the context, red when it does not fit. An estimate
-/// (a third of the UTF-8 bytes), meant to show the size and the trend, not the exact bill.
+/// paste shows its cost before it is sent. It reads "約 12,340 トークン"; a tap opens the parts, "約 12,340 トークン
+/// （会話 8,000・入力 340・指示 1,500・道具 2,500）／文脈 131,072（9%）", and another tap closes them. Amber when it
+/// takes most of the context, red when it does not fit, and then the share of the context is said in words too
+/// (not by the colour alone). An estimate (a third of the UTF-8 bytes), meant to show the size and the trend.
 class PromptTokenLine extends StatefulWidget {
   const PromptTokenLine({super.key, required this.app, required this.draft, this.delay = const Duration(milliseconds: 350)});
 
@@ -1105,6 +1106,13 @@ class PromptTokenLine extends StatefulWidget {
 
   /// "12,340"
   static String group(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+  /// The short line for [t]: the total, and the share of the context once it takes most of it (80 % or more).
+  static String brief(PromptTokens t) {
+    final ratio = t.ratio;
+    final share = ratio == null || ratio < .8 ? '' : '（文脈の ${(ratio * 100).round()}%）';
+    return '約 ${group(t.total)} トークン$share';
+  }
 
   /// The line for [t]: the total, the parts, and the context when it is known.
   static String describe(PromptTokens t) {
@@ -1122,6 +1130,9 @@ class PromptTokenLine extends StatefulWidget {
 class _PromptTokenLineState extends State<PromptTokenLine> {
   PromptTokens? _tokens;
   Timer? _wait;
+
+  /// Whether the parts are shown (a tap on the line).
+  var _open = false;
   var _generation = 0;
 
   @override
@@ -1178,12 +1189,28 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Flexible(
-            child: Text(
-              PromptTokenLine.describe(t),
-              key: const ValueKey('prompt-tokens'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: ts(context, 11, color: color),
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              hint: _open ? '内訳を閉じる' : '内訳を見る',
+              child: InkWell(
+                key: const ValueKey('prompt-tokens-tap'),
+                onTap: () => setState(() => _open = !_open),
+                child: ConstrainedBox(
+                  // a finger's size on a phone, like every other thing tapped
+                  constraints: BoxConstraints(minHeight: context.touch(24), minWidth: context.touch(24)),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      _open ? PromptTokenLine.describe(t) : PromptTokenLine.brief(t),
+                      key: const ValueKey('prompt-tokens'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(context, 11, color: color),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           if (canCompact) ...[
@@ -1191,9 +1218,15 @@ class _PromptTokenLineState extends State<PromptTokenLine> {
             InkWell(
               key: const ValueKey('compact-now'),
               onTap: _compact,
-              child: Text(
-                '会話を要約する',
-                style: ts(context, 11, color: c.accent, weight: FontWeight.w700),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: context.touch(24)),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    '会話を要約する',
+                    style: ts(context, 11, color: c.accent, weight: FontWeight.w700),
+                  ),
+                ),
               ),
             ),
           ],

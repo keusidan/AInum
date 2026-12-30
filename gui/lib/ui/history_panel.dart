@@ -72,7 +72,7 @@ class _HistoryPanelState extends State<HistoryPanel> {
               filled: true,
               fillColor: c.field,
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: BoxConstraints(minHeight: context.touch(44)),
               suffixIcon: query.isEmpty
                   ? null
                   : IconTap(svg: ArceSvg.close, size: 15, tooltip: '検索をクリア', color: c.muted, onTap: () => setState(_controller.clear)),

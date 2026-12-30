@@ -186,6 +186,7 @@ class _ModelDetailBodyState extends State<ModelDetailBody> {
           SoftButton(label: reading ? '読み込み中…' : '今すぐ', height: 32, onTap: reading ? null : () => _read(config)),
           const SizedBox(width: 10),
           ArceSwitch(
+            label: '${config.label.isEmpty ? config.id : config.label} の一覧を自動で取得',
             value: config.autoFetchModels,
             onChanged: (v) => unawaited(app.providers.save(config.copyWith(autoFetchModels: v))),
           ),

@@ -181,10 +181,8 @@ class DarkModeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
-    return Semantics(
-      container: true,
-      label: 'ダークモード',
-      toggled: dark,
+    // one node for the screen reader: the row's name on the switch itself (the text beside it is not read twice)
+    return MergeSemantics(
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: minHeight),
         child: Padding(
@@ -193,6 +191,7 @@ class DarkModeRow extends StatelessWidget {
             Expanded(child: ExcludeSemantics(child: Text('ダークモード', style: ts(context, 15, weight: FontWeight.w600)))),
             ArceSwitch(
               key: const ValueKey('dark-mode-switch'),
+              label: 'ダークモード',
               value: dark,
               onChanged: (v) => app.settings.update((s) => s.copyWith(theme: v ? ThemeMode.dark : ThemeMode.light)),
             ),

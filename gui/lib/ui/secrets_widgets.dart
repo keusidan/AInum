@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/secret_book.dart';
 import '../core/secret_placeholders.dart';
@@ -152,7 +153,20 @@ class _EntryRow extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SelectableText('{{secret:${entry.id}}}', style: ts(context, 12, weight: FontWeight.w700, color: c.accent)),
+              // a button copies the name (a long press on small text is hard to hit and a screen reader does not offer it)
+              Row(children: [
+                Flexible(child: Text('{{secret:${entry.id}}}', style: ts(context, 12, weight: FontWeight.w700, color: c.accent))),
+                IconTap(
+                  key: ValueKey('secret-copy-${entry.id}'),
+                  svg: ArceSvg.copy,
+                  size: 15,
+                  tooltip: '{{secret:${entry.id}}} をコピー',
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: '{{secret:${entry.id}}}'));
+                    app.showToast('{{secret:${entry.id}}} をコピーしました');
+                  },
+                ),
+              ]),
               Text('${entry.label} ・ ${secretKindLabel(entry.kind)}', style: ts(context, 11, color: c.muted, height: 1.4)),
             ]),
           ),
@@ -177,7 +191,7 @@ class _EntryRow extends StatelessWidget {
           Text('モデルは、いまは使えません：$reason', style: ts(context, 11, color: c.amber, height: 1.5)),
         Row(children: [
           Expanded(child: Text('モデルに使わせる', style: ts(context, 12, weight: FontWeight.w600))),
-          ArceSwitch(value: allowed, onChanged: (v) => _setOff(!v)),
+          ArceSwitch(label: 'モデルに使わせる', value: allowed, onChanged: (v) => _setOff(!v)),
         ]),
       ],
     );
@@ -455,7 +469,7 @@ class HttpRequestCard extends StatelessWidget {
                 info: 'モデルに http_request（アプリが API を呼ぶ道具）を渡します。オフにすると、この道具を渡しません。',
                 modified: s.httpRequestEnabled != const AppSettings().httpRequestEnabled,
                 onReset: () => set((x) => x.copyWith(httpRequestEnabled: const AppSettings().httpRequestEnabled)),
-                trailing: ArceSwitch(value: s.httpRequestEnabled, onChanged: (v) => set((x) => x.copyWith(httpRequestEnabled: v))),
+                trailing: ArceSwitch(label: 'API を呼ぶ', value: s.httpRequestEnabled, onChanged: (v) => set((x) => x.copyWith(httpRequestEnabled: v))),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 10, 2, 4),
@@ -489,7 +503,7 @@ class HttpRequestCard extends StatelessWidget {
                     'オンにすると、通信の途中で、キーを見られるおそれがあります。チャットからは変えられません。',
                 modified: s.httpRequestAllowInsecure != const AppSettings().httpRequestAllowInsecure,
                 onReset: () => set((x) => x.copyWith(httpRequestAllowInsecure: const AppSettings().httpRequestAllowInsecure)),
-                trailing: ArceSwitch(value: s.httpRequestAllowInsecure, onChanged: (v) => set((x) => x.copyWith(httpRequestAllowInsecure: v))),
+                trailing: ArceSwitch(label: '平文の http も許可', value: s.httpRequestAllowInsecure, onChanged: (v) => set((x) => x.copyWith(httpRequestAllowInsecure: v))),
               ),
               if (s.httpRequestAllowInsecure)
                 Padding(

@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn truecolor_uses_the_app_accent() {
         let t = Theme { palette: Palette::LIGHT, depth: ColorDepth::TrueColor };
-        assert_eq!(t.paint("x", Style::fg(Token::Accent)), "\x1b[38;2;93;103;232mx\x1b[0m");
+        assert_eq!(t.paint("x", Style::fg(Token::Accent)), "\x1b[38;2;82;93;230mx\x1b[0m");
     }
 
     #[test]

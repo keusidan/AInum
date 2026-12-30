@@ -70,7 +70,9 @@ class _ModelTreeViewState extends State<ModelTreeView> {
     return [
       InkWell(
         onTap: widget.searching ? null : () => setState(() => _choice[node.key] = !open),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(minHeight: context.touch(0)),
+          alignment: Alignment.centerLeft,
           padding: EdgeInsets.only(left: 4.0 + depth * 16, top: 9, bottom: 9, right: 4),
           child: Row(children: [
             ArceIcon(open ? ArceSvg.chevronDown : ArceSvg.chevronRight, size: 14, color: c.muted),
@@ -105,7 +107,9 @@ class _ModelTreeViewState extends State<ModelTreeView> {
       child: Opacity(
         // greyed, not disabled: the user may know better (a plan changed), and can still pick it
         opacity: blocked ? .55 : 1,
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(minHeight: context.touch(0)),
+          alignment: Alignment.centerLeft,
           padding: EdgeInsets.only(left: 4.0 + depth * 16, top: 7, bottom: 7, right: 4),
           child: Row(children: [
             Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 16, color: selected ? c.accent : c.muted),

@@ -258,7 +258,7 @@ class EnginePill extends StatelessWidget {
                   ? app.goTo(AppPage.models)
                   : (onChat ? pickChatModel(context, app) : pickAnyModel(context, app)),
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: phone ? 44 : 38),
+                constraints: BoxConstraints(minHeight: phone ? touchTarget : 38),
                 child: Row(children: [
                   Container(key: const ValueKey('status-dot'), width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
                   SizedBox(width: phone ? 6 : 8),

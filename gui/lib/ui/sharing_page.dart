@@ -210,6 +210,7 @@ class _SharingBody extends StatelessWidget {
                   'オフにすると、答えません（許可は残ります）。端末が眠っているときは、つながりが切れることがあります。',
               trailing: ArceSwitch(
                 key: const ValueKey('share-owner-switch'),
+                label: '共有する',
                 value: owner.enabled,
                 onChanged: state.busy ? (_) {} : (v) => act(() => backend.setOwnerSharing(v)),
               ),

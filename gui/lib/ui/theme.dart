@@ -130,16 +130,16 @@ class ArceColors extends ThemeExtension<ArceColors> {
     surface3: Color(0xFFE9ECF2),
     ink: Color(0xFF1C202B),
     muted: Color(0xFF556068),
-    faint: Color(0xFF667280),
+    faint: Color(0xFF636F7D),
     line: Color(0xFFE4E7ED),
-    accent: Color(0xFF5D67E8),
+    accent: Color(0xFF525DE6),
     accent2: Color(0xFF7A82F3),
     accentSoft: Color(0xFFEEF0FF),
-    green: Color(0xFF2E9D76),
+    green: Color(0xFF247B5D),
     greenSoft: Color(0xFFE7F6F0),
-    amber: Color(0xFFBD7A1D),
+    amber: Color(0xFF986217),
     amberSoft: Color(0xFFFFF4E4),
-    red: Color(0xFFC04B52),
+    red: Color(0xFFBD434B),
     redSoft: Color(0xFFFCECED),
     nav: Color(0xFF171920),
     navText: Color(0xFFF5F6FB),
@@ -158,7 +158,7 @@ class ArceColors extends ThemeExtension<ArceColors> {
     composerTop: Color(0xFFFFFFFF),
     composerBottom: Color(0xFFF8F9FC),
     composerBorder: Color(0xFFCDD2DC),
-    focus: Color(0xFF5D67E8),
+    focus: Color(0xFF525DE6),
     divider: Color(0xFFE4E7ED),
     switchOnStart: Color(0xFF17795A),
     switchOnEnd: Color(0xFF1D7A6E),
@@ -336,13 +336,14 @@ extension ArceContext on BuildContext {
   ArceColors get c => Theme.of(this).extension<ArceColors>()!;
 
   /// A control's height on a phone-width screen: at least a 48 dp touch target (the visible size is [base] elsewhere).
-  double touch(double base) => MediaQuery.sizeOf(this).width < 600 && base < 48 ? 48 : base;
+  /// `touch(0)` is the least size of something tapped: [touchTarget] on a phone, nothing more elsewhere.
+  double touch(double base) => MediaQuery.sizeOf(this).width < phoneBreakpoint && base < touchTarget ? touchTarget : base;
 
   /// Whether the black theme is on.
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
 
   /// Whether the screen is as narrow as a phone: the header shows 履歴 and 設定 only, 設定 is a sheet from below,
-  /// and every control is at least 44 dp tall.
+  /// and every control is at least [touchTarget] tall and wide.
   bool get isPhone => MediaQuery.sizeOf(this).width < phoneBreakpoint;
 
   /// How much larger than normal the text is drawn (the system's size times the app's own setting).
@@ -351,6 +352,10 @@ extension ArceContext on BuildContext {
 
 /// Width below which the phone layout is used.
 const phoneBreakpoint = 600.0;
+
+/// The least size of anything tapped on a phone-width screen, in both directions (Android's 48 dp; Apple asks
+/// 44 pt). Wide screens keep their denser controls. `test/ui/a11y_guidelines_test.dart` checks every screen.
+const touchTarget = 48.0;
 
 /// Width from which the conversation is one centred column with a line at each side; below it, it is full width.
 const columnBreakpoint = 900.0;

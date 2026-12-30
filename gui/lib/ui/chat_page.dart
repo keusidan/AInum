@@ -379,6 +379,8 @@ class _ChatPageState extends State<ChatPage> {
                       style: ts(context, 15, height: 1.6),
                       decoration: InputDecoration(
                         isCollapsed: true,
+                        // the field itself is the target a finger taps on a phone, not only the pill around it
+                        constraints: BoxConstraints(minHeight: context.touch(0)),
                         counterText: '',
                         contentPadding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
                         hintText: 'メッセージを入力',
@@ -409,7 +411,7 @@ class _ChatPageState extends State<ChatPage> {
               send: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (chat.isGenerating) ...[
                   if (canSend) ...[
-                    ChromeButton(key: const ValueKey('interject'), label: '割り込む', height: phone ? 44 : 40, onTap: _send),
+                    ChromeButton(key: const ValueKey('interject'), label: '割り込む', height: phone ? touchTarget : 40, onTap: _send),
                     const SizedBox(width: 6),
                   ],
                   _SendCircle(key: const ValueKey('stop-button'), label: '停止', svg: ArceSvg.stop, onTap: app.chat.stop),
@@ -685,7 +687,7 @@ class _ToolTextState extends State<_ToolText> {
         onTap: widget.onTap,
         onHover: (v) => setState(() => _hover = v),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: phone ? 44 : 34, minWidth: phone ? 44 : 0, maxWidth: widget.maxWidth ?? double.infinity),
+          constraints: BoxConstraints(minHeight: phone ? touchTarget : 34, minWidth: phone ? touchTarget : 0, maxWidth: widget.maxWidth ?? double.infinity),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: widget.big ? 10 : 8, vertical: 7),
             child: Center(widthFactor: 1, child: text),
@@ -710,7 +712,7 @@ class _SendCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final size = context.isPhone ? 44.0 : 40.0;
+    final size = context.isPhone ? touchTarget : 40.0;
     final dark = context.isDark;
     return Opacity(
       opacity: onTap == null ? .45 : 1,

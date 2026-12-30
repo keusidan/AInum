@@ -329,9 +329,10 @@ void main() {
       expect(tester.widget<Opacity>(find.descendant(of: send, matching: find.byType(Opacity)).first).opacity, 1);
 
       await _open(tester, const Size(390, 844));
-      expect(tester.getSize(find.byKey(const ValueKey('send-button'))).width, 44);
+      expect(tester.getSize(find.byKey(const ValueKey('send-button'))).width, 48);
       for (final key in ['tool-attach', 'tool-model', 'tool-thinking', 'tool-search', 'tool-split']) {
-        expect(tester.getSize(find.byKey(ValueKey(key))).height, greaterThanOrEqualTo(44), reason: '$key is a touch target on a phone');
+        expect(tester.getSize(find.byKey(ValueKey(key))).height, greaterThanOrEqualTo(48), reason: '$key is a touch target on a phone (48 dp)');
+        expect(tester.getSize(find.byKey(ValueKey(key))).width, greaterThanOrEqualTo(48), reason: '$key is a touch target on a phone (48 dp)');
       }
     });
 
