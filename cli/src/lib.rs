@@ -10,6 +10,7 @@ pub use arce_base::{agents, clip_middle, compaction, delegation, llm, plan_graph
 pub mod app;
 pub mod app_server;
 pub mod cli;
+pub mod clip;
 pub mod controller;
 pub mod effort;
 pub mod hooks;

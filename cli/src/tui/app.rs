@@ -1280,6 +1280,7 @@ impl App {
                 self.sidebar = !self.sidebar;
                 return vec![];
             }
+            ("/copy", _) => return self.copy(arg),
             ("/exit" | "/quit", _) => {
                 self.quit = true;
                 return vec![Effect::Quit];
@@ -1299,6 +1300,21 @@ impl App {
             _ => self.tr.push(Block::User { text: text.to_string(), queued: false }),
         }
         vec![Effect::Slash(text.to_string())]
+    }
+
+    /// `/copy [n]`: the last reply on the screen, or its nth code block, to the clipboard.
+    fn copy(&mut self, arg: &str) -> Vec<Effect> {
+        let reply = self.tr.blocks().filter_map(|b| if let Block::Assistant { text, .. } = b { Some(text.as_str()) } else { None }).last();
+        match crate::clip::pick(reply.unwrap_or(""), arg) {
+            Ok((text, said)) => {
+                self.say(said);
+                vec![Effect::Copy(crate::clip::osc52(&text))]
+            }
+            Err(e) => {
+                self.say(e);
+                vec![]
+            }
+        }
     }
 
     /// Takes everything after the last message the user wrote off the screen.
@@ -1680,6 +1696,19 @@ mod tests {
         let (tx, _rx) = std::sync::mpsc::channel();
         let q = crate::ui::Question::new("Which?", vec![]);
         assert!(a.on_event(AppEvent::Ui(UiEvent::Ask { q, reply: Reply(tx) })).is_empty());
+    }
+
+    #[test]
+    fn copy_puts_the_last_reply_or_a_code_block_on_the_clipboard() {
+        let mut a = app();
+        assert!(a.submit_text("/copy").is_empty());
+        assert!(a.message().unwrap().contains("no reply"));
+        a.tr.push(Block::Assistant { text: "old".into(), streaming: false });
+        a.tr.push(Block::Assistant { text: "run:\n```sh\nls\n```".into(), streaming: false });
+        assert_eq!(a.submit_text("/copy 1"), vec![Effect::Copy(crate::clip::osc52("ls"))]);
+        assert!(a.message().unwrap().contains("Copied code block 1"));
+        assert_eq!(a.submit_text("/copy"), vec![Effect::Copy(crate::clip::osc52("run:\n```sh\nls\n```"))]);
+        assert!(!a.busy(), "no job");
     }
 
     #[test]

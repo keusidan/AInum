@@ -35,6 +35,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/undo", "Restore the files changed in the last turn"),
     ("/retry", "Write the last reply again"),
     ("/continue", "Go on with the last reply from where it stopped"),
+    ("/copy", "Copy the last reply (/copy <n>: its nth code block) to the clipboard"),
     ("/new", "Start a new session"),
     ("/sessions", "List sessions (/sessions <word> to search)"),
     ("/resume", "Open a session (/resume <id>; with no id, list them)"),
@@ -365,6 +366,19 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
         },
         "/retry" => {
             start(c, Start::Regenerate).await;
+        }
+        "/copy" => {
+            let reply = c.session.history.iter().rev().find_map(|m| match m {
+                Message::Assistant { content, .. } if !content.trim().is_empty() => Some(content.as_str()),
+                _ => None,
+            });
+            match crate::clip::pick(reply.unwrap_or(""), rest) {
+                Ok((text, said)) => {
+                    crate::notify::write(&crate::clip::osc52(&text));
+                    println!("{}", muted(&said));
+                }
+                Err(e) => c.ui.notice(Level::Warn, &e),
+            }
         }
         "/continue" => {
             start(c, Start::Continue).await;
