@@ -116,6 +116,17 @@ class ActiveTurn {
   final bool compaction;
 }
 
+/// What `session/undo` did: whether files were put back, the turn they were changed in, and the files.
+class CliUndo {
+  const CliUndo({required this.undone, this.turn, this.files = const []});
+
+  final bool undone;
+  final int? turn;
+
+  /// The files as the command line shows them (relative to the working folder when inside it).
+  final List<String> files;
+}
+
 /// The JSON-RPC error code of a session that already runs a turn.
 const appServerBusy = -32006;
 
@@ -278,6 +289,23 @@ class AppServerClient {
   /// when that is done (it takes as long as a reply).
   Future<void> compactSession(String sessionId) async {
     await callUntilDone('session/compact', {'sessionId': sessionId});
+  }
+
+  /// `session/undo`: puts back the files the last turn of session [sessionId] that changed any had before it,
+  /// as `/undo` does on the command line (the model is told). Throws [AppServerException] with
+  /// [appServerBusy] while a turn runs there.
+  Future<CliUndo> undoSession(String sessionId) async {
+    final r = await call('session/undo', {'sessionId': sessionId});
+    final files = r is Map ? r['files'] : null;
+    return CliUndo(
+      undone: r is Map && r['undone'] == true,
+      turn: r is Map && r['turn'] is int ? r['turn'] as int : null,
+      files: [
+        if (files is List)
+          for (final f in files)
+            if (f is String) f,
+      ],
+    );
   }
 
   void _onLine(String line) {

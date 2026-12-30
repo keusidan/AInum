@@ -293,6 +293,29 @@ class CliChatController extends ChatController {
     }
   }
 
+  /// Whether 「元に戻す」 can be offered: the conversation has a session on the command line, a reply in it,
+  /// and no reply runs.
+  bool get canUndo => !isRunning && sessionId() != null && state.messages.any((m) => m.role == Role.assistant);
+
+  /// Puts back the files the last turn that changed any had before it (`session/undo`, as `/undo` on the
+  /// command line), and says what happened in a line for the screen.
+  Future<String> undoFiles() async {
+    final session = sessionId();
+    if (isRunning) return '返信の最中は元に戻せません';
+    if (session == null) return '元に戻すファイルの変更はありません';
+    try {
+      final r = await _client.undoSession(session);
+      if (!r.undone) return '元に戻すファイルの変更はありません';
+      // the command line told the model in the session file: the app reads it again
+      onTurnEnded?.call(session, 'completed');
+      return r.files.isEmpty ? 'ファイルの変更を元に戻しました' : '元に戻しました: ${r.files.join('、')}';
+    } on AppServerException catch (e) {
+      return e.code == appServerBusy ? '返信の最中は元に戻せません' : '元に戻せませんでした: ${e.message}';
+    } catch (e) {
+      return '元に戻せませんでした: $e';
+    }
+  }
+
   /// Puts the texts queued with [interject] into the reply that runs: the command line reads them at its
   /// next break between two tools. Called when a tool starts, so the break is the one after it.
   void _steer() {

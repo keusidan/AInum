@@ -1,6 +1,6 @@
 //! The conversations an app-server runs: which sessions are loaded, which turn runs in each, and the
 //! turn methods of the protocol (`turn/start`, `turn/interrupt`, `turn/steer`, `turns/active`,
-//! `session/compact`).
+//! `session/compact`), and the other methods that need a session's controller (`session/undo`, ...).
 //!
 //! One [Registry] serves the whole process (every connection of `ainum web` shares it). A session is
 //! loaded (its [Controller] built, as the command line builds one) on its first turn and stays loaded
@@ -65,8 +65,30 @@ struct Running {
     peer: u64,
     cancel: CancellationToken,
     steer: Steer,
-    /// a compaction (not a reply)
-    compact: bool,
+    /// what runs: a reply, or another change to the session
+    kind: Kind,
+}
+
+/// What holds a session: only one of them at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    /// a reply (`turn/start`)
+    Reply,
+    /// a compaction (`session/compact`)
+    Compact,
+    /// the files of the last turn put back (`session/undo`)
+    Undo,
+}
+
+impl Kind {
+    /// The `kind` `turns/active` names (none for a reply).
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Kind::Reply => None,
+            Kind::Compact => Some("compact"),
+            Kind::Undo => Some("undo"),
+        }
+    }
 }
 
 /// A turn that was let in: [Registry::end] must follow.
@@ -114,12 +136,12 @@ impl Registry {
         ids
     }
 
-    /// The turns that run: (session id, turn id, whether it is a compaction), sorted by session.
-    pub fn active(&self) -> Vec<(String, String, bool)> {
-        let mut out: Vec<(String, String, bool)> = self
+    /// The turns that run: (session id, turn id, what runs when it is not a reply), sorted by session.
+    pub fn active(&self) -> Vec<(String, String, Option<&'static str>)> {
+        let mut out: Vec<(String, String, Option<&'static str>)> = self
             .slots()
             .iter()
-            .filter_map(|(id, slot)| lock(&slot.run).as_ref().map(|r| (id.clone(), r.turn_id.clone(), r.compact)))
+            .filter_map(|(id, slot)| lock(&slot.run).as_ref().map(|r| (id.clone(), r.turn_id.clone(), r.kind.name())))
             .collect();
         out.sort();
         out
@@ -145,7 +167,7 @@ impl Registry {
         let Some(slot) = slot else { return false };
         let run = lock(&slot.run);
         match run.as_ref() {
-            Some(r) if !r.compact && !r.cancel.is_cancelled() => {
+            Some(r) if r.kind == Kind::Reply && !r.cancel.is_cancelled() => {
                 r.steer.push(text.to_string());
                 true
             }
@@ -179,7 +201,7 @@ impl Registry {
     }
 
     /// Lets a turn into session [id], or refuses it when one already runs there.
-    fn begin(&self, id: &str, peer: u64, compact: bool) -> Result<Admitted, RpcError> {
+    fn begin(&self, id: &str, peer: u64, kind: Kind) -> Result<Admitted, RpcError> {
         let mut slots = self.slots();
         let slot = slots
             .entry(id.to_string())
@@ -191,11 +213,18 @@ impl Registry {
         }
         let n = self.next_turn.fetch_add(1, Ordering::Relaxed) + 1;
         let r = Running {
-            turn_id: format!("{}{n}", if compact { "c" } else { "t" }),
+            turn_id: format!(
+                "{}{n}",
+                match kind {
+                    Kind::Reply => "t",
+                    Kind::Compact => "c",
+                    Kind::Undo => "u",
+                }
+            ),
             peer,
             cancel: CancellationToken::new(),
             steer: Steer::default(),
-            compact,
+            kind,
         };
         *run = Some(r.clone());
         drop(run);
@@ -412,7 +441,7 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
 /// `turn/start`: lets the turn in, answers `{turnId}` and runs it on its own task.
 pub(crate) fn turn_start(reg: &Arc<Registry>, peer: &Arc<Peer>, handler: &Arc<Handler>, params: &Value) -> Result<Value, RpcError> {
     let req = read_request(&reg.paths, params)?;
-    let admitted = reg.begin(&req.session, peer.id, false)?;
+    let admitted = reg.begin(&req.session, peer.id, Kind::Reply)?;
     let turn_id = admitted.run.turn_id.clone();
     let reg = reg.clone();
     let peer = peer.clone();
@@ -500,10 +529,10 @@ pub(crate) fn turns_active(reg: &Registry) -> Value {
     let turns: Vec<Value> = reg
         .active()
         .into_iter()
-        .map(|(s, t, compact)| {
+        .map(|(s, t, kind)| {
             let mut v = json!({"sessionId": s, "turnId": t});
-            if compact {
-                v["kind"] = json!("compact");
+            if let Some(kind) = kind {
+                v["kind"] = json!(kind);
             }
             v
         })
@@ -523,7 +552,7 @@ pub(crate) async fn session_compact(
         return Err(bad(format!("there is no session {id}")));
     }
     let cwd = working_folder(&reg.paths, &id, None)?;
-    let admitted = reg.begin(&id, peer.id, true)?;
+    let admitted = reg.begin(&id, peer.id, Kind::Compact)?;
     let run = admitted.run.clone();
     let ui = Arc::new(RpcUi::new(peer.clone(), &id, &run.turn_id, run.cancel.clone(), None));
     handler.hold_session(&id);
@@ -544,6 +573,42 @@ pub(crate) async fn session_compact(
     match result {
         Ok(()) => Ok(json!({})),
         Err(_) if run.cancel.is_cancelled() => Err(RpcError::new(INTERNAL_ERROR, "stopped")),
+        Err(e) => Err(RpcError::new(INTERNAL_ERROR, e)),
+    }
+}
+
+/// `session/undo`: puts back the files of the session's last turn that changed any, as `/undo` does,
+/// and tells the model so in the session. Answers `{undone, turn, files}` (`files` as the command line
+/// shows them, relative to the working folder when inside it). [BUSY] while a turn runs.
+pub(crate) async fn session_undo(reg: &Arc<Registry>, peer: &Arc<Peer>, handler: &Arc<Handler>, params: &Value) -> Result<Value, RpcError> {
+    let id = session_param(params)?;
+    if !reg.paths.sessions_dir().join(format!("{id}.jsonl")).is_file() {
+        return Err(bad(format!("there is no session {id}")));
+    }
+    let cwd = working_folder(&reg.paths, &id, None)?;
+    let admitted = reg.begin(&id, peer.id, Kind::Undo)?;
+    // the note to the model is written by this server: the client reads the session again itself
+    handler.hold_session(&id);
+    let result = {
+        let mut loaded = admitted.slot.loaded.lock().await;
+        match reg.load(&mut loaded, &id, &cwd, Arc::new(QuietUi)).await {
+            Err(e) => Err(format!("cannot open the session: {e}")),
+            Ok(c) => {
+                c.catch_up();
+                match c.undo() {
+                    Ok(r) => {
+                        Ok(r.map(|(turn, paths)| (turn, paths.iter().map(|p| crate::tools::shown_path(&c.cwd, p)).collect::<Vec<_>>())))
+                    }
+                    Err(e) => Err(format!("{e:#}")),
+                }
+            }
+        }
+    };
+    handler.release_session(&id);
+    reg.end(&id, &admitted);
+    match result {
+        Ok(Some((turn, files))) => Ok(json!({"undone": true, "turn": turn, "files": files})),
+        Ok(None) => Ok(json!({"undone": false, "turn": null, "files": []})),
         Err(e) => Err(RpcError::new(INTERNAL_ERROR, e)),
     }
 }

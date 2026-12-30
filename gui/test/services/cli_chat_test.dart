@@ -25,6 +25,9 @@ class TurnServer implements AppServerLink {
   /// Answered instead of a turn id when set (e.g. a busy session).
   Map<String, Object?>? startError;
 
+  /// The answers to the other methods, by name: the result, or `{'error': {...}}` for an error answer.
+  final methods = <String, Object? Function(Map<String, dynamic> params)>{};
+
   /// Called with the session and the turn id when a turn starts, before the answer goes out: a test can
   /// send the turn's first notifications ahead of it, as the command line may.
   void Function(String session, String turn)? onStart;
@@ -97,7 +100,17 @@ class TurnServer implements AppServerLink {
       case 'session/compact':
         result = {};
       default:
-        error = {'code': -32601, 'message': 'unknown'};
+        final answer = methods[m['method']];
+        if (answer == null) {
+          error = {'code': -32601, 'message': 'unknown'};
+        } else {
+          final r = answer(params);
+          if (r case {'error': final Map<String, Object?> e}) {
+            error = e;
+          } else {
+            result = r;
+          }
+        }
     }
     _out.add(jsonEncode({'jsonrpc': '2.0', 'id': id, if (error != null) 'error': error else 'result': result}));
   }
@@ -516,6 +529,27 @@ void main() {
         ..event('abc', 't1', 'turn/completed', {'status': 'completed', 'meter': {}});
       await _settle();
       expect(c.state.messages.last.text, '```arce-view\n{"port":8080}\n```');
+    });
+
+    test('CHAT-084 「元に戻す」 has the command line put back the files of the last turn, and says which', () async {
+      final ended = <String>[];
+      final c = chat(id: 'abc', ended: ended);
+      expect(c.canUndo, isFalse, reason: 'no reply yet');
+      c.restore(const ConversationSnapshot(
+        messages: [UiMessage(id: 0, role: Role.user, text: 'x'), UiMessage(id: 1, role: Role.assistant, text: 'y')],
+        history: [],
+        nextId: 2,
+      ));
+      expect(c.canUndo, isTrue);
+      server.methods['session/undo'] = (p) => {'undone': true, 'turn': 2, 'files': ['src/a.rs', 'b.txt']};
+      expect(await c.undoFiles(), '元に戻しました: src/a.rs、b.txt');
+      expect(server.callsOf('session/undo').single['params'], {'sessionId': 'abc'});
+      expect(ended, ['abc:completed'], reason: 'the app reads the session file again');
+      server.methods['session/undo'] = (p) => {'undone': false, 'turn': null, 'files': []};
+      expect(await c.undoFiles(), '元に戻すファイルの変更はありません');
+      server.methods['session/undo'] = (p) => {'error': {'code': appServerBusy, 'message': 'busy'}};
+      expect(await c.undoFiles(), '返信の最中は元に戻せません');
+      expect(ended, hasLength(1));
     });
 
     test('compaction runs on the command line', () async {

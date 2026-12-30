@@ -843,3 +843,31 @@ fn the_linux_view_of_the_workspace_is_the_apps_real_folder() {
     assert_eq!(outer_workspace("/workspaces", ws), None);
     assert_eq!(outer_workspace("/home/me", ws), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn undo_puts_back_the_files_of_the_last_turn_and_tells_the_model() {
+    let m = model(vec![tool_reply("write_file", json!({"path": "a.txt", "content": "new\n"})), text_reply("wrote it")]).await;
+    let home = Home::with_settings(&m.url, "mode = \"yolo\"\n", "autoTitle = false\naiAgentSelection = false\n");
+    std::fs::write(home.work().join("a.txt"), "old\n").unwrap();
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    // a session without a file has nothing to undo
+    assert_eq!(c.call("session/undo", json!({"sessionId": "u"})).await["error"]["code"], crate::app_server::INVALID_PARAMS);
+    let turn = c.start(json!({"sessionId": "u", "input": "change a", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    assert_eq!(std::fs::read_to_string(home.work().join("a.txt")).unwrap(), "new\n");
+    let r = c.call("session/undo", json!({"sessionId": "u"})).await;
+    assert_eq!(r["result"]["undone"], true, "{r}");
+    assert_eq!(r["result"]["turn"], 1);
+    assert_eq!(r["result"]["files"], json!(["a.txt"]));
+    assert_eq!(std::fs::read_to_string(home.work().join("a.txt")).unwrap(), "old\n");
+    // the model is told in the session
+    let s = home.session("u");
+    assert!(s.history.last().unwrap().text().contains("undid the file changes of turn 1"), "{:?}", s.history);
+    // once undone, nothing is left
+    let again = c.call("session/undo", json!({"sessionId": "u"})).await;
+    assert_eq!(again["result"], json!({"undone": false, "turn": null, "files": []}));
+    // its own write is not announced to the connection that asked
+    assert!(c.conn.changes().await.iter().all(|n| n["method"] != "sessions/changed"));
+    assert_eq!(c.call("turns/active", json!({})).await["result"]["turns"], json!([]));
+}

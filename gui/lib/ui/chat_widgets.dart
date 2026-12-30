@@ -17,7 +17,7 @@ import '../core/safe_url.dart';
 import '../core/run_progress.dart';
 import '../core/tool_runtime.dart';
 import '../services/app_controller.dart';
-import '../services/cli_chat.dart' show CliApprovalChoice;
+import '../services/cli_chat.dart' show CliApprovalChoice, CliChatController;
 import '../services/settings.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
@@ -514,7 +514,7 @@ String _describe(PageSource source) {
 }
 
 class _MiniAction extends StatelessWidget {
-  const _MiniAction({required this.label, required this.onTap});
+  const _MiniAction({super.key, required this.label, required this.onTap});
   final String label;
   final VoidCallback onTap;
 
@@ -562,6 +562,13 @@ class MessageActions extends StatelessWidget {
         children: [
           if (message.text.isNotEmpty) _MiniAction(label: 'コピー', onTap: () => copyToClipboard(context, message.text)),
           if (isLast && !state.isGenerating && message.question == null) _MiniAction(label: '再試行', onTap: () => app.chat.regenerate()),
+          // only a chat on the command line keeps the files a turn changed (the app's own loop has no undo)
+          if (app.chat.current case final CliChatController cli when isLast && !state.isGenerating && message.activities.isNotEmpty && cli.canUndo)
+            _MiniAction(
+              key: const ValueKey('undo-files'),
+              label: '元に戻す',
+              onTap: () async => app.showToast(await cli.undoFiles()),
+            ),
         ],
       ),
     );

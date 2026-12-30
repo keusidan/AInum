@@ -421,6 +421,21 @@ void main() {
       expect(find.text('再試行'), findsNothing, reason: 'the model waits for an answer');
     });
 
+    testWidgets('CHAT-084 a chat of the app\'s own loop offers no 「元に戻す」 (only the command line keeps the files a turn changed)', (tester) async {
+      final app = await _app(tester);
+      app.chat.restore(const ConversationSnapshot(
+        messages: [
+          UiMessage(id: 0, role: Role.user, text: '直して'),
+          UiMessage(id: 1, role: Role.assistant, text: '直しました', finish: FinishReason.eog, activities: [ToolActivity('write_file', 'a.txt を書きました')]),
+        ],
+        history: [],
+        nextId: 2,
+      ));
+      await tester.pump();
+      expect(find.text('再試行'), findsOneWidget);
+      expect(find.text('元に戻す'), findsNothing);
+    });
+
     testWidgets('CHAT-024 再試行 sends the same request again and puts the new reply in the place of the old one', (tester) async {
       final app = await _app(tester);
       final engine = _Live();
