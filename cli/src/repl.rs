@@ -138,6 +138,19 @@ pub async fn start(c: &mut Controller, how: Start<'_>) -> Outcome {
 pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
     banner(&c);
     crate::notify::configure(&c.settings.ui);
+    // the look for a newer version runs beside the prompt; what it found shows before the next one
+    let mut update = match crate::update_check::remembered(&c.paths, &c.settings.ui) {
+        Some(line) => {
+            if let Some(line) = line {
+                c.ui.notice(Level::Info, &line);
+            }
+            None
+        }
+        None => {
+            let (paths, ui) = (c.paths.clone(), c.settings.ui.clone());
+            Some(tokio::spawn(async move { crate::update_check::check(&paths, &ui).await }))
+        }
+    };
     let mut names: Vec<String> = COMMANDS.iter().map(|(n, _)| n.to_string()).collect();
     for (n, _, _) in app::custom_commands(&c.paths, &c.root) {
         names.push(format!("/{n}"));
@@ -154,6 +167,12 @@ pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
         send(&mut c, &text).await;
     }
     loop {
+        if update.as_ref().is_some_and(|h| h.is_finished())
+            && let Some(h) = update.take()
+            && let Ok(Some(line)) = h.await
+        {
+            c.ui.notice(Level::Info, &line);
+        }
         println!();
         let prompt = paint("› ", Style::fg(Token::Accent).bold());
         let mut input = String::new();

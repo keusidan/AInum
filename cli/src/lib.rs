@@ -35,3 +35,4 @@ pub mod tools;
 pub mod tui;
 pub mod turns;
 pub mod ui;
+pub mod update_check;

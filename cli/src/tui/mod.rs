@@ -466,6 +466,15 @@ pub async fn run(
     let reader = spawn_reader(tx.clone(), stop.clone());
     spawn_signals(tx.clone());
     let steer = c.steer.clone();
+    {
+        // the look for a newer version: its banner comes into the conversation when it is done
+        let (paths, ui, tx) = (c.paths.clone(), c.settings.ui.clone(), tx.clone());
+        tokio::spawn(async move {
+            if let Some(line) = crate::update_check::check(&paths, &ui).await {
+                let _ = tx.send(AppEvent::Ui(UiEvent::Notice(Level::Info, line)));
+            }
+        });
+    }
     let worker = tokio::spawn(bridge::worker(c, jobs_rx, tx.clone()));
 
     let history = history_path(&paths);
