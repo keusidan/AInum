@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agents;
 use crate::app;
-use crate::controller::{Controller, Outcome};
+use crate::controller::{Controller, Outcome, Start};
 use crate::llm::Message;
 use crate::session::{self, Session};
 use crate::settings::{self, PermissionMode};
@@ -33,6 +33,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/compact", "Summarize the earlier conversation now"),
     ("/context", "Token breakdown before sending"),
     ("/undo", "Restore the files changed in the last turn"),
+    ("/retry", "Write the last reply again"),
+    ("/continue", "Go on with the last reply from where it stopped"),
     ("/new", "Start a new session"),
     ("/sessions", "List sessions (/sessions <word> to search)"),
     ("/resume", "Open a session (/resume <id>; with no id, list them)"),
@@ -89,6 +91,9 @@ fn banner(c: &Controller) {
         println!("{} {}", muted("Instruction files"), names.join(", "));
     }
     println!("{}", faint("/help for commands · Enter to send · \\ at line end for a newline · Ctrl-C stops the reply · Ctrl-D exits"));
+    if let Some(note) = c.session.cut_off_note() {
+        c.ui.notice(Level::Warn, &note);
+    }
 }
 
 fn mode_badge(m: PermissionMode) -> String {
@@ -103,6 +108,11 @@ fn mode_badge(m: PermissionMode) -> String {
 
 /// Sends with Ctrl-C wired to stopping the reply.
 pub async fn send(c: &mut Controller, text: &str) -> Outcome {
+    start(c, Start::Send { input: text, images: vec![] }).await
+}
+
+/// Runs a reply ([Start]) with Ctrl-C wired to stopping it.
+pub async fn start(c: &mut Controller, how: Start<'_>) -> Outcome {
     let cancel = CancellationToken::new();
     let watcher = {
         let cancel = cancel.clone();
@@ -112,7 +122,7 @@ pub async fn send(c: &mut Controller, text: &str) -> Outcome {
             }
         })
     };
-    let r = c.send(text, cancel).await;
+    let r = c.start(how, cancel).await;
     watcher.abort();
     r
 }
@@ -347,6 +357,12 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             }
             None => println!("{}", muted("No changes to undo")),
         },
+        "/retry" => {
+            start(c, Start::Regenerate).await;
+        }
+        "/continue" => {
+            start(c, Start::Continue).await;
+        }
         "/new" | "/clear" => {
             c.session = Session::create(&c.paths.sessions_dir(), &c.cwd, &c.settings.model, c.session.ephemeral)?;
             c.last_agent = None;
@@ -386,6 +402,9 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                 };
                 let line: String = t.lines().next().unwrap_or("").chars().take(100).collect();
                 println!("  {} {}", accent(who), faint(&line));
+            }
+            if let Some(note) = c.session.cut_off_note() {
+                c.ui.notice(Level::Warn, &note);
             }
         }
         "/export" => {

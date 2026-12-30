@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::commands::{self, Cmd};
 use super::transcript::Block;
 use crate::agents;
-use crate::controller::{Controller, Outcome};
+use crate::controller::{Controller, Outcome, Start};
 use crate::secrets::hosts;
 use crate::session;
 use crate::settings::{self, PermissionMode, Settings, UiExtras};
@@ -452,6 +452,9 @@ fn end_of(o: &Outcome) -> JobEnd {
 /// The worker: runs jobs in order against the controller. Ends on `Job::Quit` or when the screen goes.
 pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: UnboundedSender<AppEvent>) {
     let _ = tx.send(AppEvent::Snapshot(Box::new(Snapshot::of(&c))));
+    if let Some(note) = c.session.cut_off_note() {
+        c.ui.notice(Level::Warn, &note);
+    }
     while let Some(job) = jobs.recv().await {
         let mut reply = false;
         let mut end = JobEnd::Done;
@@ -476,11 +479,22 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
                     end = end_of(&c.send(&msg, cancel).await);
                     c.reload_instructions();
                 }
+                Ok(Cmd::Retry) => {
+                    reply = true;
+                    end = end_of(&c.start(Start::Regenerate, cancel).await);
+                }
+                Ok(Cmd::Continue) => {
+                    reply = true;
+                    end = end_of(&c.start(Start::Continue, cancel).await);
+                }
                 Ok(Cmd::NewSession) => {
                     let _ = tx.send(AppEvent::Session { blocks: vec![], fresh: true });
                 }
                 Ok(Cmd::Resumed) => {
                     let _ = tx.send(AppEvent::Session { blocks: commands::history_blocks(&c.session.history), fresh: false });
+                    if let Some(note) = c.session.cut_off_note() {
+                        c.ui.notice(Level::Warn, &note);
+                    }
                 }
                 Err(e) => {
                     end = JobEnd::Failed;
@@ -534,6 +548,9 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
                 Ok(s) => {
                     c.session = s;
                     let _ = tx.send(AppEvent::Session { blocks: commands::history_blocks(&c.session.history), fresh: false });
+                    if let Some(note) = c.session.cut_off_note() {
+                        c.ui.notice(Level::Warn, &note);
+                    }
                 }
                 Err(e) => {
                     end = JobEnd::Failed;

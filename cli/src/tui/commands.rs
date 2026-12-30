@@ -53,6 +53,10 @@ pub enum Cmd {
     Exit,
     /// send this as a message (`/init`, a custom command)
     Send(String),
+    /// write the last reply again (`/retry`)
+    Retry,
+    /// go on with the last reply (`/continue`)
+    Continue,
     NewSession,
     Resumed,
     /// a new version was installed: show [text], then start [program] again on this session
@@ -230,6 +234,8 @@ pub async fn run(c: &mut Controller, text: &str, cancel: &CancellationToken) -> 
             }
             None => say("Nothing to undo".into()),
         },
+        "/retry" => Ok(Cmd::Retry),
+        "/continue" => Ok(Cmd::Continue),
         "/new" | "/clear" => {
             c.session = Session::create(&c.paths.sessions_dir(), &c.cwd, &c.settings.model, c.session.ephemeral)?;
             c.last_agent = None;
@@ -329,9 +335,21 @@ mod tests {
     #[test]
     fn catalogue_has_the_builtin_commands_the_pickers_and_the_users_own() {
         let c = catalogue(&[("review".into(), "Review".into()), ("plain".into(), String::new())]);
-        for n in
-            ["/help", "/model", "/mode", "/settings", "/permissions", "/status", "/sessions", "/provider", "/share", "/review", "/exit"]
-        {
+        for n in [
+            "/help",
+            "/model",
+            "/mode",
+            "/settings",
+            "/permissions",
+            "/status",
+            "/sessions",
+            "/provider",
+            "/share",
+            "/review",
+            "/exit",
+            "/retry",
+            "/continue",
+        ] {
             assert!(c.iter().any(|x| x.name == n), "{n}");
         }
         assert!(c.iter().find(|x| x.name == "/mode").unwrap().takes_arg);

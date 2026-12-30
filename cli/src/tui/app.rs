@@ -1220,8 +1220,28 @@ impl App {
             self.ed.set_text(text);
             return vec![];
         }
-        self.tr.push(Block::User { text: text.to_string(), queued: false });
+        match name {
+            // the reply written again takes the place of the last one on the screen
+            "/retry" => self.drop_last_reply(),
+            // the reply goes on below what it wrote
+            "/continue" => {}
+            _ => self.tr.push(Block::User { text: text.to_string(), queued: false }),
+        }
         vec![Effect::Slash(text.to_string())]
+    }
+
+    /// Takes everything after the last message the user wrote off the screen.
+    fn drop_last_reply(&mut self) {
+        let blocks: Vec<&Block> = self.tr.blocks().collect();
+        let Some(at) = blocks.iter().rposition(|b| matches!(b, Block::User { queued: false, text } if !text.starts_with('/'))) else {
+            return;
+        };
+        let seen = std::cell::Cell::new(0usize);
+        self.tr.retain(|_| {
+            let i = seen.get();
+            seen.set(i + 1);
+            i <= at
+        });
     }
 
     // ---- popups -------------------------------------------------------------------------------
@@ -1481,6 +1501,27 @@ mod tests {
         }
         assert_eq!(a.on_key(k(KeyCode::Enter)), vec![Effect::RemoveSaved("run_command(cargo test)".into())]);
         assert!(a.busy(), "the worker writes the file");
+    }
+
+    #[test]
+    fn retry_replaces_the_last_reply_and_continue_goes_on_below_it() {
+        let mut a = app();
+        type_text(&mut a, "tell a story");
+        a.on_key(k(KeyCode::Enter));
+        a.on_ui(UiEvent::Text("Once upon".into()));
+        a.on_event(AppEvent::JobDone { end: JobEnd::Cancelled, reply: true });
+        let fx = a.submit_text("/continue");
+        assert_eq!(fx, vec![Effect::Slash("/continue".into())]);
+        assert!(a.tr.blocks().any(|b| matches!(b, Block::Assistant { text, .. } if text == "Once upon")), "kept");
+        assert!(!a.tr.blocks().any(|b| matches!(b, Block::User { text, .. } if text == "/continue")));
+        a.on_ui(UiEvent::Text(" a time".into()));
+        a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true });
+        assert_eq!(a.submit_text("/retry"), vec![Effect::Slash("/retry".into())]);
+        assert!(matches!(a.tr.last(), Some(Block::User { text, .. }) if text == "tell a story"), "the old reply is gone");
+        assert!(a.busy());
+        // not while a reply runs
+        assert!(a.submit_text("/retry").is_empty());
+        assert_eq!(a.ed.text(), "/retry");
     }
 
     #[test]

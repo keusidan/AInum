@@ -151,6 +151,9 @@ pub struct Session {
     pub cache_key: String,
     /// writes are skipped (tests, `--no-session`)
     pub ephemeral: bool,
+    /// how the last reply ended (`completed`, `interrupted`, `failed`), as its `reply` record says; None
+    /// before the first one
+    pub last_status: Option<String>,
     /// how long the file was when it was last read or written here; a longer one means another
     /// program (the app) went on with the conversation
     seen: AtomicU64,
@@ -199,6 +202,7 @@ impl Session {
             turn: 0,
             cache_key: random_key(),
             ephemeral,
+            last_status: None,
             seen: AtomicU64::new(0),
         };
         if !ephemeral {
@@ -225,6 +229,7 @@ impl Session {
             turn: 0,
             cache_key: format!("arce-{id}"),
             ephemeral: false,
+            last_status: None,
             seen: AtomicU64::new(text.len() as u64),
         };
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -234,7 +239,8 @@ impl Session {
                 Record::Replace { history } => s.history = history,
                 Record::Title { title } => s.title = title,
                 Record::Turn { n } => s.turn = n,
-                Record::Meta { .. } | Record::Reply(_) => {}
+                Record::Reply(r) => s.last_status = Some(r.status),
+                Record::Meta { .. } => {}
             }
         }
         // a reply cut off in the middle may have left calls without results: drop the dangling tail
@@ -286,6 +292,7 @@ impl Session {
         let fresh = Session::open(&dir, &self.id)?;
         self.history = fresh.history;
         self.title = fresh.title;
+        self.last_status = fresh.last_status;
         self.turn = self.turn.max(fresh.turn);
         self.seen.store(fresh.seen.load(Ordering::Relaxed), Ordering::Relaxed);
         Ok(true)
@@ -309,8 +316,25 @@ impl Session {
     }
 
     /// Notes how the reply of a turn ended (see [ReplyRecord]).
-    pub fn record_reply(&self, reply: &ReplyRecord) -> Result<()> {
+    pub fn record_reply(&mut self, reply: &ReplyRecord) -> Result<()> {
+        self.last_status = Some(reply.status.clone());
         self.append(&Record::Reply(Box::new(reply.clone())))
+    }
+
+    /// What to tell the user when the last reply did not finish: a reply that was stopped can go on
+    /// (`/continue`, when some of it was written) or be written again (`/retry`); a failed one can be
+    /// written again. None when it finished, or when there is nothing to answer.
+    pub fn cut_off_note(&self) -> Option<String> {
+        let wrote = matches!(self.history.last(), Some(Message::Assistant { .. }));
+        let asked = self.history.iter().any(|m| matches!(m, Message::User { .. }));
+        match self.last_status.as_deref() {
+            Some("interrupted") if wrote => {
+                Some("The last reply of this session was cut off: /continue goes on from where it stopped, /retry writes it again".into())
+            }
+            Some("interrupted") if asked => Some("The last reply of this session was stopped before it began: /retry writes it".into()),
+            Some("failed") if asked => Some("The last reply of this session failed: /retry writes it again".into()),
+            _ => None,
+        }
     }
 
     pub fn next_turn(&mut self) -> Result<u32> {
@@ -581,6 +605,27 @@ mod tests {
         assert_eq!(back.history, vec![Message::user("hi")]);
         assert_eq!(back.turn, 1);
         assert_eq!(list(dir.path())[0].messages, 1);
+    }
+
+    #[test]
+    fn a_reply_that_did_not_finish_is_noticed_when_the_session_opens_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Session::create(dir.path(), dir.path(), "p|m", false).unwrap();
+        assert_eq!(s.cut_off_note(), None);
+        s.push(Message::user("write a story")).unwrap();
+        let reply = |status: &str| ReplyRecord { turn: 1, status: status.into(), ..Default::default() };
+        s.record_reply(&reply("interrupted")).unwrap();
+        let back = Session::open(dir.path(), &s.id).unwrap();
+        assert_eq!(back.last_status.as_deref(), Some("interrupted"));
+        assert!(back.cut_off_note().unwrap().contains("/retry writes it"), "stopped before a word: only retry");
+        s.push(Message::Assistant { content: "Once upon".into(), reasoning: None, tool_calls: vec![] }).unwrap();
+        s.record_reply(&reply("interrupted")).unwrap();
+        let note = Session::open(dir.path(), &s.id).unwrap().cut_off_note().unwrap();
+        assert!(note.contains("/continue") && note.contains("/retry"), "{note}");
+        s.record_reply(&reply("failed")).unwrap();
+        assert!(Session::open(dir.path(), &s.id).unwrap().cut_off_note().unwrap().contains("failed"));
+        s.record_reply(&reply("completed")).unwrap();
+        assert_eq!(Session::open(dir.path(), &s.id).unwrap().cut_off_note(), None);
     }
 
     #[test]
