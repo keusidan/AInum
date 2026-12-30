@@ -212,8 +212,14 @@ impl PermissionState {
         if parts.is_empty() {
             parts.push(String::new());
         }
-        let first = |list: &[Rule]| list.iter().find(|r| parts.iter().any(|s| r.matches(tool, s))).map(|r| r.text.clone());
+        // deny and ask rules also see each command under its other names (the program without its folder,
+        // the command after env or sudo, what sh -c or xargs runs); allow rules see only what is written
+        let names: Vec<Vec<String>> =
+            parts.iter().map(|p| if command { rules::forbid_subjects(CMD_TOO, p) } else { vec![p.clone()] }).collect();
+        let first = |list: &[Rule]| list.iter().find(|r| names.iter().flatten().any(|s| r.matches(tool, s))).map(|r| r.text.clone());
         let matches = |list: &[Rule], s: &str| list.iter().any(|r| r.matches(tool, s));
+        let any_matches = |list: &[Rule], ns: &[String]| ns.iter().any(|s| matches(list, s));
+        let doubtful = command && !self.deny.is_empty() && (!plain || parts.iter().any(|p| !rules::read_in_full(CMD_TOO, p)));
         let after_external = self.confirm_after_external && self.external_seen;
         let call = rules::Call {
             kind: match kind {
@@ -228,13 +234,19 @@ impl PermissionState {
             plain,
             verdicts: parts
                 .iter()
-                .map(|s| rules::Verdict { denied: matches(&self.deny, s), asked: matches(&self.ask, s), allowed: matches(&self.allow, s) })
+                .zip(&names)
+                .map(|(s, ns)| rules::Verdict {
+                    denied: any_matches(&self.deny, ns),
+                    asked: any_matches(&self.ask, ns),
+                    allowed: matches(&self.allow, s),
+                })
                 .collect(),
             outside,
             secret,
             after_external,
             approved: self.approved.contains(tool),
             trusted: self.trusted_mcp.contains(tool),
+            doubtful,
         };
         let mode = match self.mode {
             PermissionMode::Ask => rules::Mode::Ask,
@@ -258,6 +270,7 @@ impl PermissionState {
             rules::Decision::Ask => Decision::Ask(match first(&self.ask) {
                 _ if kind == ToolKind::Settings => String::new(),
                 Some(r) => format!("The settings rule {r} requires confirmation"),
+                None if doubtful => "A deny rule is set and this command line cannot be read in full".into(),
                 None if command && secret => {
                     "Puts a secret into an environment variable or command. The command can send the value anywhere".into()
                 }
@@ -350,7 +363,66 @@ mod tests {
             assert!(split_shell(line).is_none(), "{line}");
             assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd(line), false, false), Decision::Deny(_)), "{line}");
         }
-        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("echo $(date)"), false, false), Decision::Allow);
+        // with a deny rule set, a line that cannot be read in full asks even in yolo mode; without one it runs
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("echo $(date)"), false, false), Decision::Ask(_)));
+        let free = state(PermissionMode::Yolo, &[], &[]);
+        assert_eq!(free.decide("run_command", ToolKind::Command, &cmd("echo $(date)"), false, false), Decision::Allow);
+    }
+
+    #[test]
+    fn deny_rules_see_a_command_under_its_other_names() {
+        let lines = [
+            "/bin/rm x",
+            "command rm x",
+            "env rm x",
+            "env -u HOME A=1 rm x",
+            "A=1 rm x",
+            "sudo -u root rm x",
+            "nice -n 5 rm x",
+            "timeout 5 rm x",
+            "{ rm x; }",
+            "if true; then rm x; fi",
+            "r\"m\" x",
+            "\\rm x",
+            "'rm' x",
+            "sh -c \"rm x\"",
+            "bash -lc 'rm x'",
+            "ls | xargs rm x",
+            "find . -name a -exec rm {} ;",
+        ];
+        for mode in [PermissionMode::Ask, PermissionMode::AutoEdit, PermissionMode::Yolo] {
+            for allow in [&["run_command(echo *)"][..], &["run_command(*)"][..]] {
+                let s = state(mode, allow, &["run_command(rm *)"]);
+                for line in lines {
+                    assert!(
+                        matches!(s.decide("run_command", ToolKind::Command, &cmd(line), false, false), Decision::Deny(_)),
+                        "{mode:?} {line}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn other_names_never_widen_an_allow_rule_nor_forbid_too_much() {
+        let s = state(
+            PermissionMode::Ask,
+            &["run_command(git status*)", "run_command(echo *)", "run_command(ls *)", "run_command(git rm *)"],
+            &["run_command(rm *)"],
+        );
+        // a program of the same name in another folder is not the one the allow rule names
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("/tmp/evil/git status"), false, false), Decision::Ask(_)));
+        for line in ["echo rm x", "git rm x", "ls /bin/rm"] {
+            assert_eq!(s.decide("run_command", ToolKind::Command, &cmd(line), false, false), Decision::Allow, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_line_given_to_a_shell_that_cannot_be_read_asks_when_a_deny_rule_is_set() {
+        let s = state(PermissionMode::Yolo, &[], &["run_command(rm *)"]);
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("sh -c 'echo $(date)'"), false, false), Decision::Ask(_)));
+        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("sh -c 'ls -la'"), false, false), Decision::Allow);
+        assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("bash -c 'echo $(rm x)'"), false, false), Decision::Deny(_)));
     }
 
     #[test]

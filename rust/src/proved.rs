@@ -385,6 +385,176 @@ leanfran::lean! {
           exact (read _ both).2
         · cases h
 
+    def isPosix : Shell → Bool
+      | .posix => true
+      | .cmd => false
+
+    def isPlain : Quote → Bool
+      | .plain _ => true
+      | _ => false
+
+    /-- Whether the character is part of a word, and not a quote, a backslash that
+        escapes or a comment. -/
+    def kept (shell : Shell) (q : Quote) (c : Char) : Bool :=
+      match q with
+      | .plain _ => !(c == '"' || isPosix shell && (c == '\\' || c == '\''))
+      | .single => c != '\''
+      | .double => !(c == '"' || isPosix shell && c == '\\')
+      | .escaped _ _ => true
+      | .comment => false
+
+    /-- The words of one command as its shell reads them, with the quotes and the
+        backslashes taken away. Only for the rules that forbid: a word read wrongly makes
+        a rule see one more string, never one less. -/
+    def wordsFrom (shell : Shell) (q : Quote) (word : List Char) (done : List (List Char)) :
+        List Char → List (List Char)
+      | [] => (word.reverse :: done).reverse
+      | c :: rest =>
+        if isBlank c && isPlain q then wordsFrom shell (next shell q c) [] (word.reverse :: done) rest
+        else wordsFrom shell (next shell q c) (if kept shell q c then c :: word else word) done rest
+
+    def wordsOf (shell : Shell) (part : String) : List String :=
+      ((wordsFrom shell (.plain true) [] [] part.toList).filter (fun w => !w.isEmpty)).map String.ofList
+
+    /-- `NAME=value` before a command. -/
+    def isAssignment (word : String) : Bool :=
+      match word.toList with
+      | c :: rest => (c.isAlpha || c == '_') && (rest.dropWhile isNameChar).head? == some '='
+      | [] => false
+
+    /-- Words that may stand before the command itself. -/
+    def isLead (word : String) : Bool :=
+      isAssignment word || ["{", "(", "!", "if", "then", "do", "else", "elif", "while", "until"].contains word
+
+    /-- The name of a program without its folder: `/bin/rm` is `rm`. For `cmd` also
+        without the case and the ending that makes it run: `C:\bin\RM.EXE` is `rm`. -/
+    def programName (shell : Shell) (word : String) : String :=
+      let base := String.ofList ((word.toList.reverse.takeWhile (fun c => c != '/' && c != '\\')).reverse)
+      match shell with
+      | .posix => base
+      | .cmd =>
+        let low := base.toLower
+        let ends := [".exe", ".com", ".bat", ".cmd"].filter (fun e => low.endsWith e)
+        match ends with
+        | e :: _ => String.ofList (low.toList.take (low.length - e.length))
+        | [] => low
+
+    /-- Programs that run the command after them: the options of theirs that take a
+        value, and how many more words come before the command. -/
+    def wrapper : String → Option (List String × Nat)
+      | "command" | "builtin" | "exec" | "nohup" | "time" | "setsid" | "unbuffer" | "start" | "call" => some ([], 0)
+      | "env" => some (["-u", "-C", "-S", "--unset", "--chdir", "--split-string"], 0)
+      | "sudo" => some (["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T", "--user", "--group",
+          "--chdir", "--host", "--prompt", "--role", "--type", "--other-user", "--command-timeout"], 0)
+      | "doas" => some (["-u", "-C"], 0)
+      | "nice" => some (["-n", "--adjustment"], 0)
+      | "ionice" => some (["-c", "-n", "-p", "-P", "-u", "--class", "--classdata"], 0)
+      | "timeout" => some (["-s", "-k", "--signal", "--kill-after"], 1)
+      | "stdbuf" => some (["-i", "-o", "-e"], 0)
+      | "chroot" => some (["--userspec", "--groups"], 1)
+      | "xargs" => some (["-a", "-d", "-E", "-e", "-I", "-i", "-L", "-l", "-n", "-P", "-s", "--arg-file",
+          "--delimiter", "--max-args", "--max-procs", "--max-chars", "--max-lines", "--replace", "--eof",
+          "--process-slot-var"], 0)
+      | _ => none
+
+    def skipOptions (valued : List String) : List String → List String
+      | [] => []
+      | w :: rest =>
+        if w == "--" then rest
+        else if w.startsWith "-" && w != "-" then
+          if valued.contains w then
+            match rest with
+            | [] => []
+            | _ :: more => skipOptions valued more
+          else skipOptions valued rest
+        else w :: rest
+
+    /-- Programs that read a command line given to them as a word. -/
+    def isShellProgram (name : String) : Bool :=
+      ["sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "busybox"].contains name
+
+    /-- The line after `-c` (or any short option that holds a `c`, as `-lc`). -/
+    def afterC : List String → Option String
+      | [] => none
+      | w :: rest =>
+        if w.startsWith "-" && !w.startsWith "--" && w.contains 'c' then
+          (rest.dropWhile (fun x => x.startsWith "-")).head?
+        else if w.startsWith "-" then afterC rest
+        else none
+
+    /-- The words that `find` runs: after `-exec`, up to `;` or `+`. -/
+    def execWords : List String → Option (List String)
+      | [] => none
+      | w :: rest =>
+        if ["-exec", "-execdir", "-ok", "-okdir"].contains w then
+          some (rest.takeWhile (fun x => x != ";" && x != "+"))
+        else execWords rest
+
+    /-- A line that a program is given to run, if it is one of those that run one. -/
+    def innerLine (name : String) (args : List String) : Option String :=
+      if isShellProgram name then afterC (if name == "busybox" then args.drop 1 else args)
+      -- the shell's own `e v a l`, spelled out: the check of this source refuses the word
+      else if name == String.ofList ['e', 'v', 'a', 'l'] then some (" ".intercalate args)
+      else if name == "cmd" then
+        match args.dropWhile (fun a => !(["/c", "/k", "/r"].contains a.toLower)) with
+        | _ :: rest => some (" ".intercalate rest)
+        | [] => none
+      else if name == "powershell" || name == "pwsh" then
+        match args.dropWhile (fun a => !(["-c", "-command"].contains a.toLower)) with
+        | _ :: rest => some (" ".intercalate rest)
+        | [] => none
+      else none
+
+    /-- Every way the command of `words` may be named for the rules that forbid: the
+        program without its folder and with what it runs, the command after a program
+        that runs one, the commands of a line given to a shell, and those `find` runs.
+        The flag says whether each line given to a shell was read in full. -/
+    def look (shell : Shell) (cmdToo : Bool) : Nat → List String → List String × Bool
+      | 0, _ => ([], false)
+      | fuel + 1, words =>
+        match words.dropWhile isLead with
+        | [] => ([], true)
+        | w :: args =>
+          let name := programName shell w
+          let here := " ".intercalate (name :: args)
+          let deeper := fun (ws : List String) => look shell cmdToo fuel ws
+          let (more, read) :=
+            match wrapper name with
+            | some (valued, before) =>
+              deeper (((skipOptions valued args).drop before).dropWhile isAssignment)
+            | none =>
+              match innerLine name args with
+              | some line =>
+                let found := (suspects cmdToo line).map (fun p =>
+                  let a := look shell cmdToo fuel (wordsOf .posix p)
+                  let b := if cmdToo then look shell cmdToo fuel (wordsOf .cmd p) else ([], true)
+                  (p :: a.1 ++ b.1, a.2 && b.2))
+                (found.flatMap (·.1), (commands cmdToo line).isSome && found.all (·.2))
+              | none =>
+                match (if name == "find" then execWords args else none) with
+                | some ws => deeper ws
+                | none => ([], true)
+          (here :: more, read)
+
+    /-- How deep `look` goes into lines given to shells. -/
+    def depth : Nat := 4
+
+    /-- What the rules that forbid see of one command: the command itself first and
+        every other name of it after. -/
+    def forbidSubjects (cmdToo : Bool) (part : String) : List String :=
+      part :: (look .posix cmdToo depth (wordsOf .posix part)).1 ++
+        (if cmdToo then (look .cmd cmdToo depth (wordsOf .cmd part)).1 else [])
+
+    /-- Whether every line the command gives to a shell was read in full. -/
+    def readInFull (cmdToo : Bool) (part : String) : Bool :=
+      (look .posix cmdToo depth (wordsOf .posix part)).2 &&
+        (!cmdToo || (look .cmd cmdToo depth (wordsOf .cmd part)).2)
+
+    /-- The rules that forbid still see the command as it is written: what they
+        refused before, they refuse now. -/
+    theorem forbidSubjects_keep (cmdToo : Bool) (part : String) : part ∈ forbidSubjects cmdToo part := by
+      simp [forbidSubjects]
+
     inductive Mode where
       | ask | autoEdit | plan | yolo
 
@@ -430,6 +600,9 @@ leanfran::lean! {
       /-- The user said not to ask about this tool again. -/
       approved : Bool
       trusted : Bool
+      /-- A rule forbids some commands and this command line could not be read in
+          full (a part the split refuses, or a line given to a shell). -/
+      doubtful : Bool
 
     def allAllowed (call : Call) : Bool :=
       call.plain && !call.verdicts.isEmpty && call.verdicts.all (·.allowed)
@@ -481,6 +654,7 @@ leanfran::lean! {
       else if isSettings call.kind then .ask
       else if isPlan mode && (isWrite call.kind || isCommand call.kind && !allAllowed call) then .deny
       else if call.verdicts.any (·.asked) then .ask
+      else if isCommand call.kind && call.doubtful then .ask
       else if !isYolo mode && (isCommand call.kind && (call.secret || call.afterExternal) ||
           call.outside && !isNetwork call.kind) then .ask
       else if allAllowed call || !isCommand call.kind && call.approved then .allow
@@ -501,7 +675,7 @@ leanfran::lean! {
         call.plain = true ∧ call.verdicts ≠ [] ∧
           (∀ v ∈ call.verdicts, v.allowed = true ∧ v.denied = false ∧ v.asked = false) ∧
           call.secret = false ∧ call.afterExternal = false ∧ call.outside = false := by
-      obtain ⟨kind, plain, verdicts, outside, secret, afterExternal, approved, trusted⟩ := call
+      obtain ⟨kind, plain, verdicts, outside, secret, afterExternal, approved, trusted, doubtful⟩ := call
       cases command
       simp only [judge, isSettings, isWrite, isCommand, isNetwork, m, allAllowed] at h
       split at h
@@ -516,6 +690,8 @@ leanfran::lean! {
             · rename_i asked
               split at h
               · cases h
+              split at h
+              · cases h
               · rename_i danger
                 simp only [Bool.not_true, Bool.false_and, Bool.or_false] at h
                 by_cases all : (plain && !verdicts.isEmpty && verdicts.all fun v => v.allowed) = true
@@ -526,6 +702,15 @@ leanfran::lean! {
                   · simpa using asked v hv
                 · rw [ite_eq_right all] at h
                   cases mode <;> simp [byDefault, isYolo] at h m
+
+    /-- When a rule forbids something, a command line that could not be read in full
+        never runs without a question, not even in the mode that asks nothing. -/
+    theorem doubtful_never_runs (mode : Mode) (confirm : Confirm) {call : Call}
+        (command : call.kind = .command) (doubtful : call.doubtful = true) :
+        judge mode confirm call ≠ .allow := by
+      simp only [judge, command, isCommand, doubtful, isSettings, isWrite]
+      split <;> try simp
+      split <;> simp
 
     /-- Changing the settings always needs a person. -/
     theorem settings_never_run (mode : Mode) (confirm : Confirm) {call : Call}

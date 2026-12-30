@@ -155,7 +155,8 @@ class CliPermissions {
 
 /// What the command line's tools may do without asking (its `mode`, `--mode`, `/mode`, Shift+Tab in the
 /// terminal): `ask` asks before writing, running or sending; `auto-edit` writes files in the working folder
-/// without asking; `plan` only reads; `yolo` asks nothing (deny rules still hold).
+/// without asking; `plan` only reads; `yolo` asks nothing (deny rules still hold, and with one set a
+/// command line that cannot be read in full asks).
 abstract final class CliPermissionMode {
   /// In the order Shift+Tab goes through them.
   static const values = ['ask', 'auto-edit', 'plan', 'yolo'];
@@ -181,7 +182,7 @@ abstract final class CliPermissionMode {
   static String note(String mode) => switch (mode) {
     'auto-edit' => '作業フォルダーのファイルは確認せずに書きます。コマンドは確認します',
     'plan' => '読むだけで、ファイルを書かずコマンドも実行しません',
-    'yolo' => '何も確認しません（拒否のルールは守ります）',
+    'yolo' => '何も確認しません（拒否のルールは守り、拒否のルールがあると、読み切れないコマンドの行だけは確認します）',
     _ => 'ファイルを書く・コマンドを実行する・送る前に確認します',
   };
 

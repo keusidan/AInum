@@ -76,7 +76,7 @@ pub fn mode_label(m: PermissionMode) -> &'static str {
         PermissionMode::Ask => "ask first",
         PermissionMode::AutoEdit => "edits are automatic",
         PermissionMode::Plan => "plan only (read-only)",
-        PermissionMode::Yolo => "allow everything",
+        PermissionMode::Yolo => "allow all but the deny rules",
     }
 }
 

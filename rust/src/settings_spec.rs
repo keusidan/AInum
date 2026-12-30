@@ -18,7 +18,8 @@ pub enum PermissionMode {
     AutoEdit,
     /// read only: nothing is written or run (allow-rules still apply to commands)
     Plan,
-    /// nothing asks (deny rules still hold)
+    /// nothing asks (deny rules still hold; with a deny rule set, a command line that cannot be read in full
+    /// asks)
     Yolo,
 }
 

@@ -10,8 +10,8 @@
         {
           "name": "arce_base::proved::rules",
           "source": "src/proved.rs",
-          "hash": "dd9040a6239f1381cc087fbfc7429fa7d511002fb21ea912754d0bbe44d89715",
-          "files": [".leanfran/rust/cache/dd9040a6239f1381cc087fbfc7429fa7d511002fb21ea912754d0bbe44d89715.rs"]
+          "hash": "e782f0e70e6e9c8cb2483843858c67b491462d9a88298d64404e0fbf4f4d54a3",
+          "files": [".leanfran/rust/cache/e782f0e70e6e9c8cb2483843858c67b491462d9a88298d64404e0fbf4f4d54a3.rs"]
         }
       ],
       "files": []
