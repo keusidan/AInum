@@ -367,7 +367,8 @@ async fn interactive_approval_yes_then_no() {
 async fn an_image_attachment_is_sent_as_an_image_url() {
     use base64::Engine;
     let server = serve(vec![text_reply("画像です。")]).await;
-    let home = Home::new(&settings_for(&server.url, ""));
+    // the model says it takes images
+    let home = Home::new(&format!("{}vision = true\n", settings_for(&server.url, "")));
     // a 1x1 transparent png
     let png = base64::engine::general_purpose::STANDARD
         .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
@@ -385,6 +386,19 @@ async fn an_image_attachment_is_sent_as_an_image_url() {
     assert!(parts.iter().any(|p| p["type"] == "text" && p["text"].as_str().unwrap_or_default().contains("何ですか")));
     let img = parts.iter().find(|p| p["type"] == "image_url").unwrap();
     assert!(img["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_is_not_sent_to_a_model_that_does_not_take_images() {
+    let server = serve(vec![text_reply("読めません。")]).await;
+    let home = Home::new(&settings_for(&server.url, ""));
+    std::fs::write(home.work().join("img.png"), [137u8, 80, 78, 71]).unwrap();
+    let (code, stdout, stderr) = home.run(&["-p", "@img.png 何ですか"]).await;
+    assert_eq!(code, 0, "{stdout}\n{stderr}");
+    assert!(stderr.contains("@img.png was not attached: fake|m1 does not take images"), "{stderr}");
+    let bodies = server.bodies.lock().unwrap().clone();
+    let user = bodies[0]["messages"].as_array().unwrap().iter().rev().find(|m| m["role"] == "user").unwrap().clone();
+    assert!(user["content"].is_string(), "only text goes: {user}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

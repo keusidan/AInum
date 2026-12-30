@@ -256,6 +256,13 @@ impl ModelConfig {
         self.vision.unwrap_or_else(|| RE_VISION_NAMES.is_match(&self.id.to_lowercase()))
     }
 
+    /// Whether the model takes images, as the app decides it: what was set for it (by the user or the
+    /// provider's own list), else what another listed model of the same family says ([`vision_evidence`]),
+    /// else the guess from its name.
+    pub fn takes_images(&self, provider: &ProviderConfig, all: &[ProviderConfig]) -> bool {
+        self.vision.or_else(|| vision_evidence(provider, &self.id, all)).unwrap_or_else(|| self.supports_images())
+    }
+
     /// Whether the thinking of the earlier replies goes back with the conversation (`reasoning_content`):
     /// as set, or by default only for DeepSeek and GLM models while the tools go as function calls.
     pub fn replays_reasoning(&self, native: bool) -> bool {
@@ -275,6 +282,57 @@ impl ModelConfig {
         }
         m
     }
+}
+
+/// What the listed models say about whether model [id] of [provider] takes images, or None when nothing
+/// does: its own entry, else the closest model of the same family in any provider's list (the same name, or
+/// one name with a variant's suffix added to the other: `deepseek-ai/DeepSeek-V4.1-Flash` for
+/// `deepseek-v4.1-flash-unc-fast`). A provider's own name for a model often says nothing about images, so
+/// what another list says of its family is better evidence than the name.
+pub fn vision_evidence(provider: &ProviderConfig, id: &str, all: &[ProviderConfig]) -> Option<bool> {
+    if let Some(v) = provider.model(id).and_then(|m| m.vision) {
+        return Some(v);
+    }
+    let target = vision_name(id);
+    let mut best_score = 0usize;
+    let mut best: Option<bool> = None;
+    for p in std::iter::once(provider).chain(all.iter().filter(|p| p.id != provider.id)) {
+        for m in &p.models {
+            let Some(v) = m.vision else { continue };
+            if p.id == provider.id && m.id == id {
+                continue;
+            }
+            let score = family_score(&target, &vision_name(&m.id));
+            if score == 0 || score < best_score {
+                continue;
+            }
+            // the closest name wins; between two as close, a list that says images wins
+            best = Some(if score > best_score { v } else { best == Some(true) || v });
+            best_score = score;
+        }
+    }
+    best
+}
+
+/// A model's own name for comparing families: the last part of its id, in lower case.
+fn vision_name(id: &str) -> String {
+    id.rsplit('/').next().unwrap_or(id).trim().to_lowercase()
+}
+
+/// How close two names are as one family: the length of the shorter when they are the same or one is the
+/// other with a suffix after `-`, `_`, `.` or `:`; 0 otherwise, and for names too short to tell anything.
+fn family_score(a: &str, b: &str) -> usize {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    if a == b {
+        return 1 << 20;
+    }
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    if short.chars().count() < 8 || !long.starts_with(short) {
+        return 0;
+    }
+    if matches!(long[short.len()..].chars().next(), Some('-' | '_' | '.' | ':')) { short.len() } else { 0 }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -910,6 +968,36 @@ mod tests {
         p.supports_tools = false;
         p.models[0].tool_mode = Some(ToolMode::Native);
         assert!(!p.uses_native_tools_for("a"));
+    }
+
+    #[test]
+    fn images_go_by_the_setting_then_the_family_in_the_lists_then_the_name() {
+        let model = |id: &str, vision: Option<bool>| ModelConfig { id: id.into(), vision, ..Default::default() };
+        let mine =
+            ProviderConfig { id: "mine".into(), models: vec![model("deepseek-v4.1-flash-1017-unc-fast", None)], ..Default::default() };
+        let other = ProviderConfig {
+            id: "other".into(),
+            models: vec![model("deepseek-ai/DeepSeek-V4.1-Flash-1017", Some(true)), model("gpt-4o-mini", Some(false))],
+            ..Default::default()
+        };
+        let all = vec![mine.clone(), other.clone()];
+        let m = &mine.models[0];
+        // the name says nothing; the other list's model of the same family takes images
+        assert!(!m.supports_images());
+        assert_eq!(vision_evidence(&mine, &m.id, &all), Some(true));
+        assert!(m.takes_images(&mine, &all));
+        // the user's own choice wins over the family
+        let off = model("deepseek-v4.1-flash-1017-unc-fast", Some(false));
+        assert!(!off.takes_images(&mine, &all));
+        // a list's no wins over the name's guess
+        let mini = model("gpt-4o-mini", None);
+        assert!(mini.supports_images());
+        assert!(!mini.takes_images(&mine, &all));
+        // nothing in the lists: the name decides; short names tell nothing
+        assert!(model("llava-13b", None).takes_images(&mine, &all));
+        assert!(!model("qwen3-8b", None).takes_images(&mine, &all));
+        assert_eq!(family_score("gpt-4", "gpt-4-turbo"), 0, "too short to tell");
+        assert_eq!(family_score("deepseek-v4", "deepseek-v4x"), 0, "not a variant's suffix");
     }
 
     #[test]

@@ -189,6 +189,109 @@ pub fn reply_rules(settings: &Settings, coding: bool) -> String {
     out
 }
 
+/// The limits of what `@path`s attach to one message.
+#[derive(Clone, Debug)]
+pub struct AttachLimits {
+    /// the most attachments (files and folders)
+    pub max_files: usize,
+    /// the most characters of one text file
+    pub file_chars: usize,
+    /// the most characters of all the text files together
+    pub total_chars: usize,
+    /// the biggest picture, in bytes
+    pub image_bytes: usize,
+}
+
+/// What the `@path`s of a message attach: the text added to the message, whether anything was attached,
+/// the pictures as `data:` URLs, and what the user is told about what was left out.
+#[derive(Debug, Default)]
+pub struct Attached {
+    pub text: String,
+    pub any: bool,
+    pub images: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Reads the `@path`s of [text] (relative to [cwd]) within [limits]. [images]: Ok when the model takes
+/// pictures, else Err with the model's name (a picture is then left out and the user told why).
+pub fn attach(text: &str, cwd: &Path, limits: &AttachLimits, images: Result<(), &str>) -> Attached {
+    let re = regex::Regex::new(r"(?:^|\s)@([^\s@]+)").unwrap();
+    let mut out = Attached::default();
+    let mut count = 0usize;
+    let mut used = 0usize;
+    let mut over = 0usize;
+    for c in re.captures_iter(text) {
+        let raw = c[1].trim_end_matches([',', '.', '、', '。', ')', '）']);
+        let p = crate::permissions::resolve(cwd, raw);
+        if !p.is_file() && !p.is_dir() {
+            continue;
+        }
+        if count >= limits.max_files.max(1) {
+            over += 1;
+            continue;
+        }
+        count += 1;
+        if p.is_dir() {
+            let names: Vec<String> = std::fs::read_dir(&p)
+                .map(|rd| {
+                    rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned() + if e.path().is_dir() { "/" } else { "" }).collect()
+                })
+                .unwrap_or_default();
+            out.text.push_str(&format!("\n\n<folder path=\"{}\">\n{}\n</folder>", tools::shown_path(cwd, &p), names.join("\n")));
+            out.any = true;
+            continue;
+        }
+        if let Some(mime) = Controller::image_mime(&p) {
+            if let Err(model) = images {
+                out.warnings.push(format!(
+                    "@{raw} was not attached: {model} does not take images (if it does, set vision = true for it in the provider's models)"
+                ));
+                continue;
+            }
+            match std::fs::read(&p) {
+                Ok(bytes) if bytes.len() > limits.image_bytes => out.warnings.push(format!(
+                    "@{raw} was not attached: the picture is {:.1} MB, more than limits.attach_image_mb ({} MB)",
+                    bytes.len() as f64 / 1_048_576.0,
+                    limits.image_bytes / 1_048_576
+                )),
+                Ok(bytes) => {
+                    out.images.push(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)));
+                    out.text
+                        .push_str(&format!("\n\n<image path=\"{}\" mime=\"{mime}\">image attached</image>", tools::shown_path(cwd, &p)));
+                    out.any = true;
+                }
+                Err(e) => out.warnings.push(format!("cannot read @{raw}: {e}")),
+            }
+            continue;
+        }
+        match std::fs::read(&p) {
+            Ok(bytes) if !bytes.iter().take(8192).any(|b| *b == 0) => {
+                let room = limits.file_chars.min(limits.total_chars.saturating_sub(used));
+                if room == 0 {
+                    out.warnings.push(format!(
+                        "@{raw} was not attached: the attachments reached limits.attach_total_chars ({})",
+                        limits.total_chars
+                    ));
+                    continue;
+                }
+                let t = String::from_utf8_lossy(&bytes);
+                let clipped = tools::clip_middle(&t, room);
+                used += t.chars().count().min(room);
+                out.text.push_str(&format!("\n\n<file path=\"{}\">\n{clipped}\n</file>", tools::shown_path(cwd, &p)));
+                out.any = true;
+            }
+            _ => out.warnings.push(format!("@{raw} could not be read as text")),
+        }
+    }
+    if over > 0 {
+        out.warnings.push(format!(
+            "{over} more attachment(s) were left out: at most {} per message (limits.attach_max_files)",
+            limits.max_files.max(1)
+        ));
+    }
+    out
+}
+
 fn canonical(v: &Value) -> String {
     // serde_json's map is ordered by key, so the text is the same for the same arguments
     v.to_string()
@@ -579,59 +682,29 @@ impl Controller {
         }
     }
 
-    /// `@path` in a message: the file (or folder listing) is attached. Images
-    /// (png, jpeg, gif, webp) are sent to the model as `image_url` parts; the
+    /// `@path` in a message: the file (or folder listing) is attached, within the attachment limits. Images
+    /// (png, jpeg, gif, webp) are sent to the model as `image_url` parts when the model in use takes them; the
     /// returned `images` are their `data:` URLs.
     fn attachments(&self, text: &str) -> (String, bool, Vec<String>) {
-        let re = regex::Regex::new(r"(?:^|\s)@([^\s@]+)").unwrap();
-        let mut extra = String::new();
-        let mut any = false;
-        let mut images = vec![];
-        let max = self.settings.limits.attach_max_chars;
-        for c in re.captures_iter(text) {
-            let raw = c[1].trim_end_matches([',', '.', '、', '。', ')', '）']);
-            let p = crate::permissions::resolve(&self.cwd, raw);
-            if p.is_file() {
-                if let Some(mime) = Self::image_mime(&p) {
-                    match std::fs::read(&p) {
-                        Ok(bytes) => {
-                            let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
-                            extra.push_str(&format!(
-                                "\n\n<image path=\"{}\" mime=\"{mime}\">image attached</image>",
-                                tools::shown_path(&self.cwd, &p)
-                            ));
-                            images.push(data);
-                            any = true;
-                        }
-                        Err(e) => self.ui.notice(Level::Warn, &format!("cannot read @{raw}: {e}")),
-                    }
-                } else {
-                    match std::fs::read(&p) {
-                        Ok(bytes) if !bytes.iter().take(8192).any(|b| *b == 0) => {
-                            let t = String::from_utf8_lossy(&bytes);
-                            extra.push_str(&format!(
-                                "\n\n<file path=\"{}\">\n{}\n</file>",
-                                tools::shown_path(&self.cwd, &p),
-                                tools::clip_middle(&t, max)
-                            ));
-                            any = true;
-                        }
-                        _ => self.ui.notice(Level::Warn, &format!("@{raw} could not be read as text")),
-                    }
-                }
-            } else if p.is_dir() {
-                let names: Vec<String> = std::fs::read_dir(&p)
-                    .map(|rd| {
-                        rd.flatten()
-                            .map(|e| e.file_name().to_string_lossy().into_owned() + if e.path().is_dir() { "/" } else { "" })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                extra.push_str(&format!("\n\n<folder path=\"{}\">\n{}\n</folder>", tools::shown_path(&self.cwd, &p), names.join("\n")));
-                any = true;
-            }
+        let providers = self.providers();
+        let model = self.settings.model.clone();
+        let images_ok = self.resolve(&model).map(|(p, m)| m.takes_images(&p, &providers)).unwrap_or(false);
+        let limits = &self.settings.limits;
+        let a = attach(
+            text,
+            &self.cwd,
+            &AttachLimits {
+                max_files: limits.attach_max_files,
+                file_chars: limits.attach_max_chars,
+                total_chars: limits.attach_total_chars,
+                image_bytes: limits.attach_image_mb.saturating_mul(1024 * 1024),
+            },
+            images_ok.then_some(()).ok_or(model.as_str()),
+        );
+        for w in &a.warnings {
+            self.ui.notice(Level::Warn, w);
         }
-        (extra, any, images)
+        (a.text, a.any, a.images)
     }
 
     /// The mime type of an image file by its extension; None for anything else.
@@ -1845,6 +1918,47 @@ mod tests {
         assert!(round_note(false, true, Some(2), 4, false).is_empty());
         assert!(round_note(true, true, None, 4, true).is_empty(), "a stopped round says nothing more");
         assert!(round_note(true, false, None, 4, false).contains("build with phase"));
+    }
+
+    fn limits() -> AttachLimits {
+        AttachLimits { max_files: 20, file_chars: 1000, total_chars: 5000, image_bytes: 1024 }
+    }
+
+    #[test]
+    fn pictures_go_only_to_a_model_that_takes_them_and_only_when_small_enough() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.png"), [1u8; 100]).unwrap();
+        std::fs::write(dir.path().join("big.png"), [1u8; 2000]).unwrap();
+        let a = attach("see @a.png", dir.path(), &limits(), Ok(()));
+        assert_eq!(a.images.len(), 1);
+        assert!(a.images[0].starts_with("data:image/png;base64,") && a.any && a.warnings.is_empty());
+        let a = attach("see @a.png", dir.path(), &limits(), Err("p|text-only"));
+        assert!(a.images.is_empty() && !a.any);
+        assert!(a.warnings[0].contains("p|text-only does not take images"), "{:?}", a.warnings);
+        let a = attach("see @big.png", dir.path(), &limits(), Ok(()));
+        assert!(a.images.is_empty());
+        assert!(a.warnings[0].contains("more than limits.attach_image_mb"), "{:?}", a.warnings);
+    }
+
+    #[test]
+    fn attachments_stop_at_the_count_and_share_the_total_length() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["a", "b", "c"] {
+            std::fs::write(dir.path().join(format!("{n}.txt")), "x".repeat(800)).unwrap();
+        }
+        let few = AttachLimits { max_files: 2, ..limits() };
+        let a = attach("@a.txt @b.txt @c.txt", dir.path(), &few, Ok(()));
+        assert_eq!(a.text.matches("<file path=").count(), 2);
+        assert!(a.warnings.iter().any(|w| w.contains("1 more attachment(s) were left out: at most 2")), "{:?}", a.warnings);
+        // 800 + 800 + 800 over a total of 1000: the second is cut, the third has no room left
+        let short = AttachLimits { total_chars: 1000, ..limits() };
+        let a = attach("@a.txt @b.txt @c.txt", dir.path(), &short, Ok(()));
+        assert_eq!(a.text.matches("<file path=").count(), 2);
+        assert!(a.text.contains("characters left out"));
+        assert!(a.warnings.iter().any(|w| w.contains("reached limits.attach_total_chars (1000)")), "{:?}", a.warnings);
+        // a path that is not there is not counted
+        let a = attach("mail me @someone", dir.path(), &few, Ok(()));
+        assert!(!a.any && a.warnings.is_empty());
     }
 
     #[test]
