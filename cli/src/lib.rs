@@ -20,6 +20,7 @@ pub mod repl;
 pub mod reply_log;
 pub mod rpc_ui;
 pub mod runner;
+pub mod saved_rules;
 pub mod secrets;
 pub mod self_update;
 pub mod session;

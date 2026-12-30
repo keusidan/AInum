@@ -96,8 +96,9 @@
 //! writes to its session file are not announced in `sessions/changed` to the connection that started it.
 //!
 //! The server asks the client with requests of its own, whose ids are texts starting with `s`:
-//! `turn/approve` `{sessionId, turnId, tool, title, detail, reason, canRemember, kind, outside, secret}`
-//! → `{decision: accept | acceptForSession | decline, reason?}`, and `turn/ask` `{sessionId, turnId,
+//! `turn/approve` `{sessionId, turnId, tool, title, detail, reason, canRemember, kind, outside, secret, canSave}`
+//! → `{decision: accept | acceptForSession | acceptAlways | decline, reason?}` (`acceptAlways`, where `canSave`,
+//! saves an allow rule or a trusted MCP tool so the call never asks again), and `turn/ask` `{sessionId, turnId,
 //! question, options, multiSelect, allowFreeInput}` → `{answer}` (several choices joined with `, `). An error or a malformed answer counts as a no. When the turn is
 //! interrupted first, the request is dropped and `serverRequest/resolved` `{id}` says so. A turn belongs
 //! to the connection that started it; when that connection closes, its turns are interrupted.

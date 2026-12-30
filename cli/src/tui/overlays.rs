@@ -131,11 +131,13 @@ impl Overlay {
                     Some(PermRow::Mode(_)) if ctx.busy => Out::message("The mode cannot be changed while a reply is running"),
                     Some(PermRow::Mode(m)) => Out::effect(Effect::SetMode(m)),
                     Some(PermRow::Revoke(tool)) => Out::effect(Effect::Revoke(tool)),
+                    Some(PermRow::RemoveSaved(r)) => Out::effect(Effect::RemoveSaved(r)),
                     _ => Out::stay(),
                 },
                 PickerKey::Other(k) if k.code == KeyCode::Delete || action_char(&k) == Some('x') => {
                     match p.selected().map(|i| i.value.clone()) {
                         Some(PermRow::Revoke(tool)) => Out::effect(Effect::Revoke(tool)),
+                        Some(PermRow::RemoveSaved(r)) => Out::effect(Effect::RemoveSaved(r)),
                         _ => Out::stay(),
                     }
                 }
@@ -527,6 +529,8 @@ impl ModelOverlay {
 pub enum PermRow {
     Mode(PermissionMode),
     Revoke(String),
+    /// what "always" saved: Enter or x takes it out of the user's settings file
+    RemoveSaved(String),
     Info,
 }
 
@@ -546,9 +550,16 @@ pub fn permission_rows(snap: &Snapshot) -> Vec<Item<PermRow>> {
         if list.is_empty() {
             items.push(Item::new(PermRow::Info, format!("{label}  none")).dim(true));
         }
-        for r in list {
+        for r in list.iter().filter(|r| !(label == "allow" && snap.saved.contains(r))) {
             items.push(Item::new(PermRow::Info, format!("{label}  {r}")));
         }
+    }
+    for r in &snap.saved {
+        items.push(
+            Item::new(PermRow::RemoveSaved(r.clone()), format!("Always  {r}"))
+                .detail("Enter or x to remove")
+                .badge("saved", Token::Accent2),
+        );
     }
     for r in &snap.roots {
         items.push(Item::new(PermRow::Info, format!("folder  {r}")));
@@ -816,6 +827,13 @@ mod tests {
         assert!(rows.iter().any(|r| r.label == "deny  none"));
         let revoke = rows.iter().find(|r| matches!(&r.value, PermRow::Revoke(t) if t == "write_file")).unwrap();
         assert!(revoke.label.contains("write_file"));
+        // what "always" saved is listed once, to be removed
+        s.saved = vec!["run_command(cargo test*)".into(), "mcp_gh__list".into()];
+        let rows = permission_rows(&s);
+        assert!(!rows.iter().any(|r| r.label == "allow  run_command(cargo test*)"));
+        for r in &s.saved {
+            assert!(rows.iter().any(|x| x.value == PermRow::RemoveSaved(r.clone()) && x.label == format!("Always  {r}")), "{r}");
+        }
     }
 
     #[test]

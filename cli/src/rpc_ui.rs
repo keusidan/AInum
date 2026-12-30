@@ -222,12 +222,18 @@ impl RpcUi {
             "kind": kind_name(req.kind),
             "outside": req.outside,
             "secret": req.secret,
+            "canSave": req.always.is_some(),
         })
     }
 }
 
 /// The client's answer to `turn/approve` (anything else than a known decision is a no).
 pub fn read_decision(result: Option<&Value>, can_remember: bool) -> Approval {
+    read_decision_saving(result, can_remember, false)
+}
+
+/// [read_decision] where `acceptAlways` (saved, never asked again) is taken when [can_save].
+pub fn read_decision_saving(result: Option<&Value>, can_remember: bool, can_save: bool) -> Approval {
     let Some(r) = result else { return Approval::No(None) };
     let reason = r.get("reason").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     match r.get("decision").and_then(Value::as_str) {
@@ -235,6 +241,8 @@ pub fn read_decision(result: Option<&Value>, can_remember: bool) -> Approval {
         // a card that cannot be remembered (a command) is a plain yes
         Some("acceptForSession") if can_remember => Approval::Always,
         Some("acceptForSession") => Approval::Yes,
+        Some("acceptAlways") if can_save => Approval::Saved,
+        Some("acceptAlways") => Approval::Yes,
         Some("decline") => Approval::No(reason),
         _ => Approval::No(None),
     }
@@ -312,7 +320,7 @@ impl Ui for RpcUi {
             self.flush_start();
             let params = self.approve_params(&req);
             let result = self.peer.request("turn/approve", params, &self.cancel).await;
-            read_decision(result.as_ref(), req.can_remember)
+            read_decision_saving(result.as_ref(), req.can_remember, req.always.is_some())
         })
     }
     fn ask_async(self: Arc<Self>, q: Question) -> Waiting<Option<String>> {

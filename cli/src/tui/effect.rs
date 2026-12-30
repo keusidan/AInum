@@ -52,6 +52,8 @@ pub enum Effect {
     Resume(String),
     ReloadProviders,
     Revoke(String),
+    /// take what "always" saved out of the user's settings file
+    RemoveSaved(String),
     /// stop the running reply
     CancelReply,
     Quit,

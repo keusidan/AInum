@@ -138,6 +138,7 @@ fn is_job(e: &Effect) -> bool {
             | Effect::Resume(_)
             | Effect::ReloadProviders
             | Effect::Revoke(_)
+            | Effect::RemoveSaved(_)
     )
 }
 
@@ -1459,6 +1460,7 @@ mod tests {
             kind,
             outside: false,
             secret: false,
+            always: None,
         }
     }
 
@@ -1466,6 +1468,19 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         a.on_ui(UiEvent::Approve { req: request(ToolKind::Command), reply: Reply(tx) });
         rx
+    }
+
+    #[test]
+    fn a_saved_approval_is_removed_from_the_permissions_screen() {
+        let mut a = app();
+        a.snap.saved = vec!["run_command(cargo test)".into()];
+        a.open_named("permissions");
+        // four modes, then allow / ask / deny (none), then what was saved
+        for _ in 0..7 {
+            a.on_key(k(KeyCode::Down));
+        }
+        assert_eq!(a.on_key(k(KeyCode::Enter)), vec![Effect::RemoveSaved("run_command(cargo test)".into())]);
+        assert!(a.busy(), "the worker writes the file");
     }
 
     #[test]

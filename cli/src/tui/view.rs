@@ -605,6 +605,7 @@ mod tests {
                 kind: ToolKind::Command,
                 outside: false,
                 secret: false,
+                always: None,
             },
             reply: Reply(tx),
         });

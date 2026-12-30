@@ -30,6 +30,8 @@ pub enum Approval {
     Yes,
     /// yes, and do not ask about this tool again in this session
     Always,
+    /// yes, and saved so the same call never asks again ([ApprovalRequest::always])
+    Saved,
     No(Option<String>),
 }
 
@@ -50,6 +52,8 @@ pub struct ApprovalRequest {
     pub outside: bool,
     /// the call carries a secret
     pub secret: bool,
+    /// what "always" saves for this call (None: not offered)
+    pub always: Option<crate::saved_rules::Always>,
 }
 
 /// An `ask_user` question: its text, the choices, whether several may be chosen, and whether an answer
@@ -505,6 +509,9 @@ impl Ui for TerminalUi {
         if req.can_remember {
             choices.push_str(&format!("  {} Don't ask again for this tool", paint("[a]", Style::fg(Token::Accent).bold())));
         }
+        if req.always.is_some() {
+            choices.push_str(&format!("  {} Always (saved)", paint("[A]", Style::fg(Token::Accent).bold())));
+        }
         choices.push_str(&format!("  {} Deny (you can add a reason after it)", paint("[n]", Style::fg(Token::Red).bold())));
         card.push_str(&format!("{} {choices}\n", edge("╰")));
         eprint!("{card}{} ", paint("›", Style::fg(Token::Accent)));
@@ -517,6 +524,8 @@ impl Ui for TerminalUi {
         let lower = t.to_lowercase();
         if lower == "y" || lower == "yes" || t == "はい" {
             Approval::Yes
+        } else if (t == "A" || lower == "save") && req.always.is_some() {
+            Approval::Saved
         } else if (lower == "a" || lower == "always") && req.can_remember {
             Approval::Always
         } else {

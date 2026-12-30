@@ -318,6 +318,9 @@ impl Runner {
             Effect::Revoke(tool) => {
                 let _ = self.jobs.send(Job::Revoke(tool));
             }
+            Effect::RemoveSaved(entry) => {
+                let _ = self.jobs.send(Job::RemoveSaved(entry));
+            }
             Effect::CancelReply => {
                 if let Some(c) = &self.cancel {
                     c.cancel();

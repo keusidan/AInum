@@ -413,6 +413,10 @@ async fn an_error_answer_or_a_malformed_one_is_a_no() {
     assert_eq!(completed(&notes)["params"]["status"], "completed");
     assert!(!home.work().join("a.txt").exists());
     assert_eq!(crate::rpc_ui::read_decision(Some(&json!({"decision": "maybe"})), true), crate::ui::Approval::No(None));
+    // "always" is saved only where the card offered it
+    let always = json!({"decision": "acceptAlways"});
+    assert_eq!(crate::rpc_ui::read_decision_saving(Some(&always), false, true), crate::ui::Approval::Saved);
+    assert_eq!(crate::rpc_ui::read_decision_saving(Some(&always), false, false), crate::ui::Approval::Yes);
 }
 
 #[tokio::test(flavor = "multi_thread")]

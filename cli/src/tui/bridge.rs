@@ -155,6 +155,7 @@ impl Ui for TuiUi {
             kind: req.kind,
             outside: req.outside,
             secret: req.secret,
+            always: req.always.clone(),
         };
         self.emit(UiEvent::Approve { req: copy, reply: Reply(tx) });
         // the screen is gone (it quit): the safe answer is no
@@ -222,6 +223,8 @@ pub enum Job {
     ReloadProviders,
     /// the tool is asked about again
     Revoke(String),
+    /// what "always" saved is taken out of the user's settings file
+    RemoveSaved(String),
     Quit,
 }
 
@@ -270,6 +273,8 @@ pub struct Snapshot {
     pub deny: Vec<String>,
     pub roots: Vec<String>,
     pub approved: Vec<String>,
+    /// what "always" saved in the user's settings file (allow rules, and trusted MCP tools by full name)
+    pub saved: Vec<String>,
     pub settings: Box<Settings>,
     pub extras: UiExtras,
     pub share_settings: settings::ShareSettings,
@@ -305,6 +310,7 @@ impl Default for Snapshot {
             deny: vec![],
             roots: vec![],
             approved: vec![],
+            saved: vec![],
             settings: Box::default(),
             extras: UiExtras::default(),
             share_settings: settings::ShareSettings::default(),
@@ -413,6 +419,7 @@ impl Snapshot {
                 v.sort();
                 v
             },
+            saved: crate::saved_rules::listed(&c.paths.settings_file()),
             settings: Box::new(c.settings.clone()),
             extras: settings::ui_extras(&c.paths, &c.cwd),
             share_settings: settings::ShareSettings::load(&c.paths),
@@ -547,6 +554,15 @@ pub async fn worker(mut c: Controller, mut jobs: UnboundedReceiver<Job>, tx: Unb
             Job::Revoke(tool) => {
                 c.perms.approved.remove(&tool);
             }
+            Job::RemoveSaved(entry) => match crate::saved_rules::remove(&c.paths.settings_file(), &entry, &mut c.perms) {
+                Ok(said) => {
+                    let _ = tx.send(AppEvent::System(said));
+                }
+                Err(e) => {
+                    end = JobEnd::Failed;
+                    c.ui.notice(Level::Error, &format!("{e:#}"));
+                }
+            },
             Job::Quit => quit = true,
         }
         let _ = tx.send(AppEvent::Snapshot(Box::new(Snapshot::of(&c))));
@@ -687,6 +703,7 @@ mod tests {
             kind: crate::permissions::ToolKind::Command,
             outside: false,
             secret: false,
+            always: None,
         };
         let ui2 = ui.clone();
         let h = std::thread::spawn(move || ui2.approve(&req));
@@ -703,6 +720,7 @@ mod tests {
             kind: crate::permissions::ToolKind::Write,
             outside: false,
             secret: false,
+            always: None,
         };
         let ui3 = ui.clone();
         let h = std::thread::spawn(move || ui3.approve(&req2));

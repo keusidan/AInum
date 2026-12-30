@@ -97,6 +97,8 @@ pub fn scope_line(req: &ApprovalRequest) -> String {
 pub enum Choice {
     Once,
     Session,
+    /// yes, and saved so the same call never asks again
+    Saved,
     No,
 }
 
@@ -127,6 +129,9 @@ impl ApprovalDialog {
         let mut choices = vec![Choice::Once];
         if req.can_remember {
             choices.push(Choice::Session);
+        }
+        if req.always.is_some() {
+            choices.push(Choice::Saved);
         }
         choices.push(Choice::No);
         // the safe answer has the focus
@@ -178,6 +183,7 @@ impl ApprovalDialog {
             KeyCode::Char('c') if ctrl => self.reject_all(),
             KeyCode::Char('y') | KeyCode::Char('Y') => self.answer(Approval::Yes),
             KeyCode::Char('s') | KeyCode::Char('S') if self.req.can_remember => self.answer(Approval::Always),
+            KeyCode::Char('A') if self.req.always.is_some() => self.answer(Approval::Saved),
             KeyCode::Char('n') | KeyCode::Char('N') => {
                 self.reason = Some(Editor::new());
                 DialogOut::Stay
@@ -216,6 +222,7 @@ impl ApprovalDialog {
             KeyCode::Enter => match self.choices[self.focus] {
                 Choice::Once => self.answer(Approval::Yes),
                 Choice::Session => self.answer(Approval::Always),
+                Choice::Saved => self.answer(Approval::Saved),
                 Choice::No => {
                     self.reason = Some(Editor::new());
                     DialogOut::Stay
@@ -270,6 +277,7 @@ impl ApprovalDialog {
                 let (key, text, tok) = match c {
                     Choice::Once => ("y", "Yes (this time)", Token::Green),
                     Choice::Session => ("s", "Yes (for this run)", Token::Accent),
+                    Choice::Saved => ("A", "Always (saved)", Token::Accent2),
                     Choice::No => ("n", "No (give a reason)", Token::Red),
                 };
                 let label = format!("[{key}] {text}");
@@ -570,6 +578,7 @@ mod tests {
             kind,
             outside: false,
             secret: false,
+            always: None,
         }
     }
 
@@ -589,6 +598,25 @@ mod tests {
         // commands are never remembered: s does nothing
         let (mut d, _rx) = dialog_with_reply(req("run_command", "$ ls", "", ToolKind::Command, false));
         assert_eq!(d.handle_key(kc('s')), DialogOut::Stay);
+    }
+
+    #[test]
+    fn capital_a_saves_the_approval_where_always_is_offered() {
+        let mut r = req("run_command", "$ cargo test", "", ToolKind::Command, false);
+        r.always = Some(crate::saved_rules::Always::Rules(vec!["run_command(cargo test)".into()]));
+        let (mut d, rx) = dialog_with_reply(r.clone());
+        assert_eq!(d.handle_key(kc('A')), DialogOut::Answered(Approval::Saved));
+        assert_eq!(rx.recv().unwrap(), Approval::Saved);
+        // the fourth choice is there, and Tab reaches it
+        let (mut d, _rx) = dialog_with_reply(r.clone());
+        d.handle_key(k(KeyCode::Left));
+        assert_eq!(d.handle_key(k(KeyCode::Enter)), DialogOut::Answered(Approval::Saved));
+        let st = Styles::new(Theme { palette: Palette::DARK, depth: ColorDepth::None });
+        let rows = screen(|f| ApprovalDialog::detached(r).draw(f, Rect::new(0, 0, 100, 10), &st, "/p"), 100, 10);
+        assert!(rows.join("\n").contains("[A] Always (saved)"), "{rows:?}");
+        // not offered: A does nothing
+        let (mut d, _rx) = dialog_with_reply(req("run_command", "$ x", "", ToolKind::Command, false));
+        assert_eq!(d.handle_key(kc('A')), DialogOut::Stay);
     }
 
     #[test]

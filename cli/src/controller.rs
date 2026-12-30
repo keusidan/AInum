@@ -471,12 +471,23 @@ impl Controller {
                         kind: prep.kind,
                         outside: prep.outside,
                         secret: prep.secret,
+                        always: crate::saved_rules::for_call(tool, prep.kind, &prep.subjects, prep.outside, prep.secret),
                     })
                     .await
                 {
                     Approval::Yes => Ok(()),
                     Approval::Always => {
                         self.perms.approved.insert(tool.to_string());
+                        Ok(())
+                    }
+                    Approval::Saved => {
+                        let always = crate::saved_rules::for_call(tool, prep.kind, &prep.subjects, prep.outside, prep.secret);
+                        if let Some(always) = always {
+                            match crate::saved_rules::save(&self.paths.settings_file(), &always, &mut self.perms) {
+                                Ok(said) => self.ui.notice(Level::Info, &said),
+                                Err(e) => self.ui.notice(Level::Warn, &format!("could not save the approval: {e:#}")),
+                            }
+                        }
                         Ok(())
                     }
                     Approval::No(why) => Err(match why {
@@ -1675,8 +1686,9 @@ impl Controller {
                 kind: ToolKind::Write,
                 outside: ask.iter().any(|i| planned[*i].3.outside),
                 secret: false,
+                always: None,
             };
-            if matches!(self.approve(req).await, Approval::Yes | Approval::Always) {
+            if matches!(self.approve(req).await, Approval::Yes | Approval::Always | Approval::Saved) {
                 allowed.extend(ask);
             }
         }
