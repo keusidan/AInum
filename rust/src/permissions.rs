@@ -421,7 +421,8 @@ mod tests {
     fn a_line_given_to_a_shell_that_cannot_be_read_asks_when_a_deny_rule_is_set() {
         let s = state(PermissionMode::Yolo, &[], &["run_command(rm *)"]);
         assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("sh -c 'echo $(date)'"), false, false), Decision::Ask(_)));
-        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("sh -c 'ls -la'"), false, false), Decision::Allow);
+        // double quotes: `cmd` on Windows reads them as `sh` does, single quotes it does not
+        assert_eq!(s.decide("run_command", ToolKind::Command, &cmd("sh -c \"ls -la\""), false, false), Decision::Allow);
         assert!(matches!(s.decide("run_command", ToolKind::Command, &cmd("bash -c 'echo $(rm x)'"), false, false), Decision::Deny(_)));
     }
 
