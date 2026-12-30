@@ -759,7 +759,7 @@ pub(crate) async fn session_approvals(reg: &Arc<Registry>, params: &Value) -> Re
     Ok(json!({"tools": session_approved(reg, &id, None).await?}))
 }
 
-/// `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (every one when left out) ask again.
+/// `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (every one when left out or empty) ask again.
 pub(crate) async fn session_revoke(reg: &Arc<Registry>, params: &Value) -> Result<Value, RpcError> {
     let id = session_param(params)?;
     let tools = match params.get("tools") {

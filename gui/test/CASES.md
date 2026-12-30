@@ -637,7 +637,7 @@ What differs when the app runs in a browser (Host.web): no device model, no app 
 | WEB-004 | Wide | The history sidebar has no モデル管理 |
 | WEB-005 | モデル設定 | No ローカル tile; the wide pane opens on オンライン共通 |
 | WEB-006 | 上級設定 | アップデート is one row 「ブラウザ版は、開くたびに最新版を読み込みます」 with the version; no update switches and no ダウンロード group |
-| WEB-007 | The settings search | Rows the browser does not show (アップデート, ローカル, ダウンロード) are never found (「同時接続数」 finds nothing); the rest is (「添付の数」) |
+| WEB-007 | The settings search | Rows the browser does not show (アップデート, ローカル, ダウンロード, and 診断 and ルール, which only chats on the command line have) are never found (「同時接続数」 finds nothing); the rest is (「添付の数」) |
 | WEB-008 | A model choice (使うモデル) | No device model is offered |
 | WEB-009 | チャットと作業 → コマンド実行 | 「Android と PC（Windows・macOS・Linux）で使えます」 and no switches |
 

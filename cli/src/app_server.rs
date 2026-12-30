@@ -75,7 +75,7 @@
 //!   cannot be resolved). Nothing is written for a session without a file. [BUSY] while a turn runs.
 //! * `session/approvals` `{sessionId}` → `{tools}`: the tools the user said not to ask about again in
 //!   the session (`acceptForSession`), sorted; none for a session that is not loaded. [BUSY] while a turn runs.
-//! * `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (all, when left out) ask again.
+//! * `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (all, when left out or empty) ask again.
 //! * `commands/list` `{cwd?}` → `{commands: [{name, description, kind}]}`: `/init` and `/memory` (`builtin`)
 //!   and the custom commands of the project and the user (`custom`)
 //! * `commands/expand` `{name, args?, cwd?}` → `{input}`: the message `/name args` sends

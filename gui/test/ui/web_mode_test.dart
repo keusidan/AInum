@@ -91,7 +91,11 @@ void main() {
 
   test('WEB-007 the settings search leaves out what the browser version does not show', () {
     final hidden = settingsIndex.where((e) => !settingsEntryOnWeb(e)).map((e) => e.sectionId).toSet();
-    expect(hidden, {'adv.update', 'models.local', 'adv.limits'});
+    // the rows of chats on the command line too (診断 in 情報, ルール in コマンド): the browser keeps its own loop
+    expect(hidden, {'adv.update', 'models.local', 'adv.limits', 'adv.about', 'chat.commands'});
+    expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '診断'), isFalse);
+    expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == 'バージョン'), isTrue);
+    expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '毎回確認する'), isTrue);
     expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '更新を確認'), isFalse);
     expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '同時接続数'), isFalse);
     expect(settingsIndex.where(settingsEntryOnWeb).any((e) => e.title == '添付の数'), isTrue);
