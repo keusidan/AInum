@@ -4,7 +4,7 @@ import 'package:arce_ai_base/ai.dart' show CliSettings;
 
 /// One setting the app shows and the command line keeps under its own key of `settings.toml`.
 class CliSharedKey {
-  const CliSharedKey(this.app, this.path, this.cliDefault, {this.toApp, this.toCli});
+  const CliSharedKey(this.app, this.path, this.cliDefault, {this.toApp, this.toCli, this.appFallback = false});
 
   /// The field of the app's settings (its JSON name).
   final String app;
@@ -20,6 +20,11 @@ class CliSharedKey {
 
   /// The app's value as the command line's (null: the same value; a null result removes the key).
   final Object? Function(Object? app)? toCli;
+
+  /// The command line itself falls back to the app's copy in the table `gui` while its own key is missing
+  /// (keys added after the first move): reading does the same, and the next write moves the value into the
+  /// command line's key.
+  final bool appFallback;
 
   String get dotted => path.join('.');
 
@@ -101,6 +106,10 @@ abstract final class CliShared {
     const CliSharedKey('httpRequestMaxRedirects', ['permissions', 'http_max_redirects'], 5),
     const CliSharedKey('httpRequestTimeoutSeconds', ['permissions', 'http_timeout_secs'], 30),
     const CliSharedKey('httpRequestMaxResponseChars', ['permissions', 'http_max_response_chars'], 20000),
+    // model-written titles and the model-based agent choice (the command line falls back to the table `gui`)
+    const CliSharedKey('autoTitle', ['title', 'auto'], true, appFallback: true),
+    const CliSharedKey('titleModel', ['title', 'model'], '', appFallback: true),
+    const CliSharedKey('aiAgentSelection', ['agent_auto'], true, appFallback: true),
     // which secrets the model may not use
     CliSharedKey(
       'secretsOffForModel',
@@ -118,9 +127,14 @@ abstract final class CliShared {
   /// have), and whether it said it ([present]).
   static Map<String, Object?> read(CliSettings doc, {Set<String>? present}) {
     final out = <String, Object?>{};
+    final gui = doc.gui;
     for (final k in keys) {
       final raw = doc.valueAt(k.path);
       if (raw != null) present?.add(k.app);
+      if (raw == null && k.appFallback && gui != null && gui.containsKey(k.app)) {
+        out[k.app] = gui[k.app];
+        continue;
+      }
       out[k.app] = k.appOf(raw ?? k.cliDefault);
     }
     final developers = doc.valueAt(const ['coding', 'developers']);
@@ -138,6 +152,12 @@ abstract final class CliShared {
     final after = Map<String, Object?>.of(before);
     for (final k in keys) {
       final wanted = app[k.app];
+      // a value still read from the app's copy goes into the command line's key, as the copy is not written again
+      if (k.appFallback && doc.valueAt(k.path) == null && !same(k.cliOf(wanted), k.cliDefault)) {
+        doc.setAt(k.path, k.cliOf(wanted));
+        after[k.app] = wanted;
+        continue;
+      }
       if (same(wanted, before[k.app])) continue;
       doc.setAt(k.path, k.cliOf(wanted));
       after[k.app] = wanted;

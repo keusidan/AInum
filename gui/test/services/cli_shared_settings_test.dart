@@ -151,4 +151,41 @@ void main() {
     final again = await SettingsStore.load(cliSettings: source, commandLineChats: true);
     expect(again.value.searchEnabled, isFalse);
   });
+
+  group('SettingsStore with the chats on the command line: titles and the agent choice', () {
+    setUp(() => SharedPreferences.setMockInitialValues({'settings.cli.migrated': true, 'settings.cli.shared.migrated': true}));
+
+    test('SET-113 タイトルを考える・タイトルのモデル・AI が役割を選ぶ are kept in the command line\'s own keys', () async {
+      final source = _Source('[title]\nauto = false\nmodel = "p|m"\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.value.autoTitle, isFalse);
+      expect(store.value.titleModel, 'p|m');
+      expect(store.value.aiAgentSelection, isTrue, reason: 'the command line default');
+      await store.update((s) => s.copyWith(autoTitle: true, aiAgentSelection: false, titleModel: ''));
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueAt(const ['title', 'auto']), isTrue);
+      expect(doc.valueAt(const ['title', 'model']), '');
+      expect(doc.valueOf('agent_auto'), isFalse);
+      for (final key in ['autoTitle', 'titleModel', 'aiAgentSelection']) {
+        expect(doc.gui?.containsKey(key), isFalse, reason: '$key is not kept twice');
+      }
+    });
+
+    test('SET-114 a title or agent choice kept only in the app\'s table is still read, and moves into the command line\'s key', () async {
+      final source = _Source('[gui]\nautoTitle = false\ntitleModel = "a|x"\nmaxTokens = 10\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.value.autoTitle, isFalse, reason: 'the app\'s copy, as the command line reads it too');
+      expect(store.value.titleModel, 'a|x');
+      expect(store.value.aiAgentSelection, isTrue);
+      await store.update((s) => s.copyWith(maxTokens: 11));
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueAt(const ['title', 'auto']), isFalse, reason: 'moved with the next write');
+      expect(doc.valueAt(const ['title', 'model']), 'a|x');
+      expect(doc.valueOf('agent_auto'), isNull, reason: 'the default is not written');
+      expect(doc.gui?.containsKey('autoTitle'), isFalse);
+      final again = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(again.value.autoTitle, isFalse);
+      expect(again.value.titleModel, 'a|x');
+    });
+  });
 }
