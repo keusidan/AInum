@@ -395,7 +395,10 @@ mod tests {
 
     #[test]
     fn a_page_is_opened_at_its_address_and_the_blocks_of_a_reply_can_be_previewed() {
-        assert_eq!(address(Some(Path::new("/tmp/a b.html")), None), "file:///tmp/a%20b.html");
+        // an absolute path of this system (a Unix path is not one on Windows)
+        let page = std::env::temp_dir().join("a b.html");
+        let url = address(Some(&page), None);
+        assert!(url.starts_with("file:///") && url.ends_with("/a%20b.html"), "{url}");
         assert_eq!(address(Some(Path::new("/tmp/a.html")), Some("http://127.0.0.1:8000/")), "http://127.0.0.1:8000/");
         let md = "See:\n```html\n<p>a</p>\n```\n```js\nx()\n```\n```\n<svg width='1'/>\n```\n```\n<!DOCTYPE html><b>b</b>\n```";
         let blocks = page_blocks(md);
