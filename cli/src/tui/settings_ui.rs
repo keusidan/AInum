@@ -33,9 +33,23 @@ pub struct SettingsOverlay {
     pub scope: Scope,
 }
 
+/// The "category" that holds every row, for a search over all of them.
+const ALL: usize = usize::MAX;
+
 fn category_picker() -> ListPicker<usize> {
     let items: Vec<Item<usize>> = CATEGORIES.iter().enumerate().map(|(i, (name, sub))| Item::new(i, *name).detail(*sub)).collect();
-    ListPicker::new("Settings", FilterMode::OnSlash, items).hint("Enter open · / filter · Esc close")
+    ListPicker::new("Settings", FilterMode::OnSlash, items).hint("Enter open · / search all settings · Esc close")
+}
+
+/// The rows of category [cat], or of every category for [ALL].
+fn rows_in(cat: usize) -> Vec<usize> {
+    if cat == ALL { (0..ROWS.len()).collect() } else { rows_of(cat) }
+}
+
+/// Whether a row holds a value that can be put back to its default (not a row that opens a screen or shows
+/// information).
+fn resettable(r: &Row) -> bool {
+    !r.key.is_empty() && !matches!(r.kind, Kind::Info(_) | Kind::OpenModel | Kind::OpenProviders | Kind::OpenPermissions)
 }
 
 /// The current value of a row.
@@ -88,7 +102,7 @@ fn info_text(kind: InfoKind, ctx: &Ctx) -> String {
 }
 
 fn row_items(cat: usize, scope: Scope, ctx: &Ctx) -> Vec<Item<usize>> {
-    rows_of(cat)
+    rows_in(cat)
         .into_iter()
         .map(|i| {
             let r = &ROWS[i];
@@ -111,13 +125,16 @@ fn row_items(cat: usize, scope: Scope, ctx: &Ctx) -> Vec<Item<usize>> {
                     }
                 }
             }
-            it.search(r.key)
+            if cat == ALL {
+                it = it.badge(CATEGORIES[r.category].0, Token::Faint);
+            }
+            it.search(format!("{} {}", r.key, CATEGORIES[r.category].0))
         })
         .collect()
 }
 
 fn rows_hint(scope: Scope) -> String {
-    format!("Enter change · Tab save to [{}] · / filter · ● not default · * from next start · Esc back", scope.label())
+    format!("Enter change · d default · Tab save to [{}] · / filter · ● not default · * from next start · Esc back", scope.label())
 }
 
 impl SettingsOverlay {
@@ -140,7 +157,8 @@ impl SettingsOverlay {
     }
 
     fn rows_title(&self, cat: usize) -> String {
-        format!("Settings · {} · save to: {}", CATEGORIES[cat].0, self.scope.label())
+        let name = if cat == ALL { "All" } else { CATEGORIES[cat].0 };
+        format!("Settings · {name} · save to: {}", self.scope.label())
     }
 
     pub fn paste(&mut self, s: &str) {
@@ -170,6 +188,14 @@ impl SettingsOverlay {
     pub fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Out {
         let scope = self.scope;
         match &mut self.state {
+            // `/` searches every row of every category at once
+            State::Categories(_) if key.code == KeyCode::Char('/') && key.modifiers.is_empty() => {
+                self.open_category(ALL, ctx);
+                if let State::Rows { picker, .. } = &mut self.state {
+                    picker.handle_key(key);
+                }
+                Out::stay()
+            }
             State::Categories(p) => match p.handle_key(key) {
                 PickerKey::Close => Out::close(),
                 PickerKey::Select => {
@@ -212,12 +238,37 @@ impl SettingsOverlay {
                             };
                             self.activate(i, ctx)
                         }
+                        KeyCode::Char('d') if k.modifiers.is_empty() => {
+                            let Some(i) = (match &self.state {
+                                State::Rows { picker, .. } => picker.selected().map(|it| it.value),
+                                _ => None,
+                            }) else {
+                                return Out::stay();
+                            };
+                            self.reset(i, ctx)
+                        }
                         _ => Out::stay(),
                     },
                     _ => Out::stay(),
                 }
             }
         }
+    }
+
+    /// `d` on a row: the setting is taken out of the file of the scope, so the next file down (or the default)
+    /// applies. The effect carries no value (null) for that.
+    fn reset(&mut self, i: usize, ctx: &Ctx) -> Out {
+        let r = &ROWS[i];
+        if !resettable(r) {
+            return Out::message("This row has no value to reset");
+        }
+        if ctx.busy && r.key == "mode" {
+            return Out::message("The mode cannot be changed while a reply is running");
+        }
+        if let Err(e) = check_scope(r.key, self.scope, ctx.snap.trusted) {
+            return Out::message(e.to_string());
+        }
+        Out::effect(Effect::SetSetting { key: r.key.to_string(), value: Value::Null, scope: self.scope })
     }
 
     /// Enter on a row: toggle, cycle, start an edit, or open another screen.
@@ -541,6 +592,73 @@ mod tests {
             pick(&mut o, ctx, "Approval mode");
             let out = o.handle_key(key(KeyCode::Enter), ctx);
             assert!(out.effects.is_empty() && out.message.is_some());
+        });
+    }
+
+    #[test]
+    fn slash_on_the_categories_searches_every_row() {
+        let snap = Snapshot::default();
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::new();
+            o.handle_key(key(KeyCode::Char('/')), ctx);
+            assert_eq!(o.category(), Some(ALL));
+            for c in "timeout".chars() {
+                o.handle_key(key(KeyCode::Char(c)), ctx);
+            }
+            let State::Rows { picker, .. } = &o.state else { panic!() };
+            let found: Vec<&str> = picker.items().iter().map(|i| i.label.as_str()).collect();
+            assert!(picker.len() > 3, "rows of several categories: {found:?}");
+            assert!(picker.selected().unwrap().badges.iter().any(|(b, _)| b == "Models"), "each row names its category");
+            // Enter keeps the filter and edits the row it is on; Esc twice goes back to the categories
+            o.handle_key(key(KeyCode::Enter), ctx);
+            o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(o.is_editing());
+            o.handle_key(key(KeyCode::Esc), ctx);
+            o.handle_key(key(KeyCode::Esc), ctx);
+            o.handle_key(key(KeyCode::Esc), ctx);
+            assert_eq!(o.category(), None);
+        });
+    }
+
+    #[test]
+    fn d_puts_a_row_back_to_its_default_in_the_chosen_file() {
+        let snap = Snapshot { trusted: false, ..Snapshot::default() };
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(2, ctx);
+            pick(&mut o, ctx, "Render Markdown");
+            let out = o.handle_key(key(KeyCode::Char('d')), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "ui.markdown".into(), value: Value::Null, scope: Scope::User }]);
+            // a row that opens a screen has nothing to reset
+            let mut o = SettingsOverlay::at(0, ctx);
+            pick(&mut o, ctx, "Model");
+            let out = o.handle_key(key(KeyCode::Char('d')), ctx);
+            assert!(out.effects.is_empty() && out.message.is_some());
+            // the project's file of an untrusted folder is refused as for a change
+            let mut o = SettingsOverlay::at(1, ctx);
+            o.handle_key(key(KeyCode::Tab), ctx);
+            pick(&mut o, ctx, "HTTP confirmation");
+            let out = o.handle_key(key(KeyCode::Char('d')), ctx);
+            assert!(out.effects.is_empty() && out.message.unwrap().contains("trust"));
+        });
+    }
+
+    #[test]
+    fn the_title_and_agent_rows_show_the_value_in_effect_and_stay_in_the_users_file() {
+        let mut snap = Snapshot { trusted: true, ..Snapshot::default() };
+        snap.listed.auto_title = false;
+        run(&snap, false, |ctx| {
+            let mut o = SettingsOverlay::at(3, ctx);
+            let State::Rows { picker, .. } = &o.state else { panic!() };
+            let row = picker.items().iter().find(|i| i.label == "Model-written session names").unwrap();
+            assert_eq!(row.detail, "off");
+            assert!(row.badges.iter().any(|(b, _)| b == "●"));
+            pick(&mut o, ctx, "Model-written session names");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert_eq!(out.effects, vec![Effect::SetSetting { key: "title.auto".into(), value: json!(true), scope: Scope::User }]);
+            o.handle_key(key(KeyCode::Tab), ctx);
+            pick(&mut o, ctx, "Model-written session names");
+            let out = o.handle_key(key(KeyCode::Enter), ctx);
+            assert!(out.effects.is_empty() && out.message.unwrap().contains("user settings file"));
         });
     }
 

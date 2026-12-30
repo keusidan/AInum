@@ -88,6 +88,8 @@ pub enum Effect {
         max_output: Option<u64>,
     },
     LoadSessions,
+    /// delete a saved session (its file and folder) for good, then list the sessions again
+    DeleteSession(String),
     LoadFiles,
     SetMouse(bool),
     /// read the sharing state again

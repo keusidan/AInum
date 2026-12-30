@@ -622,14 +622,7 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                     print!("{}", session::to_markdown(&s.title, &s.history));
                 }
                 SessionsCmd::Rm { id } => {
-                    if !crate::secrets::valid_id(id) {
-                        bail!("invalid id");
-                    }
-                    std::fs::remove_file(dir.join(format!("{id}.jsonl"))).with_context(|| format!("no session {id}"))?;
-                    let sub = dir.join(id);
-                    if sub.is_dir() {
-                        std::fs::remove_dir_all(sub)?;
-                    }
+                    remove_session(&dir, id)?;
                     println!("{} Removed", green("✓"));
                 }
             }
@@ -644,6 +637,19 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
         Command::Search { action } => manage::search(action, &paths, &cwd)?,
         Command::Doctor { ping } => doctor(&paths, &cwd, *ping).await?,
         Command::AppServer => crate::app_server::serve(paths).await?,
+    }
+    Ok(())
+}
+
+/// Deletes the saved session [id] of [dir] for good: its file and its folder (pages, files).
+pub(crate) fn remove_session(dir: &std::path::Path, id: &str) -> Result<()> {
+    if !crate::secrets::valid_id(id) {
+        bail!("invalid id");
+    }
+    std::fs::remove_file(dir.join(format!("{id}.jsonl"))).with_context(|| format!("no session {id}"))?;
+    let sub = dir.join(id);
+    if sub.is_dir() {
+        std::fs::remove_dir_all(sub)?;
     }
     Ok(())
 }

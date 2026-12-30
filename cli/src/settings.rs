@@ -386,6 +386,8 @@ pub struct GuiChoices {
     pub disabled_providers: Vec<String>,
     /// `hiddenModels`: `provider|model` the app does not list (一覧に出す off)
     pub hidden_models: Vec<String>,
+    /// `hideUnusableModels`: models marked unusable for this key are left out of the lists (使えないものを隠す)
+    pub hide_unusable: bool,
 }
 
 impl Default for GuiChoices {
@@ -397,6 +399,7 @@ impl Default for GuiChoices {
             flex_timeout_secs: 900,
             disabled_providers: vec![],
             hidden_models: vec![],
+            hide_unusable: false,
         }
     }
 }
@@ -416,6 +419,9 @@ impl GuiChoices {
         }
         if let Some(v) = own("/agent_auto").or_else(|| gui.get("aiAgentSelection")).and_then(Value::as_bool) {
             out.ai_agent_selection = v;
+        }
+        if let Some(v) = gui.get("hideUnusableModels").and_then(Value::as_bool) {
+            out.hide_unusable = v;
         }
         if let Some(v) = gui.get("flexTimeoutSeconds").and_then(Value::as_u64) {
             out.flex_timeout_secs = v.clamp(60, 3600);

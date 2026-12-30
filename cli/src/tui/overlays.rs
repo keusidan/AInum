@@ -92,7 +92,7 @@ pub enum Overlay {
     Settings(SettingsOverlay),
     Permissions(ListPicker<PermRow>),
     Status(ListPicker<()>),
-    Sessions(ListPicker<String>),
+    Sessions(SessionsOverlay),
     Share(ShareOverlay),
 }
 
@@ -148,15 +148,7 @@ impl Overlay {
                 _ => Out::stay(),
             },
             Overlay::Share(s) => s.handle_key(key, ctx),
-            Overlay::Sessions(p) => match p.handle_key(key) {
-                PickerKey::Close => Out::close(),
-                PickerKey::Select => match p.selected().map(|i| i.value.clone()) {
-                    Some(_) if ctx.busy => Out::message("Cannot switch while a reply is running"),
-                    Some(id) => Out { close: true, effects: vec![Effect::Resume(id)], ..Out::default() },
-                    None => Out::stay(),
-                },
-                _ => Out::stay(),
-            },
+            Overlay::Sessions(p) => p.handle_key(key, ctx),
         }
     }
 
@@ -184,10 +176,7 @@ impl Overlay {
                 p.select_index(at);
             }
             Overlay::Status(p) => p.set_items(status_rows(ctx.snap)),
-            Overlay::Sessions(p) => {
-                p.set_items(session_rows(ctx.sessions));
-                p.empty = if ctx.sessions.is_none() { "Loading…".into() } else { "No sessions".into() };
-            }
+            Overlay::Sessions(p) => p.refresh(ctx),
             Overlay::Share(p) => p.refresh(ctx.share),
             _ => {}
         }
@@ -365,7 +354,12 @@ pub enum ModelRow {
 
 pub struct ModelOverlay {
     pub picker: ListPicker<ModelRow>,
+    /// Models marked unavailable are left out (Ctrl+X switches; it starts as the app's 使えないものを隠す).
+    pub hide_unusable: bool,
 }
+
+const MODEL_HINT: &str =
+    "Type to filter · Enter this run only · Ctrl+S save as default · Ctrl+R refetch the lists · Ctrl+X hide/show unavailable · Esc";
 
 /// `128000` → `128k`.
 pub fn tokens(n: u64) -> String {
@@ -378,8 +372,14 @@ pub fn tokens(n: u64) -> String {
     }
 }
 
-/// Every model that can be chosen, recent first: `provider|model`, with what is known about it.
+/// Every model that can be chosen, recent first: `provider|model`, with what is known about it. Models the app's
+/// setting hides when this key cannot use them (使えないものを隠す) are left out.
 pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
+    model_rows_with(ctx, ctx.snap.listed.hide_unusable)
+}
+
+/// [model_rows], leaving out the models marked unavailable ([hide_unusable]) or showing them last, greyed.
+pub fn model_rows_with(ctx: &Ctx, hide_unusable: bool) -> Vec<Item<ModelRow>> {
     struct M {
         r: String,
         context: u64,
@@ -444,10 +444,15 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
             }
         }
     }
+    // what `ainum providers check` found: unavailable models go last, or are not shown (the one in use stays)
+    let blocked = |r: &str| ctx.snap.marks.get(r).filter(|m| !m.usable);
+    if hide_unusable {
+        all.retain(|m| m.r == ctx.snap.model || blocked(&m.r).is_none());
+    }
     // recent first, then the order of the providers
     let rank = |r: &str| ctx.snap.recent_models.iter().position(|x| x == r).unwrap_or(usize::MAX);
     let mut order: Vec<usize> = (0..all.len()).collect();
-    order.sort_by_key(|i| (rank(&all[*i].r), *i));
+    order.sort_by_key(|i| (blocked(&all[*i].r).is_some(), rank(&all[*i].r), *i));
     let mut items = vec![];
     for i in order {
         let m = &all[i];
@@ -465,10 +470,36 @@ pub fn model_rows(ctx: &Ctx) -> Vec<Item<ModelRow>> {
         if m.fetched {
             it = it.badge("fetched", Token::Faint);
         }
+        let guessed;
+        let traits = match ctx.snap.traits.get(&m.r) {
+            Some(t) => t,
+            None => {
+                // a model of a fetched list: what its name says
+                let id = m.r.split_once('|').map_or("", |(_, id)| id);
+                let images = crate::provider::ModelConfig { id: id.to_string(), ..Default::default() }.supports_images();
+                guessed = super::bridge::ModelTraits { images, native_tools: true, thinking: false };
+                &guessed
+            }
+        };
+        if traits.images {
+            it = it.badge("image", Token::Green);
+        }
+        if !traits.native_tools {
+            it = it.badge("text tools", Token::Amber);
+        }
+        if traits.thinking {
+            it = it.badge("thinking", Token::Accent);
+        }
+        if let Some(mark) = blocked(&m.r) {
+            it = it.badge("unavailable", Token::Red).dim(true);
+            if !mark.reason.is_empty() {
+                it = it.detail(truncate(&mark.reason, 60));
+            }
+        }
         if !m.has_key {
             it = it.badge("no key · Enter to set", Token::Amber).dim(true);
         }
-        if m.context > 0 {
+        if m.context > 0 && blocked(&m.r).is_none() {
             it = it.detail(format!("context {}", tokens(m.context)));
         }
         items.push(it);
@@ -484,17 +515,17 @@ fn is_split_gateway(ctx: &Ctx, id: &str) -> bool {
 
 impl ModelOverlay {
     pub fn new(ctx: &Ctx) -> ModelOverlay {
-        let mut picker = ListPicker::new("Model", FilterMode::Always, model_rows(ctx))
-            .hint("Type to filter · Enter this run only · Ctrl+S save as default · Ctrl+R refetch the lists · Esc");
+        let hide_unusable = ctx.snap.listed.hide_unusable;
+        let mut picker = ListPicker::new("Model", FilterMode::Always, model_rows_with(ctx, hide_unusable)).hint(MODEL_HINT);
         picker.empty = "No models (+ Add a provider)".into();
         if let Some((p, m)) = ctx.snap.model.split_once('|') {
             picker.select_label(&format!("{p}/{m}"));
         }
-        ModelOverlay { picker }
+        ModelOverlay { picker, hide_unusable }
     }
 
     fn refresh(&mut self, ctx: &Ctx) {
-        self.picker.set_items(model_rows(ctx));
+        self.picker.set_items(model_rows_with(ctx, self.hide_unusable));
     }
 
     fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Out {
@@ -509,6 +540,11 @@ impl ModelOverlay {
         match self.picker.handle_key(key) {
             PickerKey::Other(k) if action_char(&k) == Some('r') && k.modifiers.contains(KeyModifiers::CONTROL) => {
                 Out { effects: vec![Effect::RefetchModelLists], message: Some("Fetching the model lists…".into()), ..Out::default() }
+            }
+            PickerKey::Other(k) if action_char(&k) == Some('x') && k.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.hide_unusable = !self.hide_unusable;
+                self.refresh(ctx);
+                Out::message(if self.hide_unusable { "Unavailable models are hidden" } else { "Unavailable models are shown" })
             }
             PickerKey::Close => Out::close(),
             PickerKey::Select => match self.picker.selected().map(|i| i.value.clone()) {
@@ -630,21 +666,113 @@ pub fn status(snap: &Snapshot) -> Overlay {
 // ---- sessions -----------------------------------------------------------------------------------
 
 pub fn session_rows(list: Option<&[session::Info]>) -> Vec<Item<String>> {
+    session_rows_with(list, "", &HashMap::new())
+}
+
+/// [session_rows] where the sessions in [hits] (id → the line of a message that holds [query]) also match
+/// [query], and show that line.
+pub fn session_rows_with(list: Option<&[session::Info]>, query: &str, hits: &HashMap<String, String>) -> Vec<Item<String>> {
     list.unwrap_or_default()
         .iter()
         .map(|i| {
             let title = if i.title.is_empty() { "(untitled)".to_string() } else { i.title.clone() };
-            Item::new(i.id.clone(), title)
-                .detail(format!("{} messages · {}", i.messages, i.created.chars().take(16).collect::<String>()))
-                .search(format!("{} {} {}", i.id, i.cwd, i.model))
+            let found = hits.get(&i.id);
+            let detail = match found {
+                Some(line) if !line.is_empty() => format!("“{}”", truncate(line, 50)),
+                _ => format!("{} messages · {}", i.messages, i.created.chars().take(16).collect::<String>()),
+            };
+            let words = if found.is_some() { query } else { "" };
+            Item::new(i.id.clone(), title).detail(detail).search(format!("{} {} {} {words}", i.id, i.cwd, i.model))
         })
         .collect()
 }
 
+const SESSIONS_HINT: &str = "Type to filter (titles and messages) · Enter open · Ctrl+D delete · Esc";
+
+/// The saved sessions: open one, search their messages, or delete one.
+pub struct SessionsOverlay {
+    pub picker: ListPicker<String>,
+    /// The sessions folder, read for the words of the messages.
+    dir: std::path::PathBuf,
+    /// The filter the message hits were found for, and the hits (id → the line found).
+    hits: (String, HashMap<String, String>),
+    /// A session waiting for `y` to be deleted.
+    confirm: Option<String>,
+}
+
 pub fn sessions(list: Option<&[session::Info]>) -> Overlay {
-    let mut p = ListPicker::new("Sessions", FilterMode::Always, session_rows(list)).hint("Type to filter · Enter open · Esc");
-    p.empty = if list.is_none() { "Loading…".into() } else { "No sessions".into() };
-    Overlay::Sessions(p)
+    let mut picker = ListPicker::new("Sessions", FilterMode::Always, session_rows(list)).hint(SESSIONS_HINT);
+    picker.empty = if list.is_none() { "Loading…".into() } else { "No sessions".into() };
+    Overlay::Sessions(SessionsOverlay { picker, dir: std::path::PathBuf::new(), hits: (String::new(), HashMap::new()), confirm: None })
+}
+
+impl SessionsOverlay {
+    fn rows(&self, ctx: &Ctx) -> Vec<Item<String>> {
+        session_rows_with(ctx.sessions, &self.hits.0, &self.hits.1)
+    }
+
+    pub fn refresh(&mut self, ctx: &Ctx) {
+        self.dir = ctx.snap.data_dir.join("sessions");
+        let at = self.picker.selected_index();
+        self.picker.set_items(self.rows(ctx));
+        self.picker.select_index(at);
+        self.picker.empty = if ctx.sessions.is_none() { "Loading…".into() } else { "No sessions".into() };
+    }
+
+    pub fn paste(&mut self, s: &str) {
+        self.picker.paste(s);
+    }
+
+    /// The filter changed: the messages are searched for it (two characters or more), and the rows show where.
+    fn search_messages(&mut self, ctx: &Ctx) {
+        let query = self.picker.filter_text().trim().to_string();
+        if query == self.hits.0 {
+            return;
+        }
+        let hits = if query.chars().count() >= 2 && !self.dir.as_os_str().is_empty() {
+            session::search(&self.dir, &query).into_iter().map(|(i, line)| (i.id, line)).collect()
+        } else {
+            HashMap::new()
+        };
+        self.hits = (query, hits);
+        self.picker.set_items(self.rows(ctx));
+    }
+
+    pub fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Out {
+        if let Some(id) = self.confirm.take() {
+            self.picker.hint = SESSIONS_HINT.into();
+            if key.code == KeyCode::Char('y') && key.modifiers.is_empty() {
+                return Out { effects: vec![Effect::DeleteSession(id)], message: Some("Deleting the session…".into()), ..Out::default() };
+            }
+            return Out::message("Not deleted");
+        }
+        if key.code == KeyCode::Char('d') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            let Some((id, label)) = self.picker.selected().map(|i| (i.value.clone(), i.label.clone())) else { return Out::stay() };
+            if id == ctx.snap.session_id {
+                return Out::message("This is the session in use: start another one first (/new)");
+            }
+            self.picker.hint = format!("Delete “{}” for good? y delete · any other key keeps it", truncate(&label, 40));
+            self.confirm = Some(id);
+            return Out::stay();
+        }
+        let out = match self.picker.handle_key(key) {
+            PickerKey::Close => Out::close(),
+            PickerKey::Select => match self.picker.selected().map(|i| i.value.clone()) {
+                Some(_) if ctx.busy => Out::message("Cannot switch while a reply is running"),
+                Some(id) => Out { close: true, effects: vec![Effect::Resume(id)], ..Out::default() },
+                None => Out::stay(),
+            },
+            _ => Out::stay(),
+        };
+        if !out.close {
+            self.search_messages(ctx);
+        }
+        out
+    }
+
+    pub fn draw(&mut self, f: &mut Frame, area: Rect, styles: &Styles) {
+        self.picker.draw(f, area, styles)
+    }
 }
 
 // ---- sharing ------------------------------------------------------------------------------------
@@ -734,6 +862,45 @@ mod tests {
         assert!(or.dim && or.badges.iter().any(|(b, _)| b.contains("no key")));
         assert_eq!(or.value, ModelRow::Setup("or".into()));
         assert!(rows[0].badges.iter().any(|(b, _)| b == "recent"));
+    }
+
+    #[test]
+    fn model_rows_show_what_a_model_can_do_and_unavailable_ones_last_or_hidden() {
+        use crate::cli::marks::Mark;
+        use crate::tui::bridge::ModelTraits;
+        let mut s = snap();
+        s.providers[1].has_key = true;
+        s.providers[1].models.push(ModelInfo { id: "gone".into(), name: String::new(), context: 0, max_output: 0 });
+        s.traits.insert("local|llama".into(), ModelTraits { images: true, native_tools: false, thinking: true });
+        s.traits.insert("or|deepseek/chat".into(), ModelTraits { images: false, native_tools: true, thinking: false });
+        s.marks.insert("or|deepseek/chat".into(), Mark { usable: false, reason: "No allowance on the free tier".into(), at: 0 });
+        s.marks.insert("or|gone".into(), Mark { usable: true, reason: String::new(), at: 0 });
+        let rows = with_ctx(&s, false, model_rows);
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["demo/arce-demo", "local/llama", "or/gone", "or/deepseek/chat", "+ Add a provider…"], "unavailable last");
+        let has = |i: usize, b: &str| rows[i].badges.iter().any(|(x, _)| x == b);
+        assert!(has(1, "image") && has(1, "text tools") && has(1, "thinking"));
+        assert!(!has(2, "unavailable") && !has(2, "image"), "a usable mark shows nothing; no traits: guessed from the name");
+        assert!(has(3, "unavailable") && rows[3].dim);
+        assert_eq!(rows[3].detail, "No allowance on the free tier");
+        // Ctrl+X hides them, and shows them again
+        with_ctx(&s, false, |ctx| {
+            let mut m = ModelOverlay::new(ctx);
+            assert_eq!(m.picker.len(), 5);
+            let out = m.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL), ctx);
+            assert!(out.message.unwrap().contains("hidden"));
+            assert_eq!(m.picker.len(), 4);
+            m.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL), ctx);
+            assert_eq!(m.picker.len(), 5);
+        });
+        // the app's 使えないものを隠す starts hidden, but the model in use stays
+        s.listed.hide_unusable = true;
+        s.model = "or|deepseek/chat".into();
+        let rows = with_ctx(&s, false, model_rows);
+        assert!(rows.iter().any(|r| r.label == "or/deepseek/chat"));
+        s.model = "local|llama".into();
+        let rows = with_ctx(&s, false, model_rows);
+        assert!(!rows.iter().any(|r| r.label == "or/deepseek/chat"));
     }
 
     #[test]
@@ -868,6 +1035,51 @@ mod tests {
         for k in ["Enter", "Esc", "Ctrl+C", "Ctrl+P", "Ctrl+L", "Shift+Tab", "Ctrl+B", "PgUp", "?"] {
             assert!(all.contains(k), "{k}");
         }
+    }
+
+    #[test]
+    fn sessions_are_found_by_the_words_of_their_messages_and_deleted_after_a_yes() {
+        use crate::llm::Message;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("sessions");
+        let mut a = session::Session::create_with_id(&folder, "s-a", dir.path(), "p|m").unwrap();
+        a.set_title("Rust question").unwrap();
+        a.push(Message::user("how do lifetimes work with closures")).unwrap();
+        let mut b = session::Session::create_with_id(&folder, "s-b", dir.path(), "p|m").unwrap();
+        b.set_title("Cooking").unwrap();
+        b.push(Message::user("a recipe for curry")).unwrap();
+        let list = session::list(&folder);
+        let s = Snapshot { data_dir: dir.path().to_path_buf(), session_id: b.id.clone(), ..Snapshot::default() };
+        let probes = HashMap::new();
+        let remote = RemoteModels::new();
+        let share = NotConnected.state();
+        let ctx = Ctx { snap: &s, busy: false, probes: &probes, remote: &remote, sessions: Some(&list), share: &share };
+        let mut o = sessions(Some(&list));
+        o.refresh(&ctx);
+        let Overlay::Sessions(p) = &mut o else { panic!() };
+        for c in "closures".chars() {
+            p.handle_key(key(KeyCode::Char(c)), &ctx);
+        }
+        assert_eq!(p.picker.len(), 1, "found by a word of a message, not of the title");
+        let row = p.picker.selected().unwrap();
+        assert_eq!(row.label, "Rust question");
+        assert!(row.detail.contains("lifetimes"), "{}", row.detail);
+        // Ctrl+D asks first; any key but y keeps it
+        let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+        assert!(p.handle_key(ctrl_d, &ctx).effects.is_empty());
+        assert!(p.picker.hint.contains("y delete"));
+        assert_eq!(p.handle_key(key(KeyCode::Char('n')), &ctx).message.as_deref(), Some("Not deleted"));
+        p.handle_key(ctrl_d, &ctx);
+        assert_eq!(p.handle_key(key(KeyCode::Char('y')), &ctx).effects, vec![Effect::DeleteSession(a.id.clone())]);
+        crate::cli::remove_session(&folder, &a.id).unwrap();
+        assert_eq!(session::list(&folder).len(), 1);
+        assert!(crate::cli::remove_session(&folder, "../x").is_err());
+        // the session in use is not deleted
+        for _ in 0.."closures".len() {
+            p.handle_key(key(KeyCode::Backspace), &ctx);
+        }
+        p.picker.select_label("Cooking");
+        assert!(p.handle_key(ctrl_d, &ctx).message.unwrap().contains("in use"));
     }
 
     #[test]

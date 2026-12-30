@@ -6,6 +6,7 @@
 //! * [`Job`]s go to the worker, one at a time; each ends with a fresh [`Snapshot`] of everything the
 //!   screen shows about the controller, so the screen never reads the controller itself.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
@@ -289,6 +290,17 @@ pub struct ProviderInfo {
     pub models: Vec<ModelInfo>,
 }
 
+/// What the model list shows of a model besides its name (from the settings, or guessed from its name).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelTraits {
+    /// It takes images.
+    pub images: bool,
+    /// Tools go as function calls (false: in the text form).
+    pub native_tools: bool,
+    /// Thinking is asked for in one of the known forms.
+    pub thinking: bool,
+}
+
 /// What the screen knows of the controller. Plain data: nothing secret (no key values).
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -325,6 +337,10 @@ pub struct Snapshot {
     pub custom_commands: Vec<(String, String)>,
     /// The app's choices of which providers and models are offered (有効 / 一覧に出す).
     pub listed: settings::GuiChoices,
+    /// What each configured model (`provider|model`) can do, for the model list's badges.
+    pub traits: HashMap<String, ModelTraits>,
+    /// What `ainum providers check` found of each model (`provider|model`), while it is believed.
+    pub marks: HashMap<String, crate::cli::marks::Mark>,
 }
 
 impl Default for Snapshot {
@@ -360,6 +376,8 @@ impl Default for Snapshot {
             recent_models: vec![],
             custom_commands: vec![],
             listed: settings::GuiChoices::default(),
+            traits: HashMap::new(),
+            marks: HashMap::new(),
         }
     }
 }
@@ -469,6 +487,27 @@ impl Snapshot {
             recent_models: load_recent(&recent_file(c)),
             custom_commands: crate::app::custom_commands(&c.paths, &c.root).into_iter().map(|(n, _, d)| (n, d)).collect(),
             listed: c.gui.clone(),
+            traits: c
+                .providers()
+                .iter()
+                .flat_map(|p| {
+                    p.models.iter().map(|m| {
+                        let traits = ModelTraits {
+                            images: m.supports_images(),
+                            native_tools: p.uses_native_tools_for(&m.id),
+                            thinking: m.thinking.format != crate::provider::ThinkingFormat::None,
+                        };
+                        (format!("{}|{}", p.id, m.id), traits)
+                    })
+                })
+                .collect(),
+            marks: crate::cli::marks::load(
+                &crate::cli::marks::file(&c.paths),
+                crate::cli::marks::now_ms(),
+                crate::cli::marks::trust_days(&c.paths),
+            )
+            .into_iter()
+            .collect(),
         }
     }
 }
@@ -636,6 +675,9 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
         Scope::Project => crate::settings::project_settings_file(&c.root),
     };
     check_scope(key, scope, trusted)?;
+    if value.is_null() {
+        return reset_setting(c, key, scope, &file);
+    }
     if settings::is_share_key(key) {
         settings::set_share_value(&c.paths, key, value.clone())?;
         return Ok(format!("{key} = {value} (written to the user settings file)"));
@@ -658,6 +700,26 @@ pub fn apply_setting(c: &mut Controller, key: &str, value: Value, scope: Scope) 
         return Ok(format!("{key} = {value} (written to the {} settings. Colors change from the next start)", scope.label()));
     }
     Ok(format!("{key} = {value} (written to the {} settings)", scope.label()))
+}
+
+/// [apply_setting] with no value: [key] is taken out of [file] (a sharing setting: out of the user's file), so the
+/// next file down, or the default, applies.
+fn reset_setting(c: &mut Controller, key: &str, scope: Scope, file: &std::path::Path) -> anyhow::Result<String> {
+    if settings::is_share_key(key) {
+        settings::unset_path(&c.paths.settings_file(), key)?;
+        return Ok(format!("{key} is back to its default (removed from the user settings file)"));
+    }
+    settings::unset_path(file, key)?;
+    if !settings::is_cli_only(key) {
+        let loaded = settings::load(&c.paths, &c.cwd)?;
+        let now = settings::get_value(&loaded.settings, key).unwrap_or(Value::Null);
+        c.settings = settings::set_json(&c.settings, key, now)?;
+        c.reload_extras();
+        if key == "mode" {
+            c.perms.mode = c.settings.mode;
+        }
+    }
+    Ok(format!("{key} was removed from the {} settings file", scope.label()))
 }
 
 /// Refuses a write the trust rules do not allow: an untrusted project's file may not set what the
@@ -720,6 +782,39 @@ mod tests {
         }
         assert!(check_scope("tone", Scope::Project, false).is_ok());
         assert!(check_scope("ui.tui", Scope::Project, false).is_ok());
+        for key in ["title.auto", "title.model", "agent_auto", "search.order"] {
+            assert!(check_scope(key, Scope::Project, true).is_err(), "{key} is read from the user's file only");
+            assert!(check_scope(key, Scope::User, false).is_ok(), "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_value_takes_the_key_out_of_the_file_and_the_next_one_down_applies() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::settings::Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.settings_file(), "tone = \"user\"\n[limits]\nmax_tool_rounds = 9\n[share]\ncap_concurrency = 2\n").unwrap();
+        let proj = dir.path().join("proj");
+        std::fs::create_dir_all(proj.join(".ainum")).unwrap();
+        std::fs::write(proj.join(".ainum/settings.toml"), "tone = \"project\"\n").unwrap();
+        let opt = crate::app::Options { cwd: Some(proj.clone()), no_session: true, ..Default::default() };
+        let mut c = crate::app::build_with(
+            paths.clone(),
+            &opt,
+            |_| -> std::sync::Arc<dyn Ui> { std::sync::Arc::new(crate::ui::JsonUi::new(false)) },
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!((c.settings.tone.as_str(), c.settings.limits.max_tool_rounds), ("project", 9));
+        apply_setting(&mut c, "limits.max_tool_rounds", Value::Null, Scope::User).unwrap();
+        assert_eq!(c.settings.limits.max_tool_rounds, Settings::default().limits.max_tool_rounds, "back to the default");
+        apply_setting(&mut c, "tone", Value::Null, Scope::Project).unwrap();
+        assert_eq!(c.settings.tone, "user", "the user's file applies again");
+        apply_setting(&mut c, "share.cap_concurrency", Value::Null, Scope::User).unwrap();
+        let text = std::fs::read_to_string(paths.settings_file()).unwrap();
+        assert!(!text.contains("max_tool_rounds") && !text.contains("cap_concurrency") && text.contains("tone"), "{text}");
+        assert!(!std::fs::read_to_string(proj.join(".ainum/settings.toml")).unwrap().contains("tone"));
     }
 
     #[test]

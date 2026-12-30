@@ -363,6 +363,21 @@ impl Runner {
                     let _ = tx.send(AppEvent::Sessions(crate::session::list(&dir)));
                 });
             }
+            Effect::DeleteSession(id) => {
+                let dir = self.paths.sessions_dir();
+                let tx = self.tx.clone();
+                tokio::task::spawn_blocking(move || {
+                    match crate::cli::remove_session(&dir, &id) {
+                        Ok(()) => {
+                            let _ = tx.send(AppEvent::System(format!("Deleted session {id}")));
+                        }
+                        Err(err) => {
+                            let _ = tx.send(AppEvent::Ui(UiEvent::Notice(Level::Error, format!("{err:#}"))));
+                        }
+                    }
+                    let _ = tx.send(AppEvent::Sessions(crate::session::list(&dir)));
+                });
+            }
             Effect::LoadFiles => {
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
