@@ -640,6 +640,25 @@ void main() {
       expect(ToolActivity.fromJson(a[0].toJson()).detail, a[0].detail);
     });
 
+    test('COMP-055 a turn runs in the conversation\'s folder, with the folders it added; the folder and its trust are asked of the command line', () async {
+      final c = chat(id: 'abc', options: const CliTurnOptions(cwd: '/home/me/project', addDirs: ['/home/me/shared']));
+      unawaited(c.send('look'));
+      await _settle();
+      final params = server.callsOf('turn/start').single['params'] as Map;
+      expect(params['cwd'], '/home/me/project');
+      expect(params['addDirs'], ['/home/me/shared']);
+      server.event('abc', 't1', 'turn/completed', {'status': 'completed', 'meter': {}});
+      await _settle();
+      server.methods['folder/info'] = (p) => {'cwd': '/home/me/project', 'root': '/home/me/project', 'trusted': false, 'projectSettings': true};
+      server.methods['folder/trust'] = (p) => {'root': '/home/me/project', 'trusted': p['trusted']};
+      final info = await client.folderInfo(sessionId: 'abc');
+      expect(info.cwd, '/home/me/project');
+      expect(info.projectSettings, isTrue);
+      expect(await client.trustFolder('/home/me/project/src', trusted: true), '/home/me/project');
+      expect(server.callsOf('folder/info').single['params'], {'sessionId': 'abc'});
+      expect(server.callsOf('folder/trust').single['params'], {'cwd': '/home/me/project/src', 'trusted': true});
+    });
+
     test('compaction runs on the command line', () async {
       final ended = <String>[];
       final c = chat(id: 'abc', ended: ended);

@@ -319,6 +319,8 @@ struct TurnRequest {
     thinking: Option<bool>,
     /// what the tools may do without asking in this turn (`permissionMode`); left out, the settings say
     permission_mode: Option<settings::PermissionMode>,
+    /// folders besides [Self::cwd] the tools may use without asking in this turn (`addDirs`)
+    add_dirs: Vec<PathBuf>,
     cwd: PathBuf,
     /// the model `turn/started` names when the reply ends before choosing one
     shown_model: String,
@@ -435,6 +437,19 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
         Some(_) => return Err(bad("cwd must be a text")),
     };
     let cwd = working_folder(paths, &session, cwd)?;
+    let add_dirs = match params.get("addDirs") {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(items)) => {
+            let mut out = vec![];
+            for d in items {
+                let Some(d) = d.as_str() else { return Err(bad("addDirs must be a list of folders")) };
+                let p = cwd.join(d).canonicalize().ok().filter(|p| p.is_dir()).ok_or_else(|| bad(format!("{d} is not a folder")))?;
+                out.push(p);
+            }
+            out
+        }
+        Some(_) => return Err(bad("addDirs must be a list of folders")),
+    };
     // the model must resolve against the settings the turn will run with
     let loaded = settings::load(paths, &cwd).map_err(|e| RpcError::new(crate::app_server::INVALID_SETTINGS, format!("{e:#}")))?;
     let shown_model = model.clone().unwrap_or_else(|| loaded.settings.model.clone());
@@ -444,7 +459,7 @@ fn read_request(paths: &Paths, params: &Value) -> Result<TurnRequest, RpcError> 
             return Err(bad(format!("provider {pid} does not exist")));
         }
     }
-    Ok(TurnRequest { session, mode, input, images, model, keep_model, agent, thinking, permission_mode, cwd, shown_model })
+    Ok(TurnRequest { session, mode, input, images, model, keep_model, agent, thinking, permission_mode, add_dirs, cwd, shown_model })
 }
 
 /// `turn/start`: lets the turn in, answers `{turnId}` and runs it on its own task.
@@ -477,6 +492,10 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                 if let Some(m) = req.permission_mode {
                     c.set_mode(m);
                 }
+                let saved_roots = c.perms.roots.clone();
+                for d in &req.add_dirs {
+                    let _ = c.add_dir(d);
+                }
                 if let Some(m) = &req.model {
                     c.settings.model = m.clone();
                 }
@@ -496,6 +515,7 @@ async fn run_turn(reg: Arc<Registry>, peer: Arc<Peer>, handler: Arc<Handler>, re
                 let outcome = c.start(start, run.cancel.clone()).await;
                 (c.settings.model, c.settings.agent, c.settings.thinking) = saved;
                 c.set_mode(saved_mode);
+                c.perms.roots = saved_roots;
                 c.keep_model = None;
                 c.ui = Arc::new(QuietUi);
                 c.steer = Steer::default();

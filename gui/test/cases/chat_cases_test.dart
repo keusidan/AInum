@@ -1424,6 +1424,13 @@ void main() {
       expect(await app.workingFolderFiles('src'), isEmpty);
     });
 
+    testWidgets('COMP-055 the app\'s own loop has no 「フォルダー」 (it works in the workspace only)', (tester) async {
+      final app = await _app(tester);
+      expect(find.byKey(const ValueKey('tool-folder')), findsNothing);
+      expect(app.canChooseFolder, isFalse);
+      expect(app.cliWorkingFolder, isNull);
+    });
+
     testWidgets('COMP-052 /new starts a new conversation', (tester) async {
       final app = await _app(tester);
       app.chat.restore(_conversation(1));

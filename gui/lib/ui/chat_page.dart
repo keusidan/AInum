@@ -20,6 +20,7 @@ import '../services/slash_commands.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
 import 'chat_widgets.dart';
+import 'folder_sheet.dart';
 import 'greeting.dart';
 import 'history_page.dart' show saveConversationsMarkdown;
 import 'provider_widgets.dart' show pickChatModel;
@@ -422,6 +423,20 @@ class _ChatPageState extends State<ChatPage> {
           }
         },
       ),
+      // the folder of the conversation: a PC whose chats run on the command line (a phone keeps the workspace)
+      if (app.canChooseFolder)
+        _ToolText(
+          key: const ValueKey('tool-folder'),
+          label: 'フォルダー',
+          value: app.conversationFolder == null ? 'ワークスペース' : folderName(app.conversationFolder!),
+          valueOn: app.conversationFolder != null,
+          maxWidth: 220,
+          tooltip: 'この会話の作業フォルダー: ${app.cliWorkingFolder ?? ''}',
+          onTap: () async {
+            await showFolderSheet(context, app);
+            if (mounted) setState(() {});
+          },
+        ),
       // only the command line knows these modes: the app's own loop (iOS, the browser) has its own switches
       if (app.cliTurns != null)
         _ToolText(

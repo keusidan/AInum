@@ -50,12 +50,13 @@
 //! Turns (protocol 3; see [crate::turns]). The server reads the next message while a turn runs, so
 //! replies may come out of order; the methods above are still answered in the order they came.
 //!
-//! * `turn/start` `{sessionId, input, images?, model?, agent?, mode?, permissionMode?, cwd?}` → `{turnId}` at once; the
+//! * `turn/start` `{sessionId, input, images?, model?, agent?, mode?, permissionMode?, cwd?, addDirs?}` → `{turnId}`; the
 //!   turn follows as notifications. `images` are `data:` URLs, `model` is `provider/model` (or
 //!   `provider|model`), `agent` an agent id or `auto`, `mode` `send` (the default), `regenerate` (the
 //!   last reply dropped and written again) or `continue` (the last reply continued); `input` is not
 //!   used by the last two. `permissionMode` (`ask`, `auto-edit`, `plan` or `yolo`) is what the tools
-//!   may do without asking in this turn, as `--mode` says (left out: the settings' `mode`). A session without a file gets one, as the command line starts a session.
+//!   may do without asking in this turn, as `--mode` says (left out: the settings' `mode`).
+//!   `addDirs` are folders besides `cwd` the tools may use without asking in this turn (as `--add-dir`). A session without a file gets one, as the command line starts a session.
 //!   [BUSY] when a turn already runs in the session; invalid params for a model whose provider does
 //!   not exist.
 //! * `turn/interrupt` `{sessionId}` → `{interrupted}`; the turn ends with status `interrupted`
@@ -80,6 +81,9 @@
 //! * `commands/expand` `{name, args?, cwd?}` → `{input}`: the message `/name args` sends
 //! * `memory/add` `{text, cwd?}` → `{path}`: `- text` added to AGENTS.md at the project root (as `/memory`)
 //! * `files/list` `{cwd?, query?, limit?}` → `{files, truncated}`: the files a message can name as `@path`
+//! * `folder/info` `{cwd?, sessionId?}` → `{cwd, root, trusted, projectSettings}`: a folder (or the one a
+//!   session works in) and its project
+//! * `folder/trust` `{cwd, trusted}` → `{root, trusted}`: trusts the folder's project, or stops (as `ainum trust`)
 //! * `doctor` `{ping?, cwd?}` → `{checks: [{level, text}]}`: what `ainum doctor` (with `--ping`) checks, one
 //!   entry a line; `level` is `ok`, `warn`, `error` or `info`.
 //!
@@ -289,6 +293,8 @@ impl Handler {
             "commands/expand" => commands_expand(&self.paths, params),
             "memory/add" => memory_add(params),
             "files/list" => files_list(params),
+            "folder/info" => self.folder_info(params),
+            "folder/trust" => self.folder_trust(params),
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         }
     }
@@ -343,6 +349,50 @@ impl Handler {
         let deleted = session_files::delete(&self.paths.sessions_dir(), &id).map_err(session_error)?;
         self.seen().sessions.remove(&id);
         Ok(json!({"deleted": deleted}))
+    }
+
+    /// `folder/info` `{cwd?, sessionId?}` → `{cwd, root, trusted, projectSettings}`: the folder (the one named, or
+    /// the one the session's file says it works in; `cwd` null when that is not a folder), its project root,
+    /// whether the root is trusted (`ainum trust`), and whether the project has its own `.ainum/settings.toml`.
+    fn folder_info(&self, params: &Value) -> Result<Value, RpcError> {
+        let named = match params.get("cwd") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(folder_param(params)?),
+        };
+        let folder = match named {
+            Some(f) => Some(f),
+            None => match params.get("sessionId") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(id)) if crate::session::valid_id(id) => {
+                    crate::session::Session::meta_cwd(&self.paths.sessions_dir(), id)
+                        .and_then(|d| std::path::PathBuf::from(d).canonicalize().ok())
+                        .filter(|p| p.is_dir())
+                }
+                Some(_) => return Err(RpcError::new(INVALID_PARAMS, "sessionId must be a session id")),
+            },
+        };
+        let Some(folder) = folder else {
+            return Ok(json!({"cwd": null, "root": null, "trusted": false, "projectSettings": false}));
+        };
+        let root = crate::settings::project_root(&folder);
+        Ok(json!({
+            "cwd": folder.display().to_string(),
+            "root": root.display().to_string(),
+            "trusted": crate::settings::is_trusted(&self.paths, &root),
+            "projectSettings": crate::settings::project_settings_file(&root).is_file(),
+        }))
+    }
+
+    /// `folder/trust` `{cwd, trusted}` → `{root, trusted}`: trusts the project of the folder (or stops), as
+    /// `ainum trust [--off]` does; a trusted project's `.ainum/settings.toml` is read whole.
+    fn folder_trust(&self, params: &Value) -> Result<Value, RpcError> {
+        if !matches!(params.get("cwd"), Some(Value::String(_))) {
+            return Err(RpcError::new(INVALID_PARAMS, "cwd must be a folder"));
+        }
+        let on = params.get("trusted").and_then(Value::as_bool).unwrap_or(true);
+        let root = crate::settings::project_root(&folder_param(params)?);
+        crate::settings::trust(&self.paths, &root, on).map_err(|e| RpcError::new(IO_ERROR, format!("{e:#}")))?;
+        Ok(json!({"root": root.display().to_string(), "trusted": on}))
     }
 
     fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
@@ -1282,5 +1332,32 @@ mod tests {
         let r = call(&h, "files/list", json!({"cwd": cwd, "query": "src/", "limit": 1}));
         assert_eq!(r["result"]["files"], json!(["src/deep/readme_notes.txt"]));
         assert_eq!(r["result"]["truncated"], true);
+    }
+
+    #[test]
+    fn a_folder_and_its_project_are_told_and_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = handler(dir.path());
+        let project = dir.path().join("p");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::create_dir_all(project.join(".ainum")).unwrap();
+        std::fs::write(project.join(".ainum/settings.toml"), "").unwrap();
+        let src = project.join("src").canonicalize().unwrap().display().to_string();
+        let root = project.canonicalize().unwrap().display().to_string();
+        let info = call(&h, "folder/info", json!({"cwd": src}));
+        assert_eq!(info["result"], json!({"cwd": src, "root": root, "trusted": false, "projectSettings": true}));
+        let r = call(&h, "folder/trust", json!({"cwd": src, "trusted": true}));
+        assert_eq!(r["result"], json!({"root": root, "trusted": true}));
+        assert_eq!(call(&h, "folder/info", json!({"cwd": src}))["result"]["trusted"], true);
+        call(&h, "folder/trust", json!({"cwd": src, "trusted": false}));
+        assert_eq!(call(&h, "folder/info", json!({"cwd": src}))["result"]["trusted"], false);
+        // a session's own folder, from its file
+        let meta = json!({"t": "meta", "id": "s", "created": "x", "cwd": src, "model": "a|b"});
+        call(&h, "sessions/append", json!({"id": "s", "text": meta.to_string(), "baseRevision": null}));
+        assert_eq!(call(&h, "folder/info", json!({"sessionId": "s"}))["result"]["cwd"], src);
+        assert_eq!(call(&h, "folder/info", json!({"sessionId": "none"}))["result"]["cwd"], Value::Null);
+        assert_eq!(call(&h, "folder/trust", json!({}))["error"]["code"], INVALID_PARAMS);
+        assert_eq!(call(&h, "folder/info", json!({"cwd": "/no/such"}))["error"]["code"], INVALID_PARAMS);
     }
 }

@@ -1005,3 +1005,36 @@ async fn doctor_says_what_ainum_doctor_says() {
     let checks = r["result"]["checks"].as_array().unwrap().clone();
     assert_eq!(checks.last().unwrap()["level"], "error", "{checks:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_can_add_working_folders_for_that_turn() {
+    let other = tempfile::tempdir().unwrap();
+    std::fs::write(other.path().join("notes.txt"), "notes").unwrap();
+    let folder = other.path().canonicalize().unwrap();
+    let file = folder.join("notes.txt").display().to_string();
+    let m = model(vec![
+        tool_reply("read_file", json!({"path": file})),
+        text_reply("read it"),
+        tool_reply("read_file", json!({"path": file})),
+        text_reply("asked first"),
+    ])
+    .await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    assert_eq!(
+        c.call("turn/start", json!({"sessionId": "ad", "input": "x", "addDirs": ["/no/such/folder"]})).await["error"]["code"],
+        crate::app_server::INVALID_PARAMS
+    );
+    // with the folder added, reading in it does not ask
+    let turn = c.start(json!({"sessionId": "ad", "input": "read", "cwd": home.work(), "addDirs": [folder.display().to_string()]})).await;
+    let notes = c.turn(&turn).await;
+    assert!(!notes.iter().any(|n| n["method"] == "turn/approve"), "{notes:?}");
+    assert_eq!(completed(&notes)["params"]["status"], "completed");
+    // the next turn without it asks again: the folder was for that turn
+    let turn = c.start(json!({"sessionId": "ad", "input": "read again"})).await;
+    let ask = c.asked("turn/approve").await;
+    assert_eq!(ask["params"]["outside"], true);
+    c.answer(&ask, json!({"decision": "decline"})).await;
+    c.turn(&turn).await;
+}

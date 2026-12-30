@@ -117,6 +117,22 @@ class ActiveTurn {
   final bool compaction;
 }
 
+/// A folder the command line works in, and its project (`folder/info`).
+class CliFolder {
+  const CliFolder({this.cwd, this.root, this.trusted = false, this.projectSettings = false});
+
+  final String? cwd;
+
+  /// The project folder: the nearest one upwards with `.ainum/`, `.arce/` or `.git`.
+  final String? root;
+
+  /// Whether the project is trusted (`ainum trust`): its own `.ainum/settings.toml` is then read whole.
+  final bool trusted;
+
+  /// Whether the project has its own `.ainum/settings.toml`.
+  final bool projectSettings;
+}
+
 /// One line of `doctor`: [level] is `ok`, `warn`, `error` or `info` (a plain fact).
 class DoctorCheck {
   const DoctorCheck(this.level, this.text);
@@ -263,6 +279,7 @@ class AppServerClient {
     TurnMode mode = TurnMode.send,
     String? cwd,
     String? permissionMode,
+    List<String> addDirs = const [],
   }) async {
     final r = await call('turn/start', {
       'sessionId': sessionId,
@@ -279,6 +296,7 @@ class AppServerClient {
       },
       if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
       if (permissionMode != null && permissionMode.isNotEmpty) 'permissionMode': permissionMode,
+      if (addDirs.isNotEmpty) 'addDirs': addDirs,
     });
     final id = r is Map ? r['turnId'] : null;
     if (id is! String) throw AppServerException('turn/start: no turn id');
@@ -413,6 +431,25 @@ class AppServerClient {
   Future<List<String>> listFiles({String? cwd, String query = '', int limit = 20}) async {
     final r = await call('files/list', {if (cwd != null && cwd.isNotEmpty) 'cwd': cwd, if (query.isNotEmpty) 'query': query, 'limit': limit});
     return _texts(r is Map ? r['files'] : null);
+  }
+
+  /// `folder/info`: the folder [cwd] (or the one session [sessionId] works in) and its project: whether it is
+  /// trusted, whether it has its own settings. [CliFolder.cwd] is null when the session names no folder.
+  Future<CliFolder> folderInfo({String? cwd, String? sessionId}) async {
+    final r = await call('folder/info', {if (cwd != null && cwd.isNotEmpty) 'cwd': cwd, 'sessionId': ?sessionId});
+    final m = r is Map ? r : const {};
+    return CliFolder(
+      cwd: m['cwd'] is String ? m['cwd'] as String : null,
+      root: m['root'] is String ? m['root'] as String : null,
+      trusted: m['trusted'] == true,
+      projectSettings: m['projectSettings'] == true,
+    );
+  }
+
+  /// `folder/trust`: trusts the project of [cwd] (or stops, as `ainum trust --off`); the project's root.
+  Future<String> trustFolder(String cwd, {required bool trusted}) async {
+    final r = await call('folder/trust', {'cwd': cwd, 'trusted': trusted});
+    return r is Map && r['root'] is String ? r['root'] as String : cwd;
   }
 
   void _onLine(String line) {

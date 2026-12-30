@@ -295,13 +295,87 @@ class AppController extends ChangeNotifier {
       agent: agent.isEmpty ? null : agent,
       // the command line runs as a program of the app (also on Android, where only its commands run in
       // the Linux environment and see the folder as /workspace), so it gets the folder's real path
-      cwd: workspaceDirectory?.path,
+      cwd: session.folder ?? workspaceDirectory?.path,
       permissionMode: permissionMode,
+      addDirs: session.extraFolders,
     );
   }
 
   /// The folder the command line works in for the chat on the screen (null: the chats do not run on it).
-  String? get cliWorkingFolder => cliTurns == null ? null : workspaceDirectory?.path;
+  String? get cliWorkingFolder => cliTurns == null ? null : (_current.folder ?? workspaceDirectory?.path);
+
+  /// Whether the conversation's folder can be chosen: a PC whose chats run on the command line (a phone keeps
+  /// the workspace).
+  bool get canChooseFolder => cliTurns != null && Host.isDesktop;
+
+  /// The folder the conversation on the screen chose (null: the workspace).
+  String? get conversationFolder => _current.folder;
+
+  /// The folders the conversation on the screen added besides its own.
+  List<String> get extraFolders => _current.extraFolders;
+
+  /// The conversation on the screen works in [path] from its next turn on (null: the workspace again).
+  void setConversationFolder(String? path) {
+    _current.folder = path == null || path == workspaceDirectory?.path ? null : path;
+    notifyListeners();
+  }
+
+  /// Lets the tools of the conversation on the screen use [path] too, without asking (as `/add-dir`).
+  void addExtraFolder(String path) {
+    if (_current.extraFolders.contains(path)) return;
+    _current.extraFolders = [..._current.extraFolders, path];
+    notifyListeners();
+  }
+
+  /// Takes [path] out of the folders the conversation added.
+  void removeExtraFolder(String path) {
+    _current.extraFolders = [for (final f in _current.extraFolders) if (f != path) f];
+    notifyListeners();
+  }
+
+  /// The conversation on the screen's folder and its project (trusted or not), asked of the command line.
+  Future<CliFolder?> conversationFolderInfo() async {
+    final turns = cliTurns;
+    final folder = cliWorkingFolder;
+    if (turns == null || folder == null) return null;
+    return turns.client.folderInfo(cwd: folder);
+  }
+
+  /// Trusts the project of the conversation's folder (or stops): its own `.ainum/settings.toml` is then read
+  /// whole by the command line. The line to show.
+  Future<String> trustConversationFolder(bool trusted) async {
+    final turns = cliTurns;
+    final folder = cliWorkingFolder;
+    if (turns == null || folder == null) return '信頼できるフォルダーがありません';
+    try {
+      final root = await turns.client.trustFolder(folder, trusted: trusted);
+      return trusted ? '$root を信頼しました' : '$root を信頼しないようにしました';
+    } on AppServerException catch (e) {
+      return '変えられませんでした: ${e.message}';
+    }
+  }
+
+  /// The folder conversation [id] works in, as its session file says (PC): restored when it is opened again.
+  Future<void> _restoreFolder(_Session session, String id) async {
+    final turns = cliTurns;
+    if (turns == null || !Host.isDesktop) return;
+    try {
+      final info = await turns.client.folderInfo(sessionId: id);
+      final cwd = info.cwd;
+      if (session.id != id || cwd == null) return;
+      final workspace = workspaceDirectory;
+      String? real;
+      try {
+        real = workspace?.resolveSymbolicLinksSync();
+      } catch (_) {
+        real = workspace?.path;
+      }
+      session.folder = cwd == real || cwd == workspace?.path ? null : cwd;
+      notifyListeners();
+    } catch (_) {
+      // the workspace stands
+    }
+  }
 
   /// The files of the working folder of the chats on the command line that match [query] (for `@path`); none
   /// when the chats do not run on it (the app's own loop does not read `@path`).
@@ -1897,6 +1971,8 @@ class AppController extends ChangeNotifier {
     session.cacheKey = _Session.newCacheKey();
     session.titled = false;
     session.modelRef = null;
+    session.folder = null;
+    session.extraFolders = const [];
     (session.chat.engine as SessionEngine).setOverride(null);
     session.chat.clear();
     chat.show(session.chat);
@@ -1934,6 +2010,9 @@ class AppController extends ChangeNotifier {
     session.cacheKey = 'arce-$id';
     session.titled = true; // it has its title already
     _restoreSessionModel(session, id); // the model it was saved with
+    session.folder = null;
+    session.extraFolders = const [];
+    unawaited(_restoreFolder(session, id)); // the folder it works in
     chat.show(session.chat);
     goTo(AppPage.chat);
     notifyListeners();
@@ -2401,6 +2480,13 @@ class _Session {
   /// keep; null follows the app's active model. Saved with the conversation and restored when it
   /// is opened again.
   String? modelRef;
+
+  /// The folder the command line works in for this conversation (PC); null: the app's workspace. The
+  /// command line keeps it in the session file, where it is read again when the conversation is opened.
+  String? folder;
+
+  /// Folders besides [folder] the tools may use without asking in this conversation (PC, as `--add-dir`).
+  List<String> extraFolders = const [];
 }
 
 /// Stands in until the user adds a provider: a request would reach nobody, so it says so.
