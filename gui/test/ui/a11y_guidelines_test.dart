@@ -171,8 +171,9 @@ List<(String, String, double)> _pairs(ArceColors c) {
 }
 
 /// The other themes' pairs below 4.5:1 as of 2026-12-30, with the contrast they have (floored to 0.01). These are
-/// the themes' published colours; whether to change them is the user's call (agent-settings
-/// `docs/AInum/ui_review_options_*`), so the test only keeps them from getting worse.
+/// the themes' published colours, kept as published by the user's choice (2026-12-30): a theme looks like the
+/// original it is named after, and the default theme is the one held to 4.5:1. The test only keeps them from getting
+/// worse.
 const _knownLowContrast = <String, double>{
     'tokyonight/dark/faint/surface2': 4.08,
     'tokyonight/light/ink/surface2': 3.98,
