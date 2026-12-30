@@ -711,6 +711,47 @@ pub(crate) async fn session_context(reg: &Arc<Registry>, params: &Value) -> Resu
     Ok(context_of(&mut c, model.as_deref(), &input))
 }
 
+/// The tools the user said not to ask about again in session [id] (`acceptForSession`), sorted; empty
+/// when the session is not loaded. With [revoke], those (all of them when it is empty) are asked about
+/// again from the next call on. [BUSY] while a turn runs.
+async fn session_approved(reg: &Registry, id: &str, revoke: Option<&[String]>) -> Result<Vec<String>, RpcError> {
+    let slot = reg.slots().get(id).cloned();
+    let Some(slot) = slot else { return Ok(vec![]) };
+    let Ok(mut loaded) = slot.loaded.try_lock() else {
+        return Err(RpcError::new(BUSY, "a turn runs in this session"));
+    };
+    let Some(l) = loaded.as_mut() else { return Ok(vec![]) };
+    let approved = &mut l.c.perms.approved;
+    let mut out: Vec<String> = match revoke {
+        None => approved.iter().cloned().collect(),
+        Some([]) => approved.drain().collect(),
+        Some(tools) => tools.iter().filter(|t| approved.remove(*t)).cloned().collect(),
+    };
+    out.sort();
+    Ok(out)
+}
+
+/// `session/approvals` `{sessionId}` → `{tools}`: what the user said not to ask about again in the session.
+pub(crate) async fn session_approvals(reg: &Arc<Registry>, params: &Value) -> Result<Value, RpcError> {
+    let id = session_param(params)?;
+    Ok(json!({"tools": session_approved(reg, &id, None).await?}))
+}
+
+/// `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (every one when left out) ask again.
+pub(crate) async fn session_revoke(reg: &Arc<Registry>, params: &Value) -> Result<Value, RpcError> {
+    let id = session_param(params)?;
+    let tools = match params.get("tools") {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|t| t.as_str().map(str::to_string))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| bad("tools must be a list of texts"))?,
+        Some(_) => return Err(bad("tools must be a list of texts")),
+    };
+    Ok(json!({"revoked": session_approved(reg, &id, Some(&tools)).await?}))
+}
+
 #[cfg(test)]
 #[path = "turns_tests.rs"]
 mod tests;

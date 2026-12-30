@@ -1521,6 +1521,40 @@ class SettingsStore extends ChangeNotifier {
   String get cliPermissionMode => _cliMode;
   String _cliMode = 'ask';
 
+  /// The command line's rules of `[permissions]` (allow, ask, deny) as its file said them last.
+  CliRules get cliRules => _cliRules;
+  CliRules _cliRules = const CliRules();
+
+  /// Writes [rules] into the command line's `[permissions]` (the terminal reads the same); the error to show,
+  /// or null when they were written. A rule the command line cannot read is not written.
+  Future<String?> setCliRules(CliRules rules) async {
+    final file = _cliFile;
+    if (file == null || !commandLineChats) return 'コマンドラインの設定ファイルがありません';
+    final bad = CliRules.invalid([...rules.allow, ...rules.ask, ...rules.deny]);
+    if (bad != null) return '「$bad」はルールとして読めません（道具の名前か、道具の名前(パターン)）';
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final read = await file.read();
+        final doc = read == null ? CliSettings.empty() : CliSettings.parse(read.text);
+        rules.writeTo(doc);
+        await file.write(doc.encode());
+        _cliRules = rules;
+        // the 毎回確認する switch is the rule run_command in allow: it follows what was written
+        _takeCliPermissions(doc);
+        notifyListeners();
+        return null;
+      } on AppServerException catch (e) {
+        if (e.isConflict) continue;
+        return '保存できませんでした: ${e.message}';
+      } on CliSettingsFormatException catch (e) {
+        return '設定ファイルが読めないため、保存しませんでした: $e';
+      } catch (e) {
+        return '保存できませんでした: $e';
+      }
+    }
+    return '設定ファイルがほかで書き換えられているため、保存できませんでした。もう一度試してください';
+  }
+
   /// What the command line's file said of the settings it shares with the app ([CliShared]), in the app's
   /// words, when it was read or written last; null until it was read. A write changes a key there only when
   /// the app's value differs from it.
@@ -1686,6 +1720,7 @@ class SettingsStore extends ChangeNotifier {
     if (!commandLineChats) return;
     final read = CliPermissions.read(doc);
     _cliPermissions = read;
+    _cliRules = CliRules.read(doc);
     final mode = doc.valueOf('mode');
     _cliMode = mode is String && CliPermissionMode.values.contains(CliPermissionMode.normal(mode)) ? CliPermissionMode.normal(mode) : 'ask';
     _value = _value.copyWith(

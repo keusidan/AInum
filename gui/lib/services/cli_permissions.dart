@@ -188,3 +188,50 @@ abstract final class CliPermissionMode {
   /// The one after [mode].
   static String next(String mode) => values[(values.indexOf(normal(mode)) + 1) % values.length];
 }
+
+/// The command line's own rules of `[permissions]`: `allow` runs a tool without asking, `ask` always asks,
+/// `deny` never lets it run. A rule is `tool` or `tool(pattern)`, the pattern a glob over the command, the
+/// path or the host (`run_command(git status*)`, `write_file(src/**)`, `http_request(api.example.com)`). Deny
+/// wins over the others, ask over allow.
+class CliRules {
+  const CliRules({this.allow = const [], this.ask = const [], this.deny = const []});
+
+  final List<String> allow;
+  final List<String> ask;
+  final List<String> deny;
+
+  int get count => allow.length + ask.length + deny.length;
+
+  /// What [doc] says.
+  factory CliRules.read(CliSettings doc) {
+    final p = CliPermissions._map(doc.valueOf('permissions'));
+    return CliRules(allow: CliPermissions._list(p['allow']), ask: CliPermissions._list(p['ask']), deny: CliPermissions._list(p['deny']));
+  }
+
+  /// Writes these rules into [doc] (the rest of `[permissions]` kept).
+  void writeTo(CliSettings doc) {
+    doc
+      ..setAt(const ['permissions', 'allow'], allow)
+      ..setAt(const ['permissions', 'ask'], ask)
+      ..setAt(const ['permissions', 'deny'], deny);
+  }
+
+  /// The rules of [text], one to a line (empty lines and spaces around a rule left out).
+  static List<String> lines(String text) => [
+    for (final l in text.split('\n'))
+      if (l.trim().isNotEmpty) l.trim(),
+  ];
+
+  static final _rule = RegExp(r'^[A-Za-z0-9_.\-]+(\(.*\))?$');
+
+  /// The first rule of [rules] the command line cannot read (it would warn and leave it out), or null.
+  static String? invalid(List<String> rules) {
+    for (final r in rules) {
+      if (!_rule.hasMatch(r)) return r;
+    }
+    return null;
+  }
+
+  bool sameAs(CliRules other) =>
+      jsonEncode(allow) == jsonEncode(other.allow) && jsonEncode(ask) == jsonEncode(other.ask) && jsonEncode(deny) == jsonEncode(other.deny);
+}

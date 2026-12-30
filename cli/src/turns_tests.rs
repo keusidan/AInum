@@ -943,3 +943,37 @@ async fn a_turn_can_say_what_the_tools_may_do_without_asking() {
     assert!(names(&bodies[0]).contains(&"write_file".to_string()), "{:?}", names(&bodies[0]));
     assert!(!names(bodies.last().unwrap()).contains(&"write_file".to_string()), "plan mode offers no write_file");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approvals_for_a_session_are_listed_and_taken_back() {
+    let m = model(vec![
+        tool_reply("write_file", json!({"path": "a.txt", "content": "x"})),
+        text_reply("wrote a"),
+        tool_reply("write_file", json!({"path": "b.txt", "content": "y"})),
+        text_reply("asked again"),
+    ])
+    .await;
+    let home = Home::new(&m.url);
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg.clone(), home.paths());
+    // nothing loaded yet
+    assert_eq!(c.call("session/approvals", json!({"sessionId": "ap"})).await["result"], json!({"tools": []}));
+    let turn = c.start(json!({"sessionId": "ap", "input": "write a", "cwd": home.work()})).await;
+    let ask = c.asked("turn/approve").await;
+    c.answer(&ask, json!({"decision": "acceptForSession"})).await;
+    c.turn(&turn).await;
+    assert_eq!(c.call("session/approvals", json!({"sessionId": "ap"})).await["result"], json!({"tools": ["write_file"]}));
+    assert_eq!(c.call("session/revoke", json!({"sessionId": "ap", "tools": ["run_command"]})).await["result"], json!({"revoked": []}));
+    assert_eq!(c.call("session/revoke", json!({"sessionId": "ap"})).await["result"], json!({"revoked": ["write_file"]}));
+    assert_eq!(c.call("session/approvals", json!({"sessionId": "ap"})).await["result"], json!({"tools": []}));
+    // taken back: the next write asks again
+    let turn = c.start(json!({"sessionId": "ap", "input": "write b"})).await;
+    let ask = c.asked("turn/approve").await;
+    assert_eq!(ask["params"]["tool"], "write_file");
+    c.answer(&ask, json!({"decision": "decline"})).await;
+    c.turn(&turn).await;
+    assert_eq!(
+        c.call("session/revoke", json!({"sessionId": "ap", "tools": "x"})).await["error"]["code"],
+        crate::app_server::INVALID_PARAMS
+    );
+}

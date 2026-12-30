@@ -347,6 +347,25 @@ class AppServerClient {
     );
   }
 
+  /// `session/approvals`: the tools the user said not to ask about again in session [sessionId]
+  /// (「この会話では次から確認しない」); none when the command line has not loaded the session.
+  Future<List<String>> sessionApprovals(String sessionId) async {
+    final r = await call('session/approvals', {'sessionId': sessionId});
+    return _texts(r is Map ? r['tools'] : null);
+  }
+
+  /// `session/revoke`: [tools] (every one when null) ask again in session [sessionId]; the ones taken back.
+  Future<List<String>> revokeApprovals(String sessionId, [List<String>? tools]) async {
+    final r = await call('session/revoke', {'sessionId': sessionId, 'tools': ?tools});
+    return _texts(r is Map ? r['revoked'] : null);
+  }
+
+  static List<String> _texts(Object? list) => [
+    if (list is List)
+      for (final t in list)
+        if (t is String) t,
+  ];
+
   void _onLine(String line) {
     final trimmed = line.trim();
     if (trimmed.isEmpty) return;

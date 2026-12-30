@@ -344,6 +344,20 @@ class CliChatController extends ChatController {
     }
   }
 
+  /// The tools the user said not to ask about again in this conversation (「この会話では次から確認しない」).
+  Future<List<String>> approvedTools() async {
+    final session = sessionId();
+    if (session == null) return const [];
+    return _client.sessionApprovals(session);
+  }
+
+  /// [tools] (every one when null) ask again in this conversation from the next call on.
+  Future<void> revokeApproved([List<String>? tools]) async {
+    final session = sessionId();
+    if (session == null) return;
+    await _client.revokeApprovals(session, tools);
+  }
+
   /// Puts the texts queued with [interject] into the reply that runs: the command line reads them at its
   /// next break between two tools. Called when a tool starts, so the break is the one after it.
   void _steer() {

@@ -72,6 +72,9 @@
 //!   input, total, context, line}`: the tokens the next request would take, as `/context` counts them
 //!   (`context` is the model's window, 0 when unknown; `error` in place of the counts when the model
 //!   cannot be resolved). Nothing is written for a session without a file. [BUSY] while a turn runs.
+//! * `session/approvals` `{sessionId}` → `{tools}`: the tools the user said not to ask about again in
+//!   the session (`acceptForSession`), sorted; none for a session that is not loaded. [BUSY] while a turn runs.
+//! * `session/revoke` `{sessionId, tools?}` → `{revoked}`: those tools (all, when left out) ask again.
 //!
 //! A turn's notifications carry `sessionId` and `turnId`: `turn/started` `{model, agent}`, `turn/text`
 //! `{delta}`, `turn/reasoning` `{delta}`, `turn/reasoningEnd` `{secs}`, `turn/toolStart` `{name, summary}`,
@@ -551,7 +554,15 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn runs_apart(method: &str) -> bool {
     matches!(
         method,
-        "turn/start" | "turn/interrupt" | "turn/steer" | "turns/active" | "session/compact" | "session/undo" | "session/context"
+        "turn/start"
+            | "turn/interrupt"
+            | "turn/steer"
+            | "turns/active"
+            | "session/compact"
+            | "session/undo"
+            | "session/context"
+            | "session/approvals"
+            | "session/revoke"
     )
 }
 
@@ -642,6 +653,8 @@ impl Connection {
             "session/compact" => turns::session_compact(&self.registry, &self.peer, &self.handler, &params).await,
             "session/undo" => turns::session_undo(&self.registry, &self.peer, &self.handler, &params).await,
             "session/context" => turns::session_context(&self.registry, &params).await,
+            "session/approvals" => turns::session_approvals(&self.registry, &params).await,
+            "session/revoke" => turns::session_revoke(&self.registry, &params).await,
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         };
         let id = id?;

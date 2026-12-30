@@ -206,6 +206,7 @@ final List<SettingsSearchEntry> settingsIndex = [
   _row('chat.commands', 'ワークスペース', ['workspace', '/workspace', '空にする', '容量', 'フォルダ']),
   _row('chat.commands', '毎回確認する', ['confirm', '確認', '承認', '許可', 'サンドボックス', 'approval'], key: 'shellConfirm'),
   _row('chat.commands', '外部の後は確認', ['インジェクション', 'injection', '外部', '確認', '承認', '安全', 'セキュリティ'], key: 'shellConfirmAfterExternal'),
+  _row('chat.commands', 'ルール（許可・確認・拒否）', ['permissions', 'allow', 'ask', 'deny', 'rule', 'ルール', '許可', '拒否', '確認', '権限', '次から確認しない']),
   _row('chat.commands', 'コマンドの待ち時間', ['timeout', '秒', '待ち時間', 'タイムアウト'], key: 'shellTimeoutSeconds'),
   _row('chat.commands', '待ち時間の上限', ['timeout', 'タイムアウト', '最大', '秒'], key: 'shellMaxTimeoutSeconds', disclosure: 'chat.commands'),
   _row('chat.commands', '出力の上限', ['output', '出力', '文字数'], key: 'shellMaxOutputChars', disclosure: 'chat.commands'),

@@ -1,3 +1,4 @@
+import 'package:arce_ai/services/cli_permissions.dart';
 import 'package:arce_ai/services/cli_settings_file.dart';
 import 'package:arce_ai/services/cli_shared_settings.dart';
 import 'package:arce_ai/services/settings.dart';
@@ -35,6 +36,35 @@ void main() {
 
   group('SettingsStore with the chats on the command line', () {
     setUp(() => SharedPreferences.setMockInitialValues({'settings.cli.migrated': true, 'settings.cli.shared.migrated': true}));
+
+    test('SET-108 the rules (許可・確認・拒否) are the command line\'s [permissions], written there with the rest kept', () async {
+      final source = _Source('mode = "plan"\n[permissions]\nallow = ["read_file"]\ndeny = ["run_command(rm -rf*)"]\nhttp_max_redirects = 3\n[gui]\n');
+      final store = await SettingsStore.load(cliSettings: source, commandLineChats: true);
+      expect(store.cliRules.allow, ['read_file']);
+      expect(store.cliRules.ask, isEmpty);
+      expect(store.cliRules.deny, ['run_command(rm -rf*)']);
+      expect(store.cliPermissionMode, 'plan', reason: 'the file\'s mode is the chat bar\'s first choice');
+      expect(store.value.shellConfirm, isTrue);
+
+      // a rule the command line cannot read is not written
+      expect(await store.setCliRules(const CliRules(allow: ['run command'])), contains('run command'));
+      expect(CliSettings.parse(source.text!).valueAt(const ['permissions', 'allow']), ['read_file']);
+
+      final error = await store.setCliRules(const CliRules(
+        allow: ['read_file', 'run_command'],
+        ask: ['write_file(src/**)'],
+        deny: ['run_command(rm -rf*)', 'http_request(evil.example)'],
+      ));
+      expect(error, isNull);
+      final doc = CliSettings.parse(source.text!);
+      expect(doc.valueAt(const ['permissions', 'allow']), ['read_file', 'run_command']);
+      expect(doc.valueAt(const ['permissions', 'ask']), ['write_file(src/**)']);
+      expect(doc.valueAt(const ['permissions', 'deny']), ['run_command(rm -rf*)', 'http_request(evil.example)']);
+      expect(doc.valueAt(const ['permissions', 'http_max_redirects']), 3, reason: 'the rest of [permissions] is kept');
+      expect(doc.valueOf('mode'), 'plan');
+      expect(store.cliRules.ask, ['write_file(src/**)']);
+      expect(store.value.shellConfirm, isFalse, reason: 'run_command in allow: commands run without asking, as the switch says');
+    });
 
     test('SET-105 the settings the command line reads show its values, and a change goes into its own keys', () async {
       final source = _Source('effort = 0.3\n[search]\nenabled = false\n[coding]\ndevelopers = ["a|x", "b|y"]\n[gui]\nsearchEnabled = true\n');

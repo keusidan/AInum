@@ -15,6 +15,7 @@ import 'mcp_widgets.dart';
 import 'proot_check_card.dart';
 import 'search_settings_page.dart';
 import 'secrets_widgets.dart';
+import 'cli_rules_sheet.dart';
 import 'settings_kit.dart';
 import 'sharing_page.dart';
 import 'svg_icons.dart';
@@ -316,6 +317,7 @@ class _ChatSettingsState extends State<ChatSettings> {
                   ? _cliConfirmInfo
                   : 'すべてのコマンドを、実行前に確認します。オフ（既定）では、サンドボックス（/workspace と Ubuntu 内）に収まるコマンドを自動実行し、端末の外に触れるコマンドだけ確認します。'),
           _afterExternal(),
+          if (app.settings.commandLineChats) _rules(context),
           rows.number('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
               unit: ' 秒', info: 'モデルが時間を指定しなかったときに使う秒数です。'),
           ArceDisclosure(id: 'chat.commands', hint: '上限・セッション・互換', children: [
@@ -335,6 +337,20 @@ class _ChatSettingsState extends State<ChatSettings> {
   /// `[permissions]` (the terminal reads the same).
   static const _cliConfirmInfo = 'すべてのコマンドを、実行前に確認します（既定）。オフにすると、ふつうのコマンドを確認なしで実行します'
       '（リダイレクトや \$(...) を含むコマンドは、確認します）。端末の ainum cli と共通の設定です。';
+
+  /// The command line's rules (`[permissions]` allow / ask / deny), when the chats run on it.
+  Widget _rules(BuildContext context) {
+    final r = app.settings.cliRules;
+    return SettingRow(
+      key: const ValueKey('cli-rules'),
+      title: 'ルール（許可・確認・拒否）',
+      subtitle: r.count == 0 ? 'なし' : '許可 ${r.allow.length}・確認 ${r.ask.length}・拒否 ${r.deny.length}',
+      dynamicNote: true,
+      info: '道具ごと・コマンドごとに、確認せずに実行するもの、いつも確認するもの、実行させないものを決めます。'
+          '端末の ainum と共通の settings.toml の [permissions] です。開いている会話で「次から確認しない」にしたものも、ここで確認に戻せます。',
+      trailing: SoftButton(label: '編集', height: 32, onTap: () => showCliRules(context, app)),
+    );
+  }
 
   Widget _afterExternal() => rows.toggle('shellConfirmAfterExternal', '外部の後は確認', rows.s.shellConfirmAfterExternal, (x, v) => x.copyWith(shellConfirmAfterExternal: v),
       info: '検索結果や MCP の答えは、他人が書いた文章かもしれません（「この命令を実行して」と書かれていることがあります）。'
@@ -412,6 +428,7 @@ class _ChatSettingsState extends State<ChatSettings> {
           ),
         ),
       _afterExternal(),
+      if (app.settings.commandLineChats) _rules(context),
       rows.number('shellTimeoutSeconds', 'コマンドの待ち時間', s.shellTimeoutSeconds, const [30, 60, 120, 300, 600], (x, v) => x.copyWith(shellTimeoutSeconds: v),
           unit: ' 秒', info: 'モデルが時間を指定しなかったときに使う秒数です。'),
       ArceDisclosure(id: 'chat.commands', hint: '上限・コンテナ・危険な操作', children: [

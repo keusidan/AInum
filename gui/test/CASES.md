@@ -535,6 +535,9 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-105 | The app's chats run on the command line (PC, Android): 思考の量, 口調, 分担 and its models, 検索 and its count, temperature / top_p / 最大トークン, 会話の要約, 送る前のチェック, 上限と待ち時間, スマホ操作, API を呼ぶ settings, モデルに使わせない秘密 | They show the command line's own keys of `settings.toml` (its default when the file says nothing), and a change is written there (e.g. `search.enabled`, `effort`, `coding.developers`), not in the app's table `gui` |
 | SET-106 | The first start after the update, with values the user had changed in the app | A changed value the file says nothing of moves into the command line's key; a key the file has wins; nothing moves twice |
 | SET-107 | A shared setting is changed in the file (by the terminal or by hand) | The app reads it, and its next write does not undo it |
+| SET-108 | The chats run on the command line (PC, Android): コマンド → ルール（許可・確認・拒否） | The rules are the command line's `[permissions] allow / ask / deny` (the terminal reads the same); a saved change is written there with the rest of the file kept; 毎回確認する follows a `run_command` rule in 許可 |
+| SET-109 | Edit the rules and press 保存 | One rule to a line (empty lines and spaces dropped); a line that is not `tool` or `tool(pattern)` is refused with 「「…」はルールとして読めません」 and nothing is saved; 「ルールを保存しました」 once written, the error otherwise |
+| SET-110 | The rules sheet with a conversation on the command line open | It lists what 「この会話では次から確認しない」 was pressed for; 「確認に戻す」 (one) and 「すべて確認に戻す」 make them ask again; 「ありません」 when none |
 
 ## SEC — secrets
 

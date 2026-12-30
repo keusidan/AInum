@@ -591,6 +591,20 @@ void main() {
       await _settle();
     });
 
+    test('SET-110 the tools a conversation does not ask about again come from the command line, and go back to asking', () async {
+      server.methods['session/approvals'] = (p) => {'tools': ['write_file']};
+      server.methods['session/revoke'] = (p) => {'revoked': p['tools'] ?? ['write_file']};
+      final c = chat(id: 'abc');
+      expect(await c.approvedTools(), ['write_file']);
+      await c.revokeApproved(['write_file']);
+      await c.revokeApproved();
+      expect([for (final call in server.callsOf('session/revoke')) call['params']], [
+        {'sessionId': 'abc', 'tools': ['write_file']},
+        {'sessionId': 'abc'},
+      ]);
+      expect(await chat().approvedTools(), isEmpty, reason: 'a new conversation has none');
+    });
+
     test('compaction runs on the command line', () async {
       final ended = <String>[];
       final c = chat(id: 'abc', ended: ended);
