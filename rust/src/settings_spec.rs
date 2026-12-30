@@ -335,6 +335,13 @@ pub struct McpServer {
     pub enabled: bool,
     /// tools that never ask (names without the `mcp_<id>__` prefix)
     pub trusted_tools: Vec<String>,
+    /// With `url`: sent as `Authorization: Bearer <token>`. It may use `{{secret:ID}}`, or be `env:NAME` to
+    /// read the environment variable NAME; empty sends none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub token: String,
+    /// With `url`: extra headers sent with every request; values may use `{{secret:ID}}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -358,12 +365,32 @@ pub struct SearchSettings {
     /// a SearXNG instance (`https://…`); empty: the instant answers of DuckDuckGo
     pub searxng_url: String,
     pub max_results: usize,
+    /// Search services set up by the user, in the app's form (`id`, `name`, `url`, `method`, `body`,
+    /// `headers`, `resultsPath`, `titleField`, `urlField`, `snippetField`, `maxCount`, `enabled`); each key is
+    /// the secret `gui.search.<id>`. None: the app's list (`gui.searchApis`) applies.
+    pub apis: Option<Vec<Value>>,
+    /// The order the sources are tried in (`searxng`, `api:<id>`, `duckduckgo`); a source left out comes
+    /// after. None: the app's order (`gui.searchOrder`) applies.
+    pub order: Option<Vec<String>>,
+    /// Use DuckDuckGo's instant answers (no key). None: the app's choice (`gui.searchDuckDuckGo`), else on.
+    pub duckduckgo: Option<bool>,
 }
 
 impl Default for SearchSettings {
     fn default() -> Self {
-        SearchSettings { enabled: true, searxng_url: String::new(), max_results: 6 }
+        SearchSettings { enabled: true, searxng_url: String::new(), max_results: 6, apis: None, order: None, duckduckgo: None }
     }
+}
+
+/// Model-written session titles. Each value left unset (None) follows the app's choice in the table `gui`
+/// of the user's file (`autoTitle`, `titleModel`), and then the default.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TitleSettings {
+    /// A model writes the title once the first answer is there (default on).
+    pub auto: Option<bool>,
+    /// `provider|model` that writes titles; empty: the model in use.
+    pub model: Option<String>,
 }
 
 /// The tool `phone`, which operates a phone connected to the PC through adb (USB, or over Wi-Fi as
@@ -481,6 +508,11 @@ pub struct Settings {
     /// how long a session's title may be, in characters: the first words of its first message, and the
     /// title a model writes once the first reply is there
     pub title_max_chars: usize,
+    /// Model-written titles (`title.auto`, `title.model`).
+    pub title: TitleSettings,
+    /// A model picks the agent when the words of a message leave it open (with `agent = "auto"`). None: the
+    /// app's choice (`gui.aiAgentSelection`), else on.
+    pub agent_auto: Option<bool>,
 }
 
 impl Default for Settings {
@@ -512,6 +544,8 @@ impl Default for Settings {
             secret_hosts: BTreeMap::new(),
             secrets_off_for_model: vec![],
             title_max_chars: 40,
+            title: TitleSettings::default(),
+            agent_auto: None,
         }
     }
 }
@@ -603,7 +637,8 @@ fn validate_reply_settings(s: &Settings) -> Result<(), String> {
 
 fn validate_setting(s: &Settings) -> Result<(), String> {
     validate_reply_settings(s)?;
-    let checks: [(&str, bool); 17] = [
+    let api_ok = |a: &Value| a.get("id").and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty());
+    let checks: [(&str, bool); 19] = [
         ("effort", (0.0..=1.0).contains(&s.effort)),
         ("limits.command_timeout_secs", s.limits.command_timeout_secs >= 1),
         ("limits.default_max_tokens", s.limits.default_max_tokens >= 1),
@@ -621,10 +656,16 @@ fn validate_setting(s: &Settings) -> Result<(), String> {
         ("coding.result_chars", (500..=1_000_000).contains(&s.coding.result_chars)),
         ("search.max_results", (1..=20).contains(&s.search.max_results)),
         ("title_max_chars", s.title_max_chars >= 1),
+        ("search.apis", s.search.apis.as_ref().is_none_or(|list| list.iter().all(api_ok))),
+        ("title.model", s.title.model.as_deref().is_none_or(|m| m.trim().is_empty() || crate::provider::parse_ref(m.trim()).is_some())),
     ];
     for (name, ok) in checks {
         if !ok {
-            return Err(format!("{name} is out of range"));
+            return Err(match name {
+                "search.apis" => "search.apis: every entry needs an \"id\"".to_string(),
+                "title.model" => "title.model must be provider|model (or empty for the model in use)".to_string(),
+                _ => format!("{name} is out of range"),
+            });
         }
     }
     Ok(())
@@ -796,6 +837,27 @@ mod tests {
         assert!(with_json(&s, "online", json!({"temperature": 0.7, "top_p": 0.9})).is_ok());
         assert!(with_json(&s, "token_precheck", json!({"overhead_percent": 50})).is_ok());
         assert!(with_json(&s, "search", json!({"max_results": 10})).is_ok());
+    }
+
+    #[test]
+    fn the_new_search_title_and_agent_keys_take_values_and_default_to_unset() {
+        let s = Settings::default();
+        assert_eq!((s.search.apis.clone(), s.search.order.clone(), s.search.duckduckgo), (None, None, None));
+        assert_eq!((s.title.auto, s.title.model.clone(), s.agent_auto), (None, None, None));
+        let s2 = with_value(&s, "search.order", r#"["duckduckgo","searxng"]"#).unwrap();
+        assert_eq!(s2.search.order.unwrap(), ["duckduckgo", "searxng"]);
+        assert_eq!(with_value(&s, "search.duckduckgo", "false").unwrap().search.duckduckgo, Some(false));
+        assert!(with_value(&s, "search.apis", r#"[{"id":"brave","url":"https://x.test?q={query}"}]"#).is_ok());
+        assert!(with_value(&s, "search.apis", r#"[{"url":"https://x.test"}]"#).unwrap_err().contains("id"));
+        assert_eq!(with_value(&s, "title.auto", "false").unwrap().title.auto, Some(false));
+        assert_eq!(with_value(&s, "title.model", "p|m").unwrap().title.model.as_deref(), Some("p|m"));
+        assert!(with_value(&s, "title.model", "").is_ok());
+        assert!(with_value(&s, "title.model", "no-bar").unwrap_err().contains("provider|model"));
+        assert_eq!(with_value(&s, "agent_auto", "false").unwrap().agent_auto, Some(false));
+        assert!(with_value(&s, "agent_auto", "null").unwrap().agent_auto.is_none());
+        // an older file without the keys still reads
+        let old: Settings = serde_json::from_value(json!({"search": {"enabled": false}, "mcp": {"servers": [{"id": "a"}]}})).unwrap();
+        assert!(old.search.apis.is_none() && old.mcp.servers[0].token.is_empty() && old.mcp.servers[0].headers.is_empty());
     }
 
     #[test]

@@ -77,7 +77,7 @@ impl Client {
         let inner = if server.url.is_empty() {
             Inner::Proc(Box::new(StdioTransport::start(server, fill).await?))
         } else {
-            Inner::Http(Http::start(server, timeout).await?)
+            Inner::Http(Http::start(server, fill, timeout).await?)
         };
         let mut client = Client { id: server.id.clone(), tools: vec![], timeout, inner };
         client
@@ -197,11 +197,50 @@ impl StdioTransport {
     }
 }
 
+/// The token of HTTP server [server] as it is sent: `env:NAME` reads the environment variable NAME, anything
+/// else has its `{{secret:ID}}` filled by [fill]. None when there is no token, or when what it names has no
+/// value (an id that is not stored, an unset variable).
+pub fn token_value(server: &McpServer, fill: &(dyn Fn(&str) -> String + Sync)) -> Option<String> {
+    let raw = server.token.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let value = match raw.strip_prefix("env:") {
+        Some(name) => std::env::var(name.trim()).unwrap_or_default(),
+        None => fill(raw),
+    };
+    let value = value.trim().to_string();
+    (!value.is_empty() && !value.contains("{{")).then_some(value)
+}
+
+/// The headers sent with every request to HTTP server [server]: its `headers` (with `{{secret:ID}}` filled by
+/// [fill]) and, when its token has a value ([`token_value`]), `Authorization: Bearer <token>`.
+pub fn http_headers(server: &McpServer, fill: &(dyn Fn(&str) -> String + Sync)) -> Result<reqwest::header::HeaderMap> {
+    use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
+    let mut out = HeaderMap::new();
+    for (k, v) in &server.headers {
+        let name = HeaderName::from_bytes(k.trim().as_bytes())
+            .with_context(|| format!("MCP server {}: \"{k}\" is not a header name", server.id))?;
+        let mut value = HeaderValue::from_str(fill(v).trim())
+            .map_err(|_| anyhow!("MCP server {}: the value of header {k} cannot be sent", server.id))?;
+        value.set_sensitive(true);
+        out.insert(name, value);
+    }
+    if let Some(token) = token_value(server, fill) {
+        let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| anyhow!("MCP server {}: the token cannot be sent as a header", server.id))?;
+        value.set_sensitive(true);
+        out.insert(AUTHORIZATION, value);
+    }
+    Ok(out)
+}
+
 impl Http {
-    async fn start(server: &McpServer, timeout: Duration) -> Result<Http> {
+    async fn start(server: &McpServer, fill: &(dyn Fn(&str) -> String + Sync), timeout: Duration) -> Result<Http> {
         let url =
             url::Url::parse(&server.url).with_context(|| format!("MCP server {} has an invalid url \"{}\"", server.id, server.url))?;
         let http = arce_base::http::client_builder()
+            .default_headers(http_headers(server, fill)?)
             .timeout(timeout)
             .user_agent(concat!("arce-ai-cli/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -466,8 +505,13 @@ done
         assert_eq!(c.call(&t.name, json!({})).await.unwrap(), ("pong".into(), false));
     }
 
-    /// Reads one full HTTP request (headers plus the Content-Length bytes) from a socket.
+    /// Reads one full HTTP request (headers plus the Content-Length bytes) from a socket: its body.
     async fn read_request(sock: &mut tokio::net::TcpStream) -> Option<Value> {
+        read_request_with_head(sock).await.map(|(_, v)| v)
+    }
+
+    /// [read_request] with the request's head (the request line and the headers).
+    async fn read_request_with_head(sock: &mut tokio::net::TcpStream) -> Option<(String, Value)> {
         use tokio::io::AsyncReadExt;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -497,7 +541,76 @@ done
             buf.extend_from_slice(&rest);
         }
         let body = String::from_utf8_lossy(&buf[body_start..]).to_string();
-        serde_json::from_str(&body).ok()
+        Some((head[..body_start].to_string(), serde_json::from_str(&body).ok()?))
+    }
+
+    #[test]
+    fn the_token_is_read_from_a_secret_or_the_environment_and_left_out_without_a_value() {
+        let fill = |v: &str| crate::secrets::placeholders::substitute(v, |id| (id == "t").then(|| "S3".to_string()));
+        let mut s = McpServer { id: "h".into(), url: "https://h.test/mcp".into(), ..Default::default() };
+        assert_eq!(token_value(&s, &fill), None);
+        s.token = "{{secret:t}}".into();
+        assert_eq!(token_value(&s, &fill).as_deref(), Some("S3"));
+        s.token = "{{secret:missing}}".into();
+        assert_eq!(token_value(&s, &fill), None, "an id with no value sends nothing");
+        s.token = "env:AINUM_TEST_MCP_TOKEN_UNSET_X".into();
+        assert_eq!(token_value(&s, &fill), None);
+        s.token = "{{secret:t}}".into();
+        s.headers.insert("X-Team".into(), "a-{{secret:t}}".into());
+        let h = http_headers(&s, &fill).unwrap();
+        assert_eq!(h.get("authorization").unwrap().to_str().unwrap(), "Bearer S3");
+        assert_eq!(h.get("x-team").unwrap().to_str().unwrap(), "a-S3");
+        s.headers.insert("bad name".into(), "x".into());
+        assert!(http_headers(&s, &fill).is_err());
+    }
+
+    /// The token and the headers of an HTTP server go with every request.
+    #[tokio::test]
+    async fn an_http_server_gets_the_token_and_the_headers() {
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { break };
+                tokio::spawn(async move {
+                    let Some((head, msg)) = read_request_with_head(&mut sock).await else { return };
+                    let head = head.to_lowercase();
+                    if !head.contains("authorization: bearer tok-1") || !head.contains("x-team: blue") {
+                        let _ = sock.write_all(b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    }
+                    if msg.get("id").is_none() {
+                        let _ = sock.write_all(b"HTTP/1.1 202 Accepted\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    }
+                    let id = msg["id"].clone();
+                    let ans = match msg["method"].as_str() {
+                        Some("initialize") => json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{}}}),
+                        Some("tools/list") => json!({"jsonrpc":"2.0","id":id,"result":{"tools":[{"name":"who"}]}}),
+                        _ => return,
+                    };
+                    let body = ans.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        let fill = |v: &str| crate::secrets::placeholders::substitute(v, |id| (id == "team-token").then(|| "tok-1".to_string()));
+        let mut server = McpServer { id: "h".into(), url: url.clone(), enabled: true, ..Default::default() };
+        let (_, errors) = Manager::start(std::slice::from_ref(&server), 40, &fill, Duration::from_secs(5)).await;
+        assert!(errors[0].contains("401"), "without them it is refused: {errors:?}");
+        server.token = "{{secret:team-token}}".into();
+        server.headers.insert("X-Team".into(), "blue".into());
+        let (m, errors) = Manager::start(&[server], 40, &fill, Duration::from_secs(5)).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(m.clients[0].tools[0].name, "who");
     }
 
     /// A Streamable HTTP server: one JSON-RPC answer per POST, as plain JSON.

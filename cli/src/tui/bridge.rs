@@ -666,6 +666,9 @@ pub fn check_scope(key: &str, scope: Scope, project_trusted: bool) -> anyhow::Re
     if scope == Scope::Project && settings::is_share_key(key) {
         anyhow::bail!("{key} can only be written to the user settings file (project settings cannot control sharing)");
     }
+    if scope == Scope::Project && settings::is_user_file_only(key) {
+        anyhow::bail!("{key} is read only from the user settings file, so it cannot be written to the project's");
+    }
     if scope == Scope::Project && !project_trusted {
         let top = key.split('.').next().unwrap_or(key);
         if settings::UNTRUSTED_BLOCKED.contains(&top) {

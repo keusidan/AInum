@@ -95,6 +95,7 @@ pub const ROWS: &[Row] = &[
     row(1, "mode", "Approval mode", Kind::Choice(MODES)),
     row(1, "", "View approval mode and rules", Kind::OpenPermissions),
     row(1, "agent", "Agent", Kind::Choice(AGENTS)),
+    row(1, "agent_auto", "Let a model pick the agent (agent auto)", Kind::Bool),
     row(1, "tone", "Tone", Kind::Text),
     row(1, "extra_prompt", "Extra instructions", Kind::Text),
     row(1, "max_reply_chars", "Max reply length in characters (0: no limit)", Kind::Whole(0, 1_000_000)),
@@ -124,6 +125,8 @@ pub const ROWS: &[Row] = &[
     row(2, "ui.open_pages", "Open shown pages in the browser", Kind::Bool),
     // Data & Privacy
     row(3, "title_max_chars", "Max session name chars", Kind::Whole(8, 200)),
+    row(3, "title.auto", "Model-written session names", Kind::Bool),
+    row(3, "title.model", "Model that writes names (empty: the one in use)", Kind::Text),
     row(3, "limits.attach_max_chars", "Max attachment chars", Kind::Whole(1000, 100_000_000)),
     row(3, "limits.attach_max_files", "Max attachments per message", Kind::Whole(1, 20)),
     row(3, "limits.attach_total_chars", "Max chars of all attachments", Kind::Whole(1000, 100_000_000)),
@@ -254,7 +257,7 @@ mod tests {
     fn every_row_is_a_real_setting_with_a_value_of_the_right_shape() {
         let s = Settings::default();
         for r in ROWS.iter().filter(|r| !r.key.is_empty()) {
-            if settings::is_cli_only(r.key) || settings::is_share_key(r.key) {
+            if settings::is_cli_only(r.key) || settings::is_share_key(r.key) || settings::is_user_file_only(r.key) {
                 continue;
             }
             let v = settings::get_value(&s, r.key).unwrap_or_else(|| panic!("{} is not a setting", r.key));
@@ -280,7 +283,7 @@ mod tests {
                 Kind::Whole(lo, _) => json!(lo),
                 Kind::Decimal(lo, _) => json!(lo),
                 Kind::OptWhole | Kind::OptDecimal(..) => Value::Null,
-                Kind::Text => json!("x"),
+                Kind::Text => json!("p|m"),
                 _ => continue,
             };
             settings::set_json(&s, r.key, sample.clone()).unwrap_or_else(|e| panic!("{} = {sample}: {e}", r.key));
@@ -315,6 +318,20 @@ mod tests {
         for r in ROWS.iter().filter(|r| r.key.starts_with("share.")) {
             assert!(crate::settings::is_share_key(r.key), "{} is not a share setting", r.key);
         }
+    }
+
+    #[test]
+    fn the_title_and_agent_rows_show_the_value_in_effect() {
+        use crate::settings::{GuiChoices, choice_value};
+        let g = GuiChoices { auto_title: false, title_model: "p|m".into(), ai_agent_selection: false, ..GuiChoices::default() };
+        for key in ["title.auto", "title.model", "agent_auto"] {
+            assert!(ROWS.iter().any(|r| r.key == key), "{key} has a row");
+            assert!(choice_value(&g, key).is_some(), "{key}");
+            assert!(settings::is_user_file_only(key), "{key}");
+        }
+        assert_eq!(choice_value(&g, "title.auto"), Some(json!(false)));
+        assert_eq!(choice_value(&GuiChoices::default(), "agent_auto"), Some(json!(true)));
+        assert_eq!(choice_value(&g, "tone"), None);
     }
 
     #[test]

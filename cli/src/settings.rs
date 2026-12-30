@@ -15,8 +15,8 @@ use serde_json::Value;
 /// using `crate::settings::…`.
 pub use arce_base::settings_spec::{
     CHAT_CHANGEABLE, CodingSettings, CompactionSettings, Hook, HttpConfirm, Limits, McpServer, McpSettings, PermissionMode, Permissions,
-    Sampling, SearchSettings, Settings, ShowThinking, TokenPrecheck, UNTRUSTED_BLOCKED, UiSettings, blocked_reason, get_value, merge,
-    strip_nulls, strip_untrusted, with_json, with_value,
+    Sampling, SearchSettings, Settings, ShowThinking, TitleSettings, TokenPrecheck, UNTRUSTED_BLOCKED, UiSettings, blocked_reason,
+    get_value, merge, strip_nulls, strip_untrusted, with_json, with_value,
 };
 
 /// The environment variable that puts every file of the command line under one folder.
@@ -161,10 +161,13 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
     let mut warnings = vec![];
     // the app's own fields of the providers (`gui_providers`), read only from the user's own file
     let mut gui_providers = Value::Null;
+    // the app's MCP servers (`gui.mcpServers`), likewise read only from the user's own file
+    let mut gui_mcp = vec![];
     if let Some(user) = read_toml(&paths.settings_file())? {
         if let Some(g) = user.get("gui_providers") {
             gui_providers = g.clone();
         }
+        gui_mcp = gui_mcp_servers(&user);
         merge(&mut value, user);
     }
     let root = project_root(cwd);
@@ -192,6 +195,11 @@ pub fn load(paths: &Paths, cwd: &Path) -> Result<Loaded> {
         crate::provider::merge_gui_providers(providers, &gui_providers);
     }
     let mut settings: Settings = serde_json::from_value(value).context("a settings value has the wrong type")?;
+    for server in gui_mcp {
+        if !settings.mcp.servers.iter().any(|s| s.id == server.id) {
+            settings.mcp.servers.push(server);
+        }
+    }
     // a model whose way of sending thinking was never chosen gets the guessed one, as in the app
     crate::provider::infer_thinking(&mut settings.providers);
     for p in &settings.providers {
@@ -235,6 +243,63 @@ pub fn unset(path: &Path, key: &str) -> Result<()> {
         return Ok(());
     }
     write_checked(path, key, doc)
+}
+
+/// Removes [key] (dotted: `limits.max_tool_rounds`) from the file, so the value of the next file down (or the
+/// default) applies. A table left empty goes too. Nothing happens when the key is not there.
+pub fn unset_path(path: &Path, key: &str) -> Result<()> {
+    let Some(mut doc) = read_toml(path)? else { return Ok(()) };
+    fn remove(slot: &mut Value, parts: &[&str]) -> bool {
+        let Some(map) = slot.as_object_mut() else { return false };
+        match parts {
+            [] => false,
+            [last] => map.remove(*last).is_some(),
+            [first, rest @ ..] => {
+                let Some(inner) = map.get_mut(*first) else { return false };
+                let removed = remove(inner, rest);
+                if removed && inner.as_object().is_some_and(|m| m.is_empty()) {
+                    map.remove(*first);
+                }
+                removed
+            }
+        }
+    }
+    let parts: Vec<&str> = key.split('.').collect();
+    if !remove(&mut doc, &parts) {
+        return Ok(());
+    }
+    write_checked(path, key, doc)
+}
+
+/// Settings read only from the user's own file (with the app's values in the table `gui` of that file as
+/// their fallback), so a project's file may not set them: model-written titles, the model-based agent
+/// choice, and the search services and their order.
+pub fn is_user_file_only(key: &str) -> bool {
+    let top = key.split('.').next().unwrap_or(key);
+    top == "title" || top == "agent_auto" || ["search.apis", "search.order", "search.duckduckgo"].iter().any(|k| key.starts_with(k))
+}
+
+/// The app's MCP servers (`gui.mcpServers` of the document [doc], the user's file as JSON) as servers of the
+/// command line: Streamable HTTP, on when the app has them on, with the token the app keeps for each
+/// (the secret `gui.mcp.<id>`). Entries without an id or an address are left out.
+pub fn gui_mcp_servers(doc: &Value) -> Vec<McpServer> {
+    let Some(list) = doc.get("gui").and_then(|g| g.get("mcpServers")).and_then(Value::as_array) else { return vec![] };
+    list.iter()
+        .filter_map(|v| {
+            let id = v.get("id").and_then(Value::as_str)?.trim().to_string();
+            let url = v.get("url").and_then(Value::as_str)?.trim().to_string();
+            if id.is_empty() || url.is_empty() || !crate::secrets::valid_id(&id) {
+                return None;
+            }
+            Some(McpServer {
+                token: format!("{{{{secret:{}}}}}", crate::tools::app_ids::mcp_token(&id)),
+                enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                id,
+                url,
+                ..McpServer::default()
+            })
+        })
+        .collect()
 }
 
 /// Writes [doc] to the file after checking that it still reads as settings; [key] is what was changed.
@@ -338,16 +403,18 @@ impl Default for GuiChoices {
 
 impl GuiChoices {
     /// The choices in the document `[doc]` (a settings file read as JSON); missing or odd values keep the defaults.
+    /// The command line's own keys (`title.auto`, `title.model`, `agent_auto`) win over the app's.
     pub fn from_doc(doc: &Value) -> GuiChoices {
         let mut out = GuiChoices::default();
-        let Some(gui) = doc.get("gui") else { return out };
-        if let Some(v) = gui.get("autoTitle").and_then(Value::as_bool) {
+        let gui = doc.get("gui").cloned().unwrap_or(Value::Null);
+        let own = |pointer: &str| doc.pointer(pointer).filter(|v| !v.is_null());
+        if let Some(v) = own("/title/auto").or_else(|| gui.get("autoTitle")).and_then(Value::as_bool) {
             out.auto_title = v;
         }
-        if let Some(v) = gui.get("titleModel").and_then(Value::as_str) {
+        if let Some(v) = own("/title/model").or_else(|| gui.get("titleModel")).and_then(Value::as_str) {
             out.title_model = v.trim().to_string();
         }
-        if let Some(v) = gui.get("aiAgentSelection").and_then(Value::as_bool) {
+        if let Some(v) = own("/agent_auto").or_else(|| gui.get("aiAgentSelection")).and_then(Value::as_bool) {
             out.ai_agent_selection = v;
         }
         if let Some(v) = gui.get("flexTimeoutSeconds").and_then(Value::as_u64) {
@@ -371,6 +438,17 @@ impl GuiChoices {
         let hidden = |id: &str| self.hidden_models.iter().any(|h| h.split_once('|') == Some((id, model)));
         !(off(provider) || off(key_id) || hidden(provider) || hidden(key_id))
     }
+}
+
+/// The value in effect of the setting [key] that [`GuiChoices`] decides (`title.auto`, `title.model`,
+/// `agent_auto`): the command line's own key, else the app's, else the default. None for any other key.
+pub fn choice_value(g: &GuiChoices, key: &str) -> Option<Value> {
+    Some(match key {
+        "title.auto" => Value::Bool(g.auto_title),
+        "title.model" => Value::String(g.title_model.clone()),
+        "agent_auto" => Value::Bool(g.ai_agent_selection),
+        _ => return None,
+    })
 }
 
 /// [`GuiChoices`] of the user's own file (a file that cannot be read gives the defaults).
@@ -936,6 +1014,56 @@ mod tests {
 #[cfg(test)]
 mod gui_lists_tests {
     use super::*;
+
+    #[test]
+    fn the_own_title_and_agent_keys_win_over_the_apps_and_fall_back_to_them() {
+        let app = serde_json::json!({"gui": {"autoTitle": false, "titleModel": "a|x", "aiAgentSelection": false}});
+        let g = GuiChoices::from_doc(&app);
+        assert_eq!((g.auto_title, g.title_model.as_str(), g.ai_agent_selection), (false, "a|x", false));
+        let own = serde_json::json!({"title": {"auto": true, "model": " b|y "}, "agent_auto": true, "gui": app["gui"]});
+        let g = GuiChoices::from_doc(&own);
+        assert_eq!((g.auto_title, g.title_model.as_str(), g.ai_agent_selection), (true, "b|y", true));
+        // an empty own model means the model in use, even when the app named one
+        let g = GuiChoices::from_doc(&serde_json::json!({"title": {"model": ""}, "gui": {"titleModel": "a|x"}}));
+        assert_eq!(g.title_model, "");
+        assert!(is_user_file_only("title.auto") && is_user_file_only("agent_auto") && is_user_file_only("search.order"));
+        assert!(!is_user_file_only("search.enabled") && !is_user_file_only("tone"));
+    }
+
+    #[test]
+    fn a_nested_key_is_removed_and_an_empty_table_goes_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("s.toml");
+        std::fs::write(&f, "tone = \"x\"\n\n[limits]\nmax_tool_rounds = 9\n\n[ui]\nmarkdown = false\nmouse = true\n").unwrap();
+        unset_path(&f, "limits.max_tool_rounds").unwrap();
+        unset_path(&f, "ui.mouse").unwrap();
+        unset_path(&f, "no.such").unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(!text.contains("max_tool_rounds") && !text.contains("[limits]"), "{text}");
+        assert!(text.contains("markdown = false") && !text.contains("mouse"), "{text}");
+        unset_path(&dir.path().join("missing.toml"), "tone").unwrap();
+    }
+
+    #[test]
+    fn the_apps_mcp_servers_are_added_with_the_apps_token_unless_one_has_their_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(
+            paths.settings_file(),
+            "[[mcp.servers]]\nid = \"mine\"\nurl = \"https://mine.test/mcp\"\nenabled = true\n\n[gui]\nmcpServers = [\
+             { id = \"mine\", name = \"Mine\", url = \"https://other.test\" },\
+             { id = \"gh\", name = \"GitHub\", url = \"https://api.githubcopilot.com/mcp/\", enabled = false },\
+             { id = \"\", url = \"https://x.test\" }]\n",
+        )
+        .unwrap();
+        let s = load(&paths, dir.path()).unwrap().settings;
+        let ids: Vec<&str> = s.mcp.servers.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["mine", "gh"]);
+        assert_eq!(s.mcp.servers[0].url, "https://mine.test/mcp", "the command line's own server is kept");
+        let gh = &s.mcp.servers[1];
+        assert_eq!((gh.token.as_str(), gh.enabled), ("{{secret:gui.mcp.gh}}", false));
+    }
 
     #[test]
     fn the_apps_switched_off_providers_and_hidden_models_are_not_listed() {

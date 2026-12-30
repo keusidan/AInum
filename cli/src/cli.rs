@@ -21,6 +21,9 @@ use crate::settings::{self, Paths};
 use crate::theme::{accent, faint, green, muted, red};
 use crate::ui::{JsonUi, TerminalUi, Ui, pad};
 
+pub mod manage;
+pub mod marks;
+
 #[derive(Parser)]
 #[command(name = "ainum", version, about = "AInum — a coding and chat assistant for the terminal", long_about = None)]
 struct Cli {
@@ -110,6 +113,21 @@ enum Command {
         #[command(subcommand)]
         action: crate::share::cmd::ShareCmd,
     },
+    /// MCP servers (tools of other programs and services)
+    Mcp {
+        #[command(subcommand)]
+        action: manage::McpCmd,
+    },
+    /// Fallback rules: the models tried when one fails before it answers
+    Fallback {
+        #[command(subcommand)]
+        action: manage::FallbackCmd,
+    },
+    /// Web search sources and their order
+    Search {
+        #[command(subcommand)]
+        action: manage::SearchCmd,
+    },
     /// Check settings, keys and connections
     Doctor {
         /// Query each provider's /models
@@ -174,6 +192,67 @@ enum ProvidersCmd {
         #[arg(long)]
         thinking: Option<String>,
     },
+    /// Add a model or change its own settings (only the ones given)
+    SetModel {
+        provider: String,
+        model: String,
+        /// The name shown in the lists
+        #[arg(long)]
+        name: Option<String>,
+        /// Takes images: on / off / auto (guessed from its name)
+        #[arg(long)]
+        vision: Option<String>,
+        #[arg(long)]
+        context: Option<u32>,
+        #[arg(long)]
+        max_output: Option<u32>,
+        /// 0 to 2, or default (the session's)
+        #[arg(long)]
+        temperature: Option<String>,
+        /// 0 to 1, or default
+        #[arg(long)]
+        top_p: Option<String>,
+        /// Instructions added for this model
+        #[arg(long)]
+        prompt: Option<String>,
+        /// service_tier: auto / default / flex / priority …
+        #[arg(long)]
+        tier: Option<String>,
+        /// How tools are sent: auto / native / text
+        #[arg(long)]
+        tool_style: Option<String>,
+        /// How thinking is sent: none / deepseek / zai / chat_template / openai / openrouter
+        #[arg(long)]
+        thinking: Option<String>,
+    },
+    /// Change a provider (only what is given)
+    Edit {
+        id: String,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        /// The endpoint: chat (Chat Completions) or responses
+        #[arg(long)]
+        api: Option<String>,
+        /// With --api responses: run in the background and poll (on / off)
+        #[arg(long)]
+        background: Option<String>,
+        /// The server has no function calling (on / off)
+        #[arg(long)]
+        text_tools: Option<String>,
+        /// A header, name=value (repeatable; an empty value removes it)
+        #[arg(long = "header")]
+        headers: Vec<String>,
+    },
+    /// Ask each model of a provider (or of every provider) for one word, to find which ones this key can use;
+    /// the result marks the model lists for the app's number of days. Every question is a real request
+    Check {
+        id: Option<String>,
+        /// Only this model (repeatable)
+        #[arg(long = "model")]
+        models: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -200,6 +279,12 @@ enum SecretsCmd {
     },
     /// Print where new values are saved: `keyring` (OS key store) or `file` (secrets.json)
     Backend,
+    /// Let the model use a secret in its tools (on), or not (off): `secrets_off_for_model`
+    Model {
+        /// on or off
+        state: String,
+        id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -468,6 +553,10 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
             ConfigCmd::Get { key } if settings::is_cli_only(key) => {
                 println!("{}", settings::ui_extras(&paths, &cwd).get(key).unwrap_or_default());
             }
+            ConfigCmd::Get { key } if settings::choice_value(&settings::gui_choices(&paths), key).is_some() => {
+                let v = settings::choice_value(&settings::gui_choices(&paths), key).unwrap_or_default();
+                println!("{}", if let Value::String(s) = &v { s.clone() } else { v.to_string() });
+            }
             ConfigCmd::Get { key } => {
                 let loaded = settings::load(&paths, &cwd)?;
                 match settings::get_value(&loaded.settings, key) {
@@ -491,6 +580,9 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
                 println!("{} {key} = {value}  {}", green("✓"), faint(&paths.settings_file().display().to_string()));
             }
             ConfigCmd::Set { key, value, project } => {
+                if *project && settings::is_user_file_only(key) {
+                    bail!("{key} is read only from the user settings file, so it cannot be written to the project's");
+                }
                 let parsed: Value = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.clone()));
                 if settings::is_cli_only(key) {
                     if !parsed.is_boolean() {
@@ -505,8 +597,8 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
             }
         },
         Command::Share { action } => crate::share::cmd::run(action, &paths).await?,
-        Command::Providers { action } => providers(action, &paths).await?,
-        Command::Secrets { action } => secrets_cmd(action, &paths)?,
+        Command::Providers { action } => providers(action, &paths, &cwd).await?,
+        Command::Secrets { action } => secrets_cmd(action, &paths, &cwd)?,
         Command::Sessions { action } => {
             let dir = paths.sessions_dir();
             match action {
@@ -547,6 +639,9 @@ async fn subcommand(cmd: &Command, cli: &Cli) -> Result<()> {
             settings::trust(&paths, &root, !off)?;
             println!("{} {} {}", green("✓"), root.display(), if *off { "is no longer trusted" } else { "is now trusted" });
         }
+        Command::Mcp { action } => manage::mcp(action, &paths, &cwd).await?,
+        Command::Fallback { action } => manage::fallback(action, &paths, &cwd)?,
+        Command::Search { action } => manage::search(action, &paths, &cwd)?,
         Command::Doctor { ping } => doctor(&paths, &cwd, *ping).await?,
         Command::AppServer => crate::app_server::serve(paths).await?,
     }
@@ -561,9 +656,10 @@ fn strip_null(v: Value) -> Value {
     }
 }
 
-async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
+async fn providers(action: &ProvidersCmd, paths: &Paths, cwd: &std::path::Path) -> Result<()> {
     match action {
         ProvidersCmd::List => {
+            let marks = manage::current_marks(paths);
             let store = SecretStore::load(paths.secrets_file());
             let list = user_providers(paths)?;
             if list.is_empty() {
@@ -581,10 +677,57 @@ async fn providers(action: &ProvidersCmd, paths: &Paths) -> Result<()> {
                         (0, 0) => String::new(),
                         (c, o) => format!("context {c} · output {o}"),
                     };
-                    println!("    {} {}", m.id, faint(&limits));
+                    let mark = match marks.get(&marks::key(&p.id, &m.id)) {
+                        Some(k) if !k.usable => format!(" {} {}", red("unavailable"), faint(&k.reason)),
+                        _ => String::new(),
+                    };
+                    println!("    {} {}{mark}", m.id, faint(&limits));
                 }
             }
         }
+        ProvidersCmd::SetModel {
+            provider: pid,
+            model,
+            name,
+            vision,
+            context,
+            max_output,
+            temperature,
+            top_p,
+            prompt,
+            tier,
+            tool_style,
+            thinking,
+        } => {
+            let change = manage::ModelChange {
+                name: name.clone(),
+                vision: vision.clone(),
+                context: *context,
+                max_output: *max_output,
+                temperature: temperature.clone(),
+                top_p: top_p.clone(),
+                prompt: prompt.clone(),
+                tier: tier.clone(),
+                tool_style: tool_style.clone(),
+                thinking: thinking.clone(),
+            };
+            println!("{} {}", green("✓"), manage::set_model(paths, pid, model, &change)?);
+        }
+        ProvidersCmd::Edit { id, url, name, api, background, text_tools, headers } => {
+            if crate::share::is_shared_provider(id) {
+                bail!("{id} is a provider borrowed through sharing and cannot be edited");
+            }
+            let change = manage::ProviderChange {
+                url: url.clone(),
+                name: name.clone(),
+                api: api.clone(),
+                background: background.clone(),
+                text_tools: text_tools.clone(),
+                headers: headers.clone(),
+            };
+            println!("{} {}", green("✓"), manage::edit_provider(paths, id, &change)?);
+        }
+        ProvidersCmd::Check { id, models } => manage::check(paths, cwd, id.as_deref(), models).await?,
         ProvidersCmd::Add { id, url, name, text_tools } => {
             let mut p = ProviderConfig { id: id.clone(), base_url: url.clone(), ..Default::default() };
             if let Some(n) = name {
@@ -1014,9 +1157,23 @@ fn cloudflare_token_active(ok: bool, body: &str) -> bool {
         && v.get("result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("active")
 }
 
-fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
+fn secrets_cmd(action: &SecretsCmd, paths: &Paths, cwd: &std::path::Path) -> Result<()> {
     if let SecretsCmd::Backend = action {
         println!("{}", crate::secrets::checked_backend().as_str());
+        return Ok(());
+    }
+    if let SecretsCmd::Model { state, id } = action {
+        let on = manage::on_off(state)?;
+        let id = id.to_lowercase();
+        let doc = user_file_value(paths)?;
+        let now: Vec<String> = doc
+            .get("secrets_off_for_model")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        let next = crate::secrets::switch_for_model(&now, &id, on);
+        settings::persist(&paths.settings_file(), "secrets_off_for_model", json!(next))?;
+        println!("{} {id}: {}", green("✓"), if on { "the model may use it" } else { "the model may not use it" });
         return Ok(());
     }
     let mut store = SecretStore::load(paths.secrets_file());
@@ -1046,6 +1203,7 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
             println!("{} Saved {id} ({})", green("✓"), faint(&place));
         }
         SecretsCmd::List => {
+            let loaded = settings::load(paths, cwd)?;
             if store.items.is_empty() {
                 println!("{}", muted("No secrets"));
             }
@@ -1061,6 +1219,14 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
                     None => red("no value"),
                 };
                 println!("{} {} {}", accent(&pad(id, 16)), state, faint(&hosts));
+                let provider = loaded.settings.providers.iter().any(|p| p.key_id() == id);
+                let mut all_hosts = s.hosts.clone();
+                all_hosts.extend(loaded.settings.secret_hosts.get(id).cloned().unwrap_or_default());
+                let off = loaded.settings.secrets_off_for_model.iter().any(|x| x == id);
+                match crate::secrets::model_use(store.value(id).is_some(), provider, &all_hosts, off) {
+                    Ok(how) => println!("    {} {}", green("usable"), faint(&how)),
+                    Err(why) => println!("    {} {}", red("not usable"), faint(&why)),
+                }
             }
         }
         SecretsCmd::Rm { id } => {
@@ -1081,7 +1247,7 @@ fn secrets_cmd(action: &SecretsCmd, paths: &Paths) -> Result<()> {
             }
             println!("{}", Value::Object(out));
         }
-        SecretsCmd::Backend => {}
+        SecretsCmd::Backend | SecretsCmd::Model { .. } => {}
     }
     Ok(())
 }

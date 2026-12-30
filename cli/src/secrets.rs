@@ -342,6 +342,34 @@ fn key_error(e: KeyError, id: &str) -> anyhow::Error {
     anyhow::anyhow!("OS key store ({id}): {why}")
 }
 
+/// Whether the model may use a secret in its tools, as [`crate::controller::Controller::book`] decides: it needs a
+/// value ([has_value]), must not be switched off for the model ([off_for_model], `secrets_off_for_model`), and
+/// goes only to its hosts ([hosts]) or, as a provider's key ([provider_key]), to that provider. Ok: where it may
+/// go; Err: why it cannot be used.
+pub fn model_use(has_value: bool, provider_key: bool, hosts: &[String], off_for_model: bool) -> Result<String, String> {
+    if !has_value {
+        return Err("no value (ainum secrets set <id>)".into());
+    }
+    if off_for_model {
+        return Err("switched off for the model (ainum secrets model on <id>)".into());
+    }
+    match (provider_key, hosts.is_empty()) {
+        (true, true) => Ok("to its provider's address".into()),
+        (true, false) => Ok(format!("to its provider's address and {}", hosts.join(", "))),
+        (false, false) => Ok(format!("to {}", hosts.join(", "))),
+        (false, true) => Err("no hosts: it cannot be sent anywhere (ainum secrets set <id> --host <host>)".into()),
+    }
+}
+
+/// [off] (`secrets_off_for_model`) with [id] taken out ([on]: the model may use it) or put in, each id once.
+pub fn switch_for_model(off: &[String], id: &str, on: bool) -> Vec<String> {
+    let mut out: Vec<String> = off.iter().filter(|x| x.as_str() != id).cloned().collect();
+    if !on {
+        out.push(id.to_string());
+    }
+    out
+}
+
 /// The backend of this process, detected once (see the module docs).
 pub fn backend() -> Backend {
     if os_key_store().is_some() { Backend::Keyring } else { Backend::File }
@@ -460,6 +488,30 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)
+}
+
+#[cfg(test)]
+mod model_use_tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_usable_with_a_value_somewhere_to_go_and_not_switched_off() {
+        let hosts = vec!["api.test".to_string()];
+        assert_eq!(model_use(true, false, &hosts, false), Ok("to api.test".into()));
+        assert_eq!(model_use(true, true, &[], false), Ok("to its provider's address".into()));
+        assert!(model_use(true, true, &hosts, false).unwrap().contains("api.test"));
+        assert!(model_use(false, false, &hosts, false).unwrap_err().contains("no value"));
+        assert!(model_use(true, false, &hosts, true).unwrap_err().contains("secrets model on"));
+        assert!(model_use(true, false, &[], false).unwrap_err().contains("no hosts"));
+    }
+
+    #[test]
+    fn switching_keeps_each_id_once() {
+        let off = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(switch_for_model(&off, "a", true), ["b"]);
+        assert_eq!(switch_for_model(&off, "c", false), ["a", "b", "c"]);
+        assert_eq!(switch_for_model(&off, "b", false), ["a", "b"]);
+    }
 }
 
 #[cfg(test)]

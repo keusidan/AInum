@@ -46,6 +46,9 @@ pub fn value_of(snap: &super::bridge::Snapshot, r: &Row) -> Option<Value> {
     if settings::is_share_key(r.key) {
         return snap.share_settings.get(r.key);
     }
+    if let Some(v) = settings::choice_value(&snap.listed, r.key) {
+        return Some(v);
+    }
     settings::get_value(&snap.settings, r.key)
 }
 
@@ -55,6 +58,9 @@ fn default_of(r: &Row) -> Option<Value> {
     }
     if settings::is_share_key(r.key) {
         return settings::ShareSettings::default().get(r.key);
+    }
+    if let Some(v) = settings::choice_value(&settings::GuiChoices::default(), r.key) {
+        return Some(v);
     }
     settings::get_value(&Settings::default(), r.key)
 }
