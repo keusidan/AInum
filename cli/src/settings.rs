@@ -281,7 +281,8 @@ pub fn is_user_file_only(key: &str) -> bool {
 
 /// The app's MCP servers (`gui.mcpServers` of the document [doc], the user's file as JSON) as servers of the
 /// command line: Streamable HTTP, on when the app has them on, with the token the app keeps for each
-/// (the secret `gui.mcp.<id>`). Entries without an id or an address are left out.
+/// (the secret `gui.mcp.<id>`), and every tool sent in full when the app's `alwaysLoad` says so. Entries
+/// without an id or an address are left out.
 pub fn gui_mcp_servers(doc: &Value) -> Vec<McpServer> {
     let Some(list) = doc.get("gui").and_then(|g| g.get("mcpServers")).and_then(Value::as_array) else { return vec![] };
     list.iter()
@@ -294,6 +295,7 @@ pub fn gui_mcp_servers(doc: &Value) -> Vec<McpServer> {
             Some(McpServer {
                 token: format!("{{{{secret:{}}}}}", crate::tools::app_ids::mcp_token(&id)),
                 enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                always_load: v.get("alwaysLoad").and_then(Value::as_bool).unwrap_or(false),
                 id,
                 url,
                 ..McpServer::default()
@@ -1059,7 +1061,7 @@ mod gui_lists_tests {
             paths.settings_file(),
             "[[mcp.servers]]\nid = \"mine\"\nurl = \"https://mine.test/mcp\"\nenabled = true\n\n[gui]\nmcpServers = [\
              { id = \"mine\", name = \"Mine\", url = \"https://other.test\" },\
-             { id = \"gh\", name = \"GitHub\", url = \"https://api.githubcopilot.com/mcp/\", enabled = false },\
+             { id = \"gh\", name = \"GitHub\", url = \"https://api.githubcopilot.com/mcp/\", enabled = false, alwaysLoad = true },\
              { id = \"\", url = \"https://x.test\" }]\n",
         )
         .unwrap();
@@ -1069,6 +1071,8 @@ mod gui_lists_tests {
         assert_eq!(s.mcp.servers[0].url, "https://mine.test/mcp", "the command line's own server is kept");
         let gh = &s.mcp.servers[1];
         assert_eq!((gh.token.as_str(), gh.enabled), ("{{secret:gui.mcp.gh}}", false));
+        assert!(gh.always_load, "the app's alwaysLoad is read");
+        assert!(!s.mcp.servers[0].always_load);
     }
 
     #[test]

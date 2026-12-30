@@ -514,8 +514,8 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
                     println!("    {} {}", t.name, faint(t.description.lines().next().unwrap_or("")));
                 }
             }
-            if c.mcp.lazy {
-                println!("{}", faint("There are many tools, so the model gets them through mcp_find / mcp_describe / mcp_call"));
+            if let Some(note) = c.on_demand_note() {
+                println!("{}", faint(&note));
             }
         }
         "/memory" => {

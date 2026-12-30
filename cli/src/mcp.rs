@@ -1,9 +1,8 @@
 //! MCP servers: stdio (JSON-RPC, one message per line) and Streamable HTTP (2025-03-26).
 //!
-//! A server's tools are offered as `mcp_<server>__<tool>`. When the servers together have more tools
-//! than `mcp.lazy_threshold`, the model gets three small tools instead (`mcp_find`, `mcp_describe`,
-//! `mcp_call`) and reads a definition only when it needs it: long tool lists cost tokens on every
-//! request and slow the first word of a reply.
+//! A server's tools are offered as `mcp_<server>__<tool>`. Whether the model gets their full definitions
+//! at once or only their names until it loads them is decided for every tool together (see
+//! [crate::on_demand]); a server with `always_load` always has its tools sent in full.
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -27,6 +26,8 @@ type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 pub struct Client {
     pub id: String,
     pub tools: Vec<McpTool>,
+    /// every tool of this server is sent in full, never held back (`always_load`)
+    pub always_load: bool,
     timeout: Duration,
     inner: Inner,
 }
@@ -79,7 +80,7 @@ impl Client {
         } else {
             Inner::Http(Http::start(server, fill, timeout).await?)
         };
-        let mut client = Client { id: server.id.clone(), tools: vec![], timeout, inner };
+        let mut client = Client { id: server.id.clone(), tools: vec![], always_load: server.always_load, timeout, inner };
         client
             .request("initialize", json!({ "protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": { "name": "arce-ai-cli", "version": env!("CARGO_PKG_VERSION") } }))
             .await
@@ -305,7 +306,7 @@ pub fn result_text(r: &Value) -> (String, bool) {
 }
 /// The servers of a process with many conversations (the app-server): started the first time a
 /// conversation needs them and shared by every conversation after that, one set per configuration
-/// (the server list and the lazy threshold), so a project that adds a server gets its own set.
+/// (the server list), so a project that adds a server gets its own set.
 #[derive(Default)]
 pub struct Pool {
     started: Mutex<HashMap<String, Arc<Manager>>>,
@@ -317,17 +318,16 @@ impl Pool {
     pub async fn get(
         &self,
         servers: &[McpServer],
-        lazy_threshold: usize,
         fill: &(dyn Fn(&str) -> String + Sync),
         timeout: Duration,
     ) -> (Arc<Manager>, Vec<String>) {
-        let key = format!("{lazy_threshold}:{}", serde_json::to_string(servers).unwrap_or_default());
+        let key = serde_json::to_string(servers).unwrap_or_default();
         // held while starting, so two conversations that start at once do not start them twice
         let mut started = self.started.lock().await;
         if let Some(m) = started.get(&key) {
             return (m.clone(), vec![]);
         }
-        let (m, errors) = Manager::start(servers, lazy_threshold, fill, timeout).await;
+        let (m, errors) = Manager::start(servers, fill, timeout).await;
         let m = Arc::new(m);
         started.insert(key, m.clone());
         (m, errors)
@@ -343,16 +343,11 @@ impl Pool {
 #[derive(Default)]
 pub struct Manager {
     pub clients: Vec<Client>,
-    pub lazy: bool,
 }
 
 impl Manager {
-    pub async fn start(
-        servers: &[McpServer],
-        lazy_threshold: usize,
-        fill: &(dyn Fn(&str) -> String + Sync),
-        timeout: Duration,
-    ) -> (Manager, Vec<String>) {
+    /// Starts every enabled server of [servers]; the errors are those of the servers that did not start.
+    pub async fn start(servers: &[McpServer], fill: &(dyn Fn(&str) -> String + Sync), timeout: Duration) -> (Manager, Vec<String>) {
         let mut m = Manager::default();
         let mut errors = vec![];
         for s in servers.iter().filter(|s| s.enabled && (!s.command.is_empty() || !s.url.is_empty())) {
@@ -365,7 +360,6 @@ impl Manager {
                 Err(e) => errors.push(format!("{e:#}")),
             }
         }
-        m.lazy = m.tool_count() > lazy_threshold;
         (m, errors)
     }
 
@@ -381,62 +375,26 @@ impl Manager {
         self.clients.iter().find_map(|c| c.tools.iter().find(|t| t.full_name() == full).map(|t| (c, t)))
     }
 
-    pub fn specs(&self) -> Vec<ToolSpec> {
-        if self.clients.is_empty() {
-            return vec![];
-        }
-        if self.lazy {
-            return vec![
-                ToolSpec {
-                    name: "mcp_find".into(),
-                    description: "Find tools of the MCP servers by words; returns names and one-line descriptions.".into(),
-                    parameters: json!({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}),
-                },
-                ToolSpec {
-                    name: "mcp_describe".into(),
-                    description: "The full definition (parameters) of one MCP tool.".into(),
-                    parameters: json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
-                },
-                ToolSpec {
-                    name: "mcp_call".into(),
-                    description: "Call an MCP tool by its full name with its arguments.".into(),
-                    parameters: json!({"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object"}},"required":["name"]}),
-                },
-            ];
-        }
-        self.all_tools()
-            .map(|t| ToolSpec {
-                name: t.full_name(),
-                description: format!("[{}] {}", t.server, t.description),
-                parameters: t.schema.clone(),
+    /// The full definition of every tool, with the server it comes from.
+    pub fn specs(&self) -> Vec<(ToolSpec, &Client)> {
+        self.clients
+            .iter()
+            .flat_map(|c| {
+                c.tools.iter().map(move |t| {
+                    (
+                        ToolSpec {
+                            name: t.full_name(),
+                            description: format!("[{}] {}", t.server, t.description),
+                            parameters: t.schema.clone(),
+                        },
+                        c,
+                    )
+                })
             })
             .collect()
     }
-
-    /// `mcp_find`: tools whose name or description holds every word.
-    pub fn find(&self, query: &str) -> String {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let hits: Vec<String> = self
-            .all_tools()
-            .filter(|t| {
-                let hay = format!("{} {}", t.full_name(), t.description).to_lowercase();
-                words.iter().all(|w| hay.contains(w.as_str()))
-            })
-            .take(30)
-            .map(|t| format!("{} — {}", t.full_name(), t.description.lines().next().unwrap_or("")))
-            .collect();
-        if hits.is_empty() { "(nothing found. Try other words)".into() } else { hits.join("\n") }
-    }
-
-    pub fn describe(&self, name: &str) -> String {
-        match self.find_tool(name) {
-            Some((_, t)) => json!({ "name": t.full_name(), "description": t.description, "parameters": t.schema }).to_string(),
-            None => format!("there is no MCP tool named {name} (search with mcp_find)"),
-        }
-    }
 }
 
-#[cfg(test)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,13 +429,14 @@ done
         let pool = Pool::default();
         let fill = |v: &str| v.to_string();
         let t = Duration::from_secs(5);
-        let ((a, e1), (b, e2)) = tokio::join!(pool.get(&servers, 10, &fill, t), pool.get(&servers, 10, &fill, t));
+        let ((a, e1), (b, e2)) = tokio::join!(pool.get(&servers, &fill, t), pool.get(&servers, &fill, t));
         assert!(e1.is_empty() && e2.is_empty(), "{e1:?} {e2:?}");
         assert!(Arc::ptr_eq(&a, &b));
         assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
         assert_eq!(pool.sets().await, 1);
         // another configuration gets its own set
-        let (c, _) = pool.get(&servers, 0, &fill, t).await;
+        let other = vec![McpServer { always_load: true, ..servers[0].clone() }];
+        let (c, _) = pool.get(&other, &fill, t).await;
         assert!(!Arc::ptr_eq(&a, &c));
         assert_eq!(pool.sets().await, 2);
     }
@@ -497,10 +456,10 @@ done
 "#;
         let server =
             McpServer { id: "t".into(), command: "sh".into(), args: vec!["-c".into(), script.into()], enabled: true, ..Default::default() };
-        let (m, errors) = Manager::start(&[server], 0, &|v| v.to_string(), Duration::from_secs(5)).await;
+        let (m, errors) = Manager::start(&[server], &|v| v.to_string(), Duration::from_secs(5)).await;
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(m.lazy);
-        assert_eq!(m.find("echo"), "mcp_t__echo — Echo text");
+        let specs = m.specs();
+        assert_eq!((specs[0].0.name.as_str(), specs[0].0.description.as_str()), ("mcp_t__echo", "[t] Echo text"));
         let (c, t) = m.find_tool("mcp_t__echo").unwrap();
         assert_eq!(c.call(&t.name, json!({})).await.unwrap(), ("pong".into(), false));
     }
@@ -604,11 +563,11 @@ done
         });
         let fill = |v: &str| crate::secrets::placeholders::substitute(v, |id| (id == "team-token").then(|| "tok-1".to_string()));
         let mut server = McpServer { id: "h".into(), url: url.clone(), enabled: true, ..Default::default() };
-        let (_, errors) = Manager::start(std::slice::from_ref(&server), 40, &fill, Duration::from_secs(5)).await;
+        let (_, errors) = Manager::start(std::slice::from_ref(&server), &fill, Duration::from_secs(5)).await;
         assert!(errors[0].contains("401"), "without them it is refused: {errors:?}");
         server.token = "{{secret:team-token}}".into();
         server.headers.insert("X-Team".into(), "blue".into());
-        let (m, errors) = Manager::start(&[server], 40, &fill, Duration::from_secs(5)).await;
+        let (m, errors) = Manager::start(&[server], &fill, Duration::from_secs(5)).await;
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(m.clients[0].tools[0].name, "who");
     }
@@ -652,10 +611,9 @@ done
         });
 
         let server = McpServer { id: "h".into(), url: url.clone(), enabled: true, ..Default::default() };
-        let (m, errors) = Manager::start(&[server], 0, &|v| v.to_string(), Duration::from_secs(5)).await;
+        let (m, errors) = Manager::start(&[server], &|v| v.to_string(), Duration::from_secs(5)).await;
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(m.lazy);
-        assert_eq!(m.find("echo"), "mcp_h__echo — Echo text");
+        assert_eq!(m.specs()[0].0.name, "mcp_h__echo");
         let (c, t) = m.find_tool("mcp_h__echo").unwrap();
         assert_eq!(c.call(&t.name, json!({})).await.unwrap(), ("pong".into(), false));
     }

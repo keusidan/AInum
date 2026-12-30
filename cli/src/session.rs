@@ -39,6 +39,12 @@ pub enum Record {
     },
     /// how a reply ended (see [ReplyRecord]); written once per turn, after the turn's messages
     Reply(Box<ReplyRecord>),
+    /// the tools the model loaded with `tool_search` (or by calling one), the whole list each time it
+    /// changes: they are sent in full for the rest of the conversation. Empty after a compaction. Older
+    /// readers skip it as a kind they do not know.
+    Tools {
+        loaded: Vec<String>,
+    },
 }
 
 /// What one reply was, written when its turn ends: who answered, how long the model thought, what the
@@ -154,6 +160,8 @@ pub struct Session {
     /// how the last reply ended (`completed`, `interrupted`, `failed`), as its `reply` record says; None
     /// before the first one
     pub last_status: Option<String>,
+    /// the held-back tools the model has loaded, in the order it loaded them (see [Record::Tools])
+    pub loaded: Vec<String>,
     /// how long the file was when it was last read or written here; a longer one means another
     /// program (the app) went on with the conversation
     seen: AtomicU64,
@@ -203,6 +211,7 @@ impl Session {
             cache_key: random_key(),
             ephemeral,
             last_status: None,
+            loaded: vec![],
             seen: AtomicU64::new(0),
         };
         if !ephemeral {
@@ -230,6 +239,7 @@ impl Session {
             cache_key: format!("arce-{id}"),
             ephemeral: false,
             last_status: None,
+            loaded: vec![],
             seen: AtomicU64::new(text.len() as u64),
         };
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -240,6 +250,7 @@ impl Session {
                 Record::Title { title } => s.title = title,
                 Record::Turn { n } => s.turn = n,
                 Record::Reply(r) => s.last_status = Some(r.status),
+                Record::Tools { loaded } => s.loaded = loaded,
                 Record::Meta { .. } => {}
             }
         }
@@ -293,6 +304,7 @@ impl Session {
         self.history = fresh.history;
         self.title = fresh.title;
         self.last_status = fresh.last_status;
+        self.loaded = fresh.loaded;
         self.turn = self.turn.max(fresh.turn);
         self.seen.store(fresh.seen.load(Ordering::Relaxed), Ordering::Relaxed);
         Ok(true)
@@ -308,6 +320,32 @@ impl Session {
         self.append(&Record::Replace { history: history.clone() })?;
         self.history = history;
         Ok(())
+    }
+
+    /// Adds [names] to the loaded tools (those already there are not added again) and notes the new list;
+    /// returns the names that were new.
+    pub fn load_tools(&mut self, names: &[String]) -> Result<Vec<String>> {
+        let mut fresh: Vec<String> = vec![];
+        for n in names {
+            if !self.loaded.contains(n) && !fresh.contains(n) {
+                fresh.push(n.clone());
+            }
+        }
+        if fresh.is_empty() {
+            return Ok(fresh);
+        }
+        self.loaded.extend(fresh.iter().cloned());
+        self.append(&Record::Tools { loaded: self.loaded.clone() })?;
+        Ok(fresh)
+    }
+
+    /// Forgets the loaded tools (after a compaction the model searches again) and notes it.
+    pub fn clear_loaded_tools(&mut self) -> Result<()> {
+        if self.loaded.is_empty() {
+            return Ok(());
+        }
+        self.loaded.clear();
+        self.append(&Record::Tools { loaded: vec![] })
     }
 
     pub fn set_title(&mut self, title: &str) -> Result<()> {
@@ -525,6 +563,20 @@ pub fn to_markdown(title: &str, history: &[Message]) -> String {
 mod tests {
     use super::*;
     use crate::llm::ToolCall;
+
+    #[test]
+    fn the_loaded_tools_are_kept_with_the_session_and_cleared_by_a_compaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Session::create(dir.path(), Path::new("/w"), "p|m", false).unwrap();
+        assert_eq!(s.load_tools(&["show".into(), "mcp_a__b".into(), "show".into()]).unwrap(), ["show", "mcp_a__b"]);
+        assert!(s.load_tools(&["show".into()]).unwrap().is_empty(), "nothing new, nothing written");
+        let again = Session::open(dir.path(), &s.id).unwrap();
+        assert_eq!(again.loaded, ["show", "mcp_a__b"], "a resumed conversation still has them");
+        s.clear_loaded_tools().unwrap();
+        assert!(Session::open(dir.path(), &s.id).unwrap().loaded.is_empty());
+        let text = std::fs::read_to_string(&s.file).unwrap();
+        assert_eq!(text.matches("\"t\":\"tools\"").count(), 2, "{text}");
+    }
 
     #[test]
     fn a_session_reads_back_with_replacements() {

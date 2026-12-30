@@ -17,6 +17,7 @@ pub mod hooks;
 pub mod markdown;
 pub mod mcp;
 pub mod notify;
+pub mod on_demand;
 pub mod permissions;
 pub mod repl;
 pub mod reply_log;

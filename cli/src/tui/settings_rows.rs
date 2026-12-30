@@ -169,7 +169,8 @@ pub const ROWS: &[Row] = &[
     // Advanced & About
     row(5, "limits.hook_timeout_secs", "Hook timeout (s)", Kind::Whole(1, 3600)),
     row(5, "limits.mcp_timeout_secs", "MCP timeout (s)", Kind::Whole(1, 3600)),
-    row(5, "mcp.lazy_threshold", "Defer MCP tools above this count", Kind::Whole(1, 10_000)),
+    row(5, "tools.on_demand", "Send tool details only when the model loads them", Kind::Bool),
+    row(5, "tools.on_demand_tokens", "Hold tool details back above this many tokens (0: always)", Kind::Whole(0, 10_000_000)),
     row(5, "limits.parallel_reads", "Parallel reads", Kind::Whole(1, 64)),
     row(5, "ui.update_check", "Check for updates at start", Kind::Bool),
     row(5, "ui.update_check_hours", "Hours between update checks", Kind::Whole(1, 720)),

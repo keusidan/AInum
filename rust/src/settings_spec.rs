@@ -342,19 +342,43 @@ pub struct McpServer {
     /// With `url`: extra headers sent with every request; values may use `{{secret:ID}}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// Every tool of this server is always sent to the model in full, even when `tools.on_demand` holds
+    /// the details of the others back until the model asks for them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_load: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct McpSettings {
     pub servers: Vec<McpServer>,
-    /// with more tools than this, the model gets `mcp_find` / `mcp_describe` / `mcp_call` instead
+    /// No longer used: it is still read from older files so they keep loading, but whether tool details
+    /// are held back is decided by `tools.on_demand` and `tools.on_demand_tokens` ([ToolsSettings]).
     pub lazy_threshold: usize,
 }
 
 impl Default for McpSettings {
     fn default() -> Self {
         McpSettings { servers: vec![], lazy_threshold: 40 }
+    }
+}
+
+/// Tool details sent only when the model wants them (`[tools]`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ToolsSettings {
+    /// On: every MCP tool (but those of a server with `always_load`) and the built-in tools most turns do
+    /// not use are listed by name only, and their full definitions are sent once the model loads them with
+    /// `tool_search` (or calls one). Off: every tool is sent in full, every time.
+    pub on_demand: bool,
+    /// 0: hold the details back always (while `on_demand` is on); more: only when the definitions held back
+    /// would come to more than this many tokens.
+    pub on_demand_tokens: usize,
+}
+
+impl Default for ToolsSettings {
+    fn default() -> Self {
+        ToolsSettings { on_demand: true, on_demand_tokens: 0 }
     }
 }
 
@@ -497,6 +521,8 @@ pub struct Settings {
     pub permissions: Permissions,
     pub hooks: Vec<Hook>,
     pub mcp: McpSettings,
+    /// Tool details only when the model wants them.
+    pub tools: ToolsSettings,
     pub search: SearchSettings,
     pub phone: PhoneSettings,
     pub ui: UiSettings,
@@ -537,6 +563,7 @@ impl Default for Settings {
             permissions: Permissions::default(),
             hooks: vec![],
             mcp: McpSettings::default(),
+            tools: ToolsSettings::default(),
             search: SearchSettings::default(),
             phone: PhoneSettings::default(),
             ui: UiSettings::default(),
@@ -619,10 +646,12 @@ pub fn with_json(settings: &Settings, key: &str, value: Value) -> Result<Setting
     Ok(parsed)
 }
 
-/// The bounds of the reply length cap, the attachment limits, the 分担数 and the update check.
+/// The bounds of the reply length cap, the attachment limits, the 分担数, the update check and the token
+/// count above which tool details are held back.
 fn validate_reply_settings(s: &Settings) -> Result<(), String> {
-    let checks: [(&str, bool); 6] = [
+    let checks: [(&str, bool); 7] = [
         ("max_reply_chars", s.max_reply_chars <= 1_000_000),
+        ("tools.on_demand_tokens", s.tools.on_demand_tokens <= 10_000_000),
         ("limits.attach_max_files", (1..=20).contains(&s.limits.attach_max_files)),
         ("limits.attach_total_chars", (1000..=100_000_000).contains(&s.limits.attach_total_chars)),
         ("limits.attach_image_mb", (1..=20).contains(&s.limits.attach_image_mb)),
@@ -925,6 +954,26 @@ mod tests {
             assert!(with_value(&s, key, bad).is_err(), "{key}={bad} should fail");
             assert!(with_value(&s, key, good).is_ok(), "{key}={good} should pass");
         }
+    }
+
+    #[test]
+    fn tool_details_on_demand_are_on_by_default_and_the_old_threshold_still_reads() {
+        let s = Settings::default();
+        assert!(s.tools.on_demand);
+        assert_eq!(s.tools.on_demand_tokens, 0);
+        // a file written before these settings existed still reads, the old key included
+        let old: Settings =
+            serde_json::from_value(json!({"mcp": {"lazy_threshold": 10, "servers": [{"id": "a", "always_load": true}, {"id": "b"}]}}))
+                .unwrap();
+        assert!(old.tools.on_demand && old.mcp.lazy_threshold == 10);
+        assert!(old.mcp.servers[0].always_load && !old.mcp.servers[1].always_load);
+        // a server without the option writes nothing for it
+        assert!(serde_json::to_value(&old.mcp.servers[1]).unwrap().get("always_load").is_none());
+        assert!(!with_value(&s, "tools.on_demand", "false").unwrap().tools.on_demand);
+        assert_eq!(with_value(&s, "tools.on_demand_tokens", "2000").unwrap().tools.on_demand_tokens, 2000);
+        assert!(with_value(&s, "tools.on_demand_tokens", "-1").is_err());
+        assert!(with_value(&s, "tools.on_demand_tokens", "10000001").unwrap_err().contains("tools.on_demand_tokens"));
+        assert!(with_value(&s, "tools.on_demand", "\"yes\"").is_err());
     }
 
     #[test]

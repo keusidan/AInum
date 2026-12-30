@@ -291,8 +291,8 @@ pub async fn run(c: &mut Controller, text: &str, cancel: &CancellationToken) -> 
                     lines.push(format!("  {} {}", t.name, t.description.lines().next().unwrap_or("")));
                 }
             }
-            if c.mcp.lazy {
-                lines.push("There are many tools, so the model gets them through mcp_find / mcp_describe / mcp_call".into());
+            if let Some(note) = c.on_demand_note() {
+                lines.push(note);
             }
             say(lines.join("\n"))
         }

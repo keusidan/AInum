@@ -95,9 +95,9 @@ pub async fn build_with(
     let fill = |v: &str| placeholders::substitute(v, |id| store.value(id));
     let timeout = Duration::from_secs(s.limits.mcp_timeout_secs);
     let (mcp, errors) = match pool {
-        Some(pool) => pool.get(&s.mcp.servers, s.mcp.lazy_threshold, &fill, timeout).await,
+        Some(pool) => pool.get(&s.mcp.servers, &fill, timeout).await,
         None => {
-            let (m, errors) = mcp::Manager::start(&s.mcp.servers, s.mcp.lazy_threshold, &fill, timeout).await;
+            let (m, errors) = mcp::Manager::start(&s.mcp.servers, &fill, timeout).await;
             (Arc::new(m), errors)
         }
     };

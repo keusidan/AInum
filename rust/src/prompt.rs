@@ -69,7 +69,80 @@ pub struct PromptParts<'a> {
     pub model_prompt: &'a str,
     pub secret_ids: &'a [String],
     pub coding_ready: bool,
-    pub mcp_lazy: bool,
+    /// The tools whose details are held back until the model loads them ([on_demand_section]); empty when
+    /// every tool is sent in full.
+    pub held_tools: &'a [HeldTool],
+}
+
+/// A tool the model sees only by name until it loads it with `tool_search`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldTool {
+    pub name: String,
+    pub description: String,
+    /// the MCP server it comes from; None for a built-in tool
+    pub server: Option<String>,
+}
+
+/// How long one tool's line in the instructions may be, in characters of its description.
+const HELD_LINE_CHARS: usize = 80;
+
+/// The list of held-back tools is replaced by a count per server above this many tools...
+const HELD_MAX_TOOLS: usize = 100;
+
+/// ...or above about this many tokens.
+const HELD_MAX_TOKENS: u64 = 1500;
+
+/// The first line of [text], cut to about [HELD_LINE_CHARS] characters.
+fn first_line(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    if line.chars().count() <= HELD_LINE_CHARS {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(HELD_LINE_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// The section that tells the model which tools it has to load before it calls them: every tool as
+/// `name: first line of its description`, or, when that would be long (more than [HELD_MAX_TOOLS] tools
+/// or about [HELD_MAX_TOKENS] tokens), each MCP server with its number of tools and the built-in names.
+/// Empty when nothing is held back.
+pub fn on_demand_section(held: &[HeldTool]) -> String {
+    if held.is_empty() {
+        return String::new();
+    }
+    let head = "\n\n# Tools to load first\nThese tools are given here by name only. Load one with tool_search (names: the exact names, or query: words to find tools) before you call it; from your next step on it is an ordinary tool with its full parameters, and it stays loaded. mcp_call {name, arguments} also calls one without loading it.";
+    let lines: Vec<String> = held
+        .iter()
+        .map(|t| {
+            let d = first_line(&t.description);
+            if d.is_empty() { format!("- {}", t.name) } else { format!("- {}: {d}", t.name) }
+        })
+        .collect();
+    let list = lines.join("\n");
+    if held.len() <= HELD_MAX_TOOLS && crate::compaction::estimate_tokens(&list) <= HELD_MAX_TOKENS {
+        return format!("{head}\n{list}");
+    }
+    // too many to list: the servers with their counts, and the built-in names
+    let mut servers: Vec<(&str, usize)> = vec![];
+    let mut builtin: Vec<&str> = vec![];
+    for t in held {
+        match &t.server {
+            Some(s) => match servers.iter_mut().find(|(n, _)| *n == s.as_str()) {
+                Some((_, n)) => *n += 1,
+                None => servers.push((s.as_str(), 1)),
+            },
+            None => builtin.push(t.name.as_str()),
+        }
+    }
+    let mut out =
+        format!("{head}\nThere are {} of them, too many to list: search with tool_search (query) to find the ones you need.", held.len());
+    for (s, n) in servers {
+        out.push_str(&format!("\n- MCP server {s}: {n} tools (named mcp_{s}__…)"));
+    }
+    if !builtin.is_empty() {
+        out.push_str(&format!("\n- built in: {}", builtin.join(", ")));
+    }
+    out
 }
 
 pub fn build(p: &PromptParts) -> String {
@@ -94,11 +167,7 @@ pub fn build_with_base(p: &PromptParts, base: &str) -> String {
     if !p.secret_ids.is_empty() {
         b.push_str(&format!("\n\n# Secrets you may use (by id only)\n{}", p.secret_ids.join(", ")));
     }
-    if p.mcp_lazy {
-        b.push_str(
-            "\n\n# MCP tools\nThere are many MCP tools. Find them with mcp_find, read one with mcp_describe, call it with mcp_call.",
-        );
-    }
+    b.push_str(&on_demand_section(p.held_tools));
     if p.coding_ready {
         b.push_str("\n\n");
         b.push_str(&planner_instructions(&p.settings.coding));
@@ -199,7 +268,7 @@ mod tests {
             model_prompt: "",
             secret_ids: &["gem".into()],
             coding_ready: false,
-            mcp_lazy: false,
+            held_tools: &[],
         };
         let a = build(&p);
         assert!(a.starts_with(SHARED_BASE));
@@ -210,5 +279,66 @@ mod tests {
         assert!(!date_re.is_match(&a));
         let custom = build_with_base(&p, "CUSTOM_BASE");
         assert!(custom.starts_with("CUSTOM_BASE\n\n# Environment"));
+        assert!(!a.contains("# Tools to load first"), "nothing is held back");
+    }
+
+    fn held(name: &str, description: &str, server: Option<&str>) -> HeldTool {
+        HeldTool { name: name.into(), description: description.into(), server: server.map(str::to_string) }
+    }
+
+    #[test]
+    fn the_short_form_lists_each_held_back_tool_with_the_first_line_of_its_description() {
+        let long = "x".repeat(200);
+        let tools = vec![
+            held("mcp_gh__issues", "List issues.\nMore detail here.", Some("gh")),
+            held("web_search", "Search the web.", None),
+            held("mcp_gh__long", &long, Some("gh")),
+            held("mcp_gh__bare", "", Some("gh")),
+        ];
+        let s = on_demand_section(&tools);
+        assert!(s.starts_with("\n\n# Tools to load first\n"), "{s}");
+        assert!(s.contains("tool_search") && s.contains("mcp_call"), "{s}");
+        assert!(s.contains("\n- mcp_gh__issues: List issues.\n"), "{s}");
+        assert!(!s.contains("More detail"), "{s}");
+        assert!(s.contains("\n- web_search: Search the web."), "{s}");
+        let line = s.lines().find(|l| l.starts_with("- mcp_gh__long")).unwrap();
+        assert_eq!(line.chars().count(), "- mcp_gh__long: ".len() + 80, "{line}");
+        assert!(line.ends_with('…'));
+        assert!(s.ends_with("\n- mcp_gh__bare"), "{s}");
+        assert_eq!(on_demand_section(&[]), "");
+    }
+
+    #[test]
+    fn the_long_form_counts_the_tools_of_each_server_and_names_the_built_in_ones() {
+        let mut tools: Vec<HeldTool> = (0..120).map(|i| held(&format!("mcp_big__t{i}"), "Does a thing.", Some("big"))).collect();
+        tools.push(held("mcp_small__one", "One.", Some("small")));
+        tools.push(held("show", "Show a page.", None));
+        tools.push(held("get_time", "The time.", None));
+        let s = on_demand_section(&tools);
+        assert!(s.contains("There are 123 of them"), "{s}");
+        assert!(s.contains("\n- MCP server big: 120 tools (named mcp_big__…)"), "{s}");
+        assert!(s.contains("\n- MCP server small: 1 tools"), "{s}");
+        assert!(s.contains("\n- built in: show, get_time"), "{s}");
+        assert!(!s.contains("mcp_big__t7"), "{s}");
+        // few tools with long descriptions also take the long form, by their tokens
+        let wordy: Vec<HeldTool> =
+            (0..60).map(|i| held(&format!("mcp_w__a_rather_long_tool_name_number_{i}"), &"word ".repeat(30), Some("w"))).collect();
+        assert!(on_demand_section(&wordy).contains("- MCP server w: 60 tools"));
+        // and the tokens of the prompt follow
+        let s = Settings::default();
+        let p = PromptParts {
+            base: None,
+            settings: &s,
+            agent: &crate::agents::GENERAL,
+            mode: PermissionMode::Ask,
+            cwd: Path::new("w"),
+            is_git: false,
+            instructions: &[],
+            model_prompt: "",
+            secret_ids: &[],
+            coding_ready: false,
+            held_tools: &tools[120..],
+        };
+        assert!(build(&p).contains("- show: Show a page."));
     }
 }

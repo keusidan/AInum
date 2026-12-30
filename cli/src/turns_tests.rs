@@ -1060,3 +1060,186 @@ async fn a_turn_can_add_working_folders_for_that_turn() {
     c.answer(&ask, json!({"decision": "decline"})).await;
     c.turn(&turn).await;
 }
+
+/// A stdio MCP server `t` with one tool, `echo`, that answers `pong`: the settings lines that start it
+/// (trusted, so a call does not ask), with [extra] added to its table. The folder holds its script.
+#[cfg(unix)]
+fn echo_server(extra: &str) -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("server.sh");
+    std::fs::write(
+        &script,
+        r#"while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id" ;;
+    *'"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"Echo text back","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}}\n' "$id" ;;
+    *'"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"pong"}]}}\n' "$id" ;;
+  esac
+done
+"#,
+    )
+    .unwrap();
+    let lines = format!(
+        "[[mcp.servers]]\nid = \"t\"\ncommand = \"sh\"\nargs = [\"{}\"]\nenabled = true\ntrusted_tools = [\"echo\"]\n{extra}\n",
+        script.display()
+    );
+    (dir, lines)
+}
+
+/// The names of the tools a request sent.
+fn tool_names(body: &Value) -> Vec<String> {
+    body["tools"].as_array().into_iter().flatten().filter_map(|t| t["function"]["name"].as_str().map(str::to_string)).collect()
+}
+
+/// The system message of a request.
+fn system_text(body: &Value) -> String {
+    body["messages"][0]["content"].as_str().unwrap_or("").to_string()
+}
+
+/// The answers of the tools in the last request, in order.
+fn tool_answers(body: &Value) -> Vec<String> {
+    body["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_back_tool_is_named_in_the_instructions_and_sent_in_full_once_tool_search_loads_it() {
+    let m = model(vec![
+        tool_reply("tool_search", json!({"query": "echo"})),
+        tool_reply("mcp_t__echo", json!({"text": "hi"})),
+        text_reply("done"),
+        text_reply("again"),
+        text_reply("SUMMARY OF EARLIER"),
+    ])
+    .await;
+    let (_server, mcp) = echo_server("");
+    let home =
+        Home::with_settings(&m.url, &format!("[compaction]\nkeep_turns = 1\n\n{mcp}"), "autoTitle = false\naiAgentSelection = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "od", "input": "echo something", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed", "{notes:#?}");
+    let bodies = m.bodies();
+    // the first request names it only, and offers the search
+    let first = tool_names(&bodies[0]);
+    assert!(first.contains(&"tool_search".to_string()) && first.contains(&"mcp_call".to_string()), "{first:?}");
+    assert!(!first.contains(&"mcp_t__echo".to_string()) && !first.contains(&"show".to_string()), "{first:?}");
+    assert!(first.contains(&"read_file".to_string()), "{first:?}");
+    let system = system_text(&bodies[0]);
+    assert!(system.contains("# Tools to load first") && system.contains("\n- mcp_t__echo: Echo text back"), "{system}");
+    // the search answers with the tool, and the next request sends it in full
+    let answer = &tool_answers(&bodies[1])[0];
+    assert!(answer.contains("- mcp_t__echo — Echo text back\n  parameters: text (string)"), "{answer}");
+    assert!(tool_names(&bodies[1]).contains(&"mcp_t__echo".to_string()));
+    assert_eq!(system_text(&bodies[1]), system, "the instructions stay the same");
+    assert_eq!(tool_answers(&bodies[2]).last().unwrap(), "pong");
+    // kept with the session: the next turn (and a resumed conversation) still sends it
+    assert_eq!(home.session("od").loaded, ["mcp_t__echo"]);
+    let turn = c.start(json!({"sessionId": "od", "input": "more"})).await;
+    c.turn(&turn).await;
+    assert!(tool_names(&m.bodies()[3]).contains(&"mcp_t__echo".to_string()));
+    // a compaction forgets it: the model searches again
+    let r = c.call("session/compact", json!({"sessionId": "od"})).await;
+    assert_eq!(r["result"], json!({}), "{r}");
+    let s = home.session("od");
+    assert!(s.history.iter().any(|m| m.text().contains("SUMMARY OF EARLIER")));
+    assert!(s.loaded.is_empty(), "{:?}", s.loaded);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_back_tool_called_by_its_name_runs_and_is_loaded_and_mcp_call_runs_without_loading() {
+    let m = model(vec![
+        tool_reply("mcp_call", json!({"name": "show", "arguments": {"html": "<p>x</p>", "title": "Shown"}})),
+        tool_reply("mcp_call", json!({"name": "mcp_t__echo", "arguments": {}})),
+        tool_reply("mcp_call", json!({"name": "read_file", "arguments": {"path": "x"}})),
+        tool_reply("mcp_t__echo", json!({})),
+        text_reply("done"),
+    ])
+    .await;
+    let (_server, mcp) = echo_server("");
+    let home = Home::with_settings(&m.url, &mcp, "autoTitle = false\naiAgentSelection = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "dc", "input": "go", "cwd": home.work()})).await;
+    let notes = c.turn(&turn).await;
+    assert_eq!(completed(&notes)["params"]["status"], "completed", "{notes:#?}");
+    assert!(notes.iter().any(|n| n["method"] == "turn/page" && n["params"]["title"] == "Shown"), "a built-in tool through mcp_call");
+    let bodies = m.bodies();
+    let answers = tool_answers(&bodies[4]);
+    assert_eq!(answers[1], "pong", "{answers:?}");
+    assert!(answers[2].contains("read_file is one of your tools: call it directly"), "{answers:?}");
+    assert_eq!(answers[3], "pong", "called directly before it was loaded: it runs");
+    // mcp_call loads nothing; the direct call loads the tool for the next request
+    for b in &bodies[..4] {
+        assert!(!tool_names(b).contains(&"mcp_t__echo".to_string()) && !tool_names(b).contains(&"show".to_string()));
+    }
+    assert!(tool_names(&bodies[4]).contains(&"mcp_t__echo".to_string()));
+    assert_eq!(home.session("dc").loaded, ["mcp_t__echo"]);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_older_mcp_find_and_mcp_describe_load_like_tool_search() {
+    let m = model(vec![
+        tool_reply("mcp_find", json!({"query": "echo"})),
+        tool_reply("mcp_describe", json!({"name": "show"})),
+        text_reply("done"),
+    ])
+    .await;
+    let (_server, mcp) = echo_server("");
+    let home = Home::with_settings(&m.url, &mcp, "autoTitle = false\naiAgentSelection = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "al", "input": "go", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    let bodies = m.bodies();
+    assert!(!tool_names(&bodies[0]).contains(&"mcp_find".to_string()), "the old names are not offered");
+    let answers = tool_answers(&bodies[2]);
+    assert!(answers[0].contains("- mcp_t__echo — Echo text back"), "{answers:?}");
+    assert!(answers[1].contains("- show — "), "{answers:?}");
+    let last = tool_names(&bodies[2]);
+    assert!(last.contains(&"mcp_t__echo".to_string()) && last.contains(&"show".to_string()), "{last:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_with_always_load_and_the_setting_off_send_tools_in_full() {
+    let m = model(vec![text_reply("a"), text_reply("b")]).await;
+    let (_server, mcp) = echo_server("always_load = true");
+    let home = Home::with_settings(&m.url, &mcp, "autoTitle = false\naiAgentSelection = false\n");
+    let reg = Registry::new(home.paths());
+    let mut c = Client::new(reg, home.paths());
+    let turn = c.start(json!({"sessionId": "aw", "input": "go", "cwd": home.work()})).await;
+    c.turn(&turn).await;
+    let body = &m.bodies()[0];
+    assert!(tool_names(body).contains(&"mcp_t__echo".to_string()));
+    assert!(!system_text(body).contains("- mcp_t__echo:"), "{}", system_text(body));
+    assert!(tool_names(body).contains(&"tool_search".to_string()), "the rarely used built-in tools are still held back");
+
+    // tools.on_demand off: everything in full, no search, no list; the counts follow what is sent
+    let (_server2, mcp) = echo_server("");
+    let on = Home::with_settings(&m.url, &mcp, "autoTitle = false\naiAgentSelection = false\n");
+    let off = Home::with_settings(&m.url, &format!("[tools]\non_demand = false\n\n{mcp}"), "autoTitle = false\naiAgentSelection = false\n");
+    let mut c = Client::new(Registry::new(off.paths()), off.paths());
+    let turn = c.start(json!({"sessionId": "of", "input": "go", "cwd": off.work()})).await;
+    c.turn(&turn).await;
+    let body = &m.bodies()[1];
+    let names = tool_names(body);
+    assert!(names.contains(&"mcp_t__echo".to_string()) && names.contains(&"show".to_string()), "{names:?}");
+    assert!(!names.contains(&"tool_search".to_string()) && !names.contains(&"mcp_call".to_string()), "{names:?}");
+    assert!(!system_text(body).contains("# Tools to load first"));
+    let ctx_off = c.call("session/context", json!({"cwd": off.work()})).await["result"].clone();
+    let mut c = Client::new(Registry::new(on.paths()), on.paths());
+    let ctx_on = c.call("session/context", json!({"cwd": on.work()})).await["result"].clone();
+    assert!(ctx_on["tools"].as_u64().unwrap() < ctx_off["tools"].as_u64().unwrap(), "{ctx_on} {ctx_off}");
+    assert!(ctx_on["instructions"].as_u64().unwrap() > ctx_off["instructions"].as_u64().unwrap(), "{ctx_on} {ctx_off}");
+}

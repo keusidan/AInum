@@ -23,6 +23,7 @@ use crate::delegation;
 use crate::hooks;
 use crate::llm::{self, ChatRequest, Completion, Message, ProviderError, StreamEvent, ToolCall, ToolSpec};
 use crate::mcp;
+use crate::on_demand;
 use crate::permissions::{Decision, PermissionState, ToolKind};
 use crate::prompt;
 use crate::provider::{self, ModelConfig, ProviderConfig, ThinkingFormat, parse_ref};
@@ -419,13 +420,15 @@ impl Controller {
             model_prompt: &model.prompt,
             secret_ids: &ids,
             coding_ready: coding,
-            mcp_lazy: self.mcp.lazy,
+            held_tools: &self.offer(agent).held_tools(),
         });
         text.push_str(&reply_rules(&self.settings, coding));
         text
     }
 
-    pub fn tool_specs(&self, agent: &Agent) -> Vec<ToolSpec> {
+    /// Every tool [agent] is offered, with its full definition, and which of them are held back until the
+    /// model loads them (see [on_demand]).
+    pub fn offer(&self, agent: &Agent) -> on_demand::Offer {
         let mode = self.perms.mode;
         let ex = &self.extras;
         let mut out: Vec<ToolSpec> = tools::specs()
@@ -443,10 +446,32 @@ impl Controller {
         if tools::offered(agent, crate::runner::session::NAME, ex) {
             out.push(tools::shell_session_spec(ex, &self.book()));
         }
+        let mut all: Vec<on_demand::Candidate> = out.into_iter().map(on_demand::Candidate::builtin).collect();
         if agent.allows("mcp_x__y") {
-            out.extend(self.mcp.specs());
+            all.extend(self.mcp.specs().into_iter().map(|(spec, c)| on_demand::Candidate {
+                spec,
+                server: Some(c.id.clone()),
+                always: c.always_load,
+            }));
         }
-        out
+        on_demand::plan(all, &self.session.loaded, &self.settings.tools)
+    }
+
+    /// The tools sent with the next request of [agent] (those held back are named in the instructions).
+    pub fn tool_specs(&self, agent: &Agent) -> Vec<ToolSpec> {
+        self.offer(agent).sent
+    }
+
+    /// What `/mcp` says about the tools held back: None when every tool is sent in full.
+    pub fn on_demand_note(&self) -> Option<String> {
+        let o = self.offer(self.last_agent.unwrap_or(&agents::CODING));
+        let held = o.listed.iter().filter(|c| o.is_held(&c.spec.name)).count();
+        o.active().then(|| {
+            format!(
+                "{held} tools are given to the model by name only until it loads them with tool_search ({} loaded; tools.on_demand)",
+                o.listed.len() - held
+            )
+        })
     }
 
     /// Asks the user; the wait holds no runtime thread.
@@ -1196,16 +1221,34 @@ impl Controller {
 
     /// Runs one call: checks, asks, runs, and returns what the model is told.
     async fn run_tool(&mut self, agent: &Agent, call: &ToolCall, cancel: &CancellationToken, meter: &mut RunMeter) -> (String, bool) {
+        let (content, ok, external) = self.run_tool_inner(agent, call, cancel, meter).await;
+        if external {
+            self.perms.external_seen = true;
+        }
+        (content, ok)
+    }
+
+    /// [run_tool] with whether what came back is from outside (an MCP server).
+    async fn run_tool_inner(
+        &mut self,
+        agent: &Agent,
+        call: &ToolCall,
+        cancel: &CancellationToken,
+        meter: &mut RunMeter,
+    ) -> (String, bool, bool) {
         let name = call.name.as_str();
         let args = match call.args() {
             Ok(a) => a,
             Err(e) => {
                 self.ui.tool_start(name, "");
                 self.ui.tool_end(name, false, &e);
-                return (format!("Error: {e}. Call the tool again with a valid JSON object."), false);
+                return (format!("Error: {e}. Call the tool again with a valid JSON object."), false, false);
             }
         };
-        let offered = self.tool_specs(agent).iter().any(|t| t.name == name) || (name == "mcp_call" && self.mcp.lazy);
+        let offer = self.offer(agent);
+        let held = offer.is_held(name);
+        let old_name = offer.active() && matches!(name, on_demand::OLD_FIND | on_demand::OLD_DESCRIBE);
+        let offered = offer.is_sent(name) || held || old_name;
         if !offered {
             let why = if self.perms.mode == settings::PermissionMode::Plan && matches!(name, "write_file" | "edit_file" | "delegate") {
                 "not available in plan mode".to_string()
@@ -1214,9 +1257,15 @@ impl Controller {
             };
             self.ui.tool_start(name, "");
             self.ui.tool_end(name, false, &why);
-            return (format!("Error: {why}. Use one of the tools you were given."), false);
+            return (format!("Error: {why}. Use one of the tools you were given."), false, false);
         }
-        let (content, ok, external) = match name {
+        if held {
+            // called by its name before it was loaded: it runs with the same checks, and is loaded
+            if let Err(e) = self.session.load_tools(&[name.to_string()]) {
+                self.ui.notice(Level::Warn, &format!("cannot save the session: {e}"));
+            }
+        }
+        match name {
             "ask_user" => {
                 let answer = self.ui.clone().ask_async(question_of(&args)).await;
                 match answer {
@@ -1261,30 +1310,69 @@ impl Controller {
                 let (c, ok) = self.delegate(&args, cancel, meter).await;
                 (c, ok, false)
             }
-            "mcp_find" => (self.mcp.find(args.get("query").and_then(Value::as_str).unwrap_or("")), true, false),
-            "mcp_describe" => (self.mcp.describe(args.get("name").and_then(Value::as_str).unwrap_or("")), true, false),
-            n if n == "mcp_call" || n.starts_with("mcp_") => {
-                let (full, a) = if n == "mcp_call" {
-                    (
-                        args.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
-                        args.get("arguments").cloned().unwrap_or(json!({})),
-                    )
-                } else {
-                    (n.to_string(), Value::Object(args.clone()))
-                };
-                self.call_mcp(&full, a).await
+            on_demand::SEARCH | on_demand::OLD_FIND | on_demand::OLD_DESCRIBE => self.tool_search(&offer, name, &args),
+            on_demand::CALL => {
+                let inner = args.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                let a = args.get("arguments").cloned().unwrap_or(json!({}));
+                self.call_by_name(&offer, &inner, a, cancel).await
             }
+            n if n.starts_with("mcp_") => self.call_mcp(n, Value::Object(args.clone())).await,
             _ => self.run_builtin(name, &args, cancel).await,
-        };
-        if external {
-            self.perms.external_seen = true;
         }
-        (content, ok)
+    }
+
+    /// `tool_search` (and its older names `mcp_find` / `mcp_describe`): finds tools among those of
+    /// [offer] given by name only, describes them, and loads them for the next request.
+    fn tool_search(&mut self, offer: &on_demand::Offer, name: &str, args: &Map<String, Value>) -> (String, bool, bool) {
+        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let (query, names) = match name {
+            on_demand::OLD_FIND => (text("query"), vec![]),
+            on_demand::OLD_DESCRIBE => (String::new(), vec![text("name")]),
+            _ => (
+                text("query"),
+                args.get("names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            ),
+        };
+        let summary = [query.trim().to_string(), names.join(", ")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        self.ui.tool_start(name, &summary);
+        let found = on_demand::search(&offer.listed, &query, &names);
+        if let Err(e) = self.session.load_tools(&found.names) {
+            self.ui.notice(Level::Warn, &format!("cannot save the session: {e}"));
+        }
+        let ok = !found.names.is_empty();
+        let said = if ok { format!("Loaded {}", found.names.join(", ")) } else { "Nothing found".into() };
+        self.ui.tool_end(name, ok, &said);
+        (found.text, ok, false)
+    }
+
+    /// `mcp_call`: runs [name], a tool of [offer] given by name only (or an MCP tool sent in full), with
+    /// [a] as its arguments, without loading it; the same checks as a direct call.
+    async fn call_by_name(&mut self, offer: &on_demand::Offer, name: &str, a: Value, cancel: &CancellationToken) -> (String, bool, bool) {
+        let mcp = name.starts_with("mcp_") && self.mcp.find_tool(name).is_some() && (offer.is_listed(name) || offer.is_sent(name));
+        if mcp {
+            return self.call_mcp(name, a).await;
+        }
+        if !offer.is_listed(name) {
+            let why = if offer.is_sent(name) {
+                format!("{name} is one of your tools: call it directly")
+            } else {
+                format!("there is no tool named {name} (find one with tool_search)")
+            };
+            self.ui.tool_start(on_demand::CALL, name);
+            self.ui.tool_end(on_demand::CALL, false, &why);
+            return (format!("Error: {why}"), false, false);
+        }
+        let Value::Object(args) = a else {
+            self.ui.tool_start(name, "");
+            self.ui.tool_end(name, false, "arguments is not an object");
+            return (format!("Error: arguments of {name} must be a JSON object"), false, false);
+        };
+        self.run_builtin(name, &args, cancel).await
     }
 
     async fn call_mcp(&mut self, full: &str, a: Value) -> (String, bool, bool) {
         let Some((client, tool)) = self.mcp.find_tool(full) else {
-            return (format!("Error: there is no MCP tool named {full} (search with mcp_find)"), false, false);
+            return (format!("Error: there is no MCP tool named {full} (find one with tool_search)"), false, false);
         };
         let tool_name = tool.name.clone();
         let server = client.id.clone();
@@ -1727,9 +1815,11 @@ impl Controller {
         let tool_tokens = compaction::estimate_tokens(&serde_json::to_string(&tools).unwrap_or_default());
         let overhead = compaction::estimate_tokens(&system) + tool_tokens;
         if overhead * 100 > ctx * self.settings.token_precheck.overhead_percent as u64 {
-            let mcp_part = compaction::estimate_tokens(&serde_json::to_string(&self.mcp.specs()).unwrap_or_default());
+            let mcp_sent: Vec<&ToolSpec> =
+                tools.iter().filter(|t| t.name.starts_with("mcp_") && self.mcp.find_tool(&t.name).is_some()).collect();
+            let mcp_part = compaction::estimate_tokens(&serde_json::to_string(&mcp_sent).unwrap_or_default());
             return Err(format!(
-                "the instructions and tool definitions alone are about {} tokens, over the limit for a {}-token context ({}%) (MCP tools: about {} tokens). Use fewer MCP servers or lower mcp.lazy_threshold",
+                "the instructions and tool definitions alone are about {} tokens, over the limit for a {}-token context ({}%) (MCP tools sent in full: about {} tokens). Use fewer MCP servers, turn tools.on_demand on (with a lower tools.on_demand_tokens), or take always_load off a server",
                 crate::ui::thousands(overhead),
                 crate::ui::thousands(ctx),
                 self.settings.token_precheck.overhead_percent,
@@ -1847,6 +1937,8 @@ impl Controller {
         let n = cut;
         let replaced = compaction::replace(&self.session.history, cut, &summary);
         let _ = self.session.replace(replaced);
+        // the summary no longer holds the searches: the model searches again for what it needs
+        let _ = self.session.clear_loaded_tools();
         let after = fixed + compaction::estimate_messages(&self.session.history);
         self.ui.notice(
             Level::Info,

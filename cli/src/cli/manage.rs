@@ -264,7 +264,7 @@ pub async fn mcp(action: &McpCmd, paths: &Paths, cwd: &Path) -> Result<()> {
             let timeout = Duration::from_secs(loaded.settings.limits.mcp_timeout_secs);
             let mut failed = false;
             for s in &servers {
-                let (m, errors) = crate::mcp::Manager::start(std::slice::from_ref(s), usize::MAX, &fill, timeout).await;
+                let (m, errors) = crate::mcp::Manager::start(std::slice::from_ref(s), &fill, timeout).await;
                 for e in &errors {
                     failed = true;
                     println!("{} {}: {e}", red("✕"), s.id);
