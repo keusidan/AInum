@@ -15,6 +15,7 @@ pub mod effort;
 pub mod hooks;
 pub mod markdown;
 pub mod mcp;
+pub mod notify;
 pub mod permissions;
 pub mod repl;
 pub mod reply_log;

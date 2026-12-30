@@ -58,6 +58,8 @@ pub enum Effect {
     RemoveSaved(String),
     /// stop the running reply
     CancelReply,
+    /// tell the terminal (the bell or a desktop notification): the bytes to write between two frames
+    Notify(String),
     Quit,
     /// ask the provider's `/models` (a test, and the list of models)
     Probe(String),

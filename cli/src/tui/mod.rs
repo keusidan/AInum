@@ -327,6 +327,7 @@ impl Runner {
             Effect::RemoveSaved(entry) => {
                 let _ = self.jobs.send(Job::RemoveSaved(entry));
             }
+            Effect::Notify(seq) => crate::notify::write(&seq),
             Effect::CancelReply => {
                 if let Some(c) = &self.cancel {
                     c.cancel();

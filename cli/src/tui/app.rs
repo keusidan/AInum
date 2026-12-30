@@ -305,8 +305,9 @@ impl App {
         let fx = match e {
             AppEvent::Term(_) => vec![],
             AppEvent::Ui(u) => {
+                let note = self.notice_for(&u);
                 self.on_ui(u);
-                vec![]
+                note.into_iter().collect()
             }
             AppEvent::JobDone { end, reply } => self.job_done(end, reply),
             AppEvent::Snapshot(s) => {
@@ -418,8 +419,35 @@ impl App {
         self.tr.scroll.to_bottom();
     }
 
+    /// The bell or notification an event of the controller asks for (approval, a question), as `ui.notify` says.
+    fn notice_for(&self, u: &UiEvent) -> Option<Effect> {
+        let ui = &self.snap.settings.ui;
+        let seq = match u {
+            UiEvent::Approve { req, .. } => {
+                crate::notify::for_event(ui, crate::notify::Event::NeedsYou, &format!("Waiting for your approval: {}", req.title))
+            }
+            UiEvent::Ask { q, .. } => {
+                crate::notify::for_event(ui, crate::notify::Event::NeedsYou, &format!("A question waits for your answer: {}", q.question))
+            }
+            _ => None,
+        };
+        seq.map(Effect::Notify)
+    }
+
     fn job_done(&mut self, end: JobEnd, reply: bool) -> Vec<Effect> {
         self.pending = self.pending.saturating_sub(1);
+        let ui = &self.snap.settings.ui;
+        let note = match (reply, end) {
+            (true, JobEnd::Done) => crate::notify::for_event(ui, crate::notify::Event::Done, "The reply is ready"),
+            (true, JobEnd::Failed) => crate::notify::for_event(ui, crate::notify::Event::Failed, "The reply failed"),
+            _ => None,
+        };
+        let mut fx: Vec<Effect> = note.map(Effect::Notify).into_iter().collect();
+        fx.extend(self.job_finished(end, reply));
+        fx
+    }
+
+    fn job_finished(&mut self, end: JobEnd, reply: bool) -> Vec<Effect> {
         if reply {
             self.replying = false;
             self.tr.close_open();
@@ -1629,6 +1657,29 @@ mod tests {
         a.on_event(AppEvent::JobDone { end: JobEnd::Cancelled, reply: true });
         assert_eq!(a.ed.text(), "not read");
         assert!(a.tr.blocks().all(|b| !matches!(b, Block::User { queued: true, .. })));
+    }
+
+    #[test]
+    fn the_terminal_is_told_when_a_reply_ends_fails_or_waits_as_the_setting_says() {
+        let mut a = app();
+        assert!(a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true }).is_empty(), "off by default");
+        a.snap.settings.ui.notify = crate::settings_spec::NotifyStyle::Bell;
+        a.pending = 1;
+        assert_eq!(a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: true }), vec![Effect::Notify("\x07".into())]);
+        a.pending = 1;
+        assert_eq!(a.on_event(AppEvent::JobDone { end: JobEnd::Failed, reply: true }), vec![Effect::Notify("\x07".into())]);
+        a.pending = 1;
+        assert!(a.on_event(AppEvent::JobDone { end: JobEnd::Cancelled, reply: true }).is_empty(), "the user stopped it");
+        a.pending = 1;
+        assert!(a.on_event(AppEvent::JobDone { end: JobEnd::Done, reply: false }).is_empty(), "a command is no reply");
+        a.snap.settings.ui.notify = crate::settings_spec::NotifyStyle::Osc9;
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let fx = a.on_event(AppEvent::Ui(UiEvent::Approve { req: request(ToolKind::Command), reply: Reply(tx) }));
+        assert_eq!(fx, vec![Effect::Notify("\x1b]9;AInum: Waiting for your approval: $ touch b.txt\x07".into())]);
+        a.snap.settings.ui.notify_needs_you = false;
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let q = crate::ui::Question::new("Which?", vec![]);
+        assert!(a.on_event(AppEvent::Ui(UiEvent::Ask { q, reply: Reply(tx) })).is_empty());
     }
 
     #[test]

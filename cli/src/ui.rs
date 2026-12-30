@@ -516,6 +516,7 @@ impl Ui for TerminalUi {
         }
         choices.push_str(&format!("  {} Deny (you can add a reason after it)", paint("[n]", Style::fg(Token::Red).bold())));
         card.push_str(&format!("{} {choices}\n", edge("╰")));
+        crate::notify::tell(crate::notify::Event::NeedsYou, &format!("Waiting for your approval: {}", req.title));
         eprint!("{card}{} ", paint("›", Style::fg(Token::Accent)));
         let _ = std::io::stderr().flush();
         let mut line = String::new();
@@ -556,6 +557,7 @@ impl Ui for TerminalUi {
         }
         card.push_str(&format!("{} {}\n", paint("╰", Style::fg(Token::Accent)), paint(ask_hint(q), Style::fg(Token::Faint))));
         eprint!("{card}");
+        crate::notify::tell(crate::notify::Event::NeedsYou, &format!("A question waits for your answer: {}", q.question));
         loop {
             eprint!("{} ", paint("›", Style::fg(Token::Accent)));
             let _ = std::io::stderr().flush();

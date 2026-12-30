@@ -124,11 +124,17 @@ pub async fn start(c: &mut Controller, how: Start<'_>) -> Outcome {
     };
     let r = c.start(how, cancel).await;
     watcher.abort();
+    match &r {
+        Outcome::Done => crate::notify::tell(crate::notify::Event::Done, "The reply is ready"),
+        Outcome::Failed(e) => crate::notify::tell(crate::notify::Event::Failed, &format!("The reply failed: {e}")),
+        Outcome::Cancelled => {}
+    }
     r
 }
 
 pub async fn run(mut c: Controller, first: Option<String>) -> Result<()> {
     banner(&c);
+    crate::notify::configure(&c.settings.ui);
     let mut names: Vec<String> = COMMANDS.iter().map(|(n, _)| n.to_string()).collect();
     for (n, _, _) in app::custom_commands(&c.paths, &c.root) {
         names.push(format!("/{n}"));
@@ -445,6 +451,7 @@ pub async fn command(c: &mut Controller, text: &str) -> Result<bool> {
             } else {
                 c.settings = settings::set_value(&c.settings, key, value)?;
                 c.reload_extras();
+                crate::notify::configure(&c.settings.ui);
                 if key == "mode" {
                     c.perms.mode = c.settings.mode;
                 }
