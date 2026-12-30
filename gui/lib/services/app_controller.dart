@@ -303,6 +303,18 @@ class AppController extends ChangeNotifier {
   /// The folder the command line works in for the chat on the screen (null: the chats do not run on it).
   String? get cliWorkingFolder => cliTurns == null ? null : workspaceDirectory?.path;
 
+  /// The files of the working folder of the chats on the command line that match [query] (for `@path`); none
+  /// when the chats do not run on it (the app's own loop does not read `@path`).
+  Future<List<String>> workingFolderFiles(String query) async {
+    final turns = cliTurns;
+    if (turns == null) return const [];
+    try {
+      return await turns.client.listFiles(cwd: cliWorkingFolder, query: query);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// The command line's own `/` commands and the custom ones, as it said them last.
   List<SlashCommand> _cliCommands = const [];
 

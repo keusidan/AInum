@@ -408,6 +408,13 @@ class AppServerClient {
     return r is Map && r['path'] is String ? r['path'] as String : 'AGENTS.md';
   }
 
+  /// `files/list`: the files under [cwd] a message can name as `@path` (what `.gitignore` leaves out is left
+  /// out), those whose path holds [query] first by name.
+  Future<List<String>> listFiles({String? cwd, String query = '', int limit = 20}) async {
+    final r = await call('files/list', {if (cwd != null && cwd.isNotEmpty) 'cwd': cwd, if (query.isNotEmpty) 'query': query, 'limit': limit});
+    return _texts(r is Map ? r['files'] : null);
+  }
+
   void _onLine(String line) {
     final trimmed = line.trim();
     if (trimmed.isEmpty) return;

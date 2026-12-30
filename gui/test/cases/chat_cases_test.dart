@@ -1416,6 +1416,14 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('COMP-054 the app\'s own loop offers no files for @ (only the command line attaches @path)', (tester) async {
+      final app = await _app(tester);
+      await _type(tester, 'これを見て @src');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('at-list')), findsNothing);
+      expect(await app.workingFolderFiles('src'), isEmpty);
+    });
+
     testWidgets('COMP-052 /new starts a new conversation', (tester) async {
       final app = await _app(tester);
       app.chat.restore(_conversation(1));

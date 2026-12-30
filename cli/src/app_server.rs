@@ -79,6 +79,7 @@
 //!   and the custom commands of the project and the user (`custom`)
 //! * `commands/expand` `{name, args?, cwd?}` → `{input}`: the message `/name args` sends
 //! * `memory/add` `{text, cwd?}` → `{path}`: `- text` added to AGENTS.md at the project root (as `/memory`)
+//! * `files/list` `{cwd?, query?, limit?}` → `{files, truncated}`: the files a message can name as `@path`
 //! * `doctor` `{ping?, cwd?}` → `{checks: [{level, text}]}`: what `ainum doctor` (with `--ping`) checks, one
 //!   entry a line; `level` is `ok`, `warn`, `error` or `info`.
 //!
@@ -287,6 +288,7 @@ impl Handler {
             "commands/list" => commands_list(&self.paths, params),
             "commands/expand" => commands_expand(&self.paths, params),
             "memory/add" => memory_add(params),
+            "files/list" => files_list(params),
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("no method {method}"))),
         }
     }
@@ -623,6 +625,43 @@ fn memory_add(params: &Value) -> Result<Value, RpcError> {
     body.push_str(&format!("- {text}\n"));
     std::fs::write(&path, body).map_err(|e| RpcError::new(IO_ERROR, format!("{}: {e}", path.display())))?;
     Ok(json!({"path": path.display().to_string()}))
+}
+
+/// The most files `files/list` walks through (a huge folder is cut there).
+const FILES_WALKED: usize = 20_000;
+
+/// `files/list` `{cwd?, query?, limit?}` → `{files, truncated}`: the files under the folder (relative, with `/`)
+/// that a message can name as `@path`, as the terminal's `@` picker lists them (what `.gitignore` leaves out is
+/// left out). [query] keeps those whose path holds it (any case), the ones whose name starts with it first;
+/// at most [limit] (50, at most 500) come back, sorted.
+fn files_list(params: &Value) -> Result<Value, RpcError> {
+    let cwd = folder_param(params)?;
+    let query = params.get("query").and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+    let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 500) as usize;
+    let mut found: Vec<(bool, String)> = vec![];
+    let mut walked = 0;
+    for entry in ignore::WalkBuilder::new(&cwd).max_depth(Some(10)).build().flatten() {
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        walked += 1;
+        if walked > FILES_WALKED {
+            break;
+        }
+        let Ok(rel) = entry.path().strip_prefix(&cwd) else { continue };
+        let rel: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let rel = rel.join("/");
+        let lower = rel.to_lowercase();
+        if query.is_empty() || lower.contains(&query) {
+            let name = lower.rsplit('/').next().unwrap_or_default();
+            found.push((!query.is_empty() && name.starts_with(&query), rel));
+        }
+    }
+    // a name that starts with the query first, then by path
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let truncated = found.len() > limit || walked > FILES_WALKED;
+    let files: Vec<String> = found.into_iter().take(limit).map(|(_, f)| f).collect();
+    Ok(json!({"files": files, "truncated": truncated}))
 }
 
 /// One line of `doctor`: how it went (`ok`, `warn`, `error`, or `info` for a plain fact) and what it says.
@@ -1219,5 +1258,29 @@ mod tests {
         assert!(r["result"]["path"].as_str().unwrap().ends_with("AGENTS.md"), "{r}");
         assert_eq!(std::fs::read_to_string(project.join("AGENTS.md")).unwrap(), "# Rules\n- use tabs\n");
         assert_eq!(call(&h, "memory/add", json!({"cwd": cwd, "text": "  "}))["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[test]
+    fn the_files_a_message_can_name_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = handler(dir.path());
+        let w = dir.path().join("w");
+        std::fs::create_dir_all(w.join(".git")).unwrap();
+        std::fs::create_dir_all(w.join("src/deep")).unwrap();
+        std::fs::create_dir_all(w.join("target")).unwrap();
+        for f in ["README.md", "src/main.rs", "src/deep/readme_notes.txt", "target/big.bin", "Cargo.toml"] {
+            std::fs::write(w.join(f), "x").unwrap();
+        }
+        std::fs::write(w.join(".gitignore"), "target/\n").unwrap();
+        let cwd = w.display().to_string();
+        let all = call(&h, "files/list", json!({"cwd": cwd}));
+        assert_eq!(all["result"]["files"], json!(["Cargo.toml", "README.md", "src/deep/readme_notes.txt", "src/main.rs"]), "{all}");
+        assert_eq!(all["result"]["truncated"], false);
+        // a name that starts with the query comes first
+        let r = call(&h, "files/list", json!({"cwd": cwd, "query": "READ"}));
+        assert_eq!(r["result"]["files"], json!(["README.md", "src/deep/readme_notes.txt"]));
+        let r = call(&h, "files/list", json!({"cwd": cwd, "query": "src/", "limit": 1}));
+        assert_eq!(r["result"]["files"], json!(["src/deep/readme_notes.txt"]));
+        assert_eq!(r["result"]["truncated"], true);
     }
 }

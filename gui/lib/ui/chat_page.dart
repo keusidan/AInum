@@ -15,6 +15,7 @@ import '../services/app_controller.dart';
 import '../services/app_server.dart' show AppServerException;
 import '../services/cli_chat.dart' show CliChatController;
 import '../services/cli_permissions.dart' show CliPermissionMode;
+import '../services/at_mention.dart';
 import '../services/slash_commands.dart';
 import 'arce_text_field.dart';
 import 'app_scope.dart';
@@ -68,6 +69,11 @@ class _ChatPageState extends State<ChatPage> {
   List<SlashCommand> _slash = const [];
   bool _slashAsked = false;
 
+  /// The `@` being typed and the files of the working folder that match it (chats on the command line only).
+  AtMention? _mention;
+  List<String> _files = const [];
+  Timer? _filesWait;
+
   void _onFocus() {
     if (_focused != _focus.hasFocus) setState(() => _focused = _focus.hasFocus);
   }
@@ -112,6 +118,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _filesWait?.cancel();
     _app?.chat.removeListener(_onChat);
     _draft.dispose();
     _input.dispose();
@@ -203,6 +210,45 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(app.slashCommands().then((list) {
       if (mounted) setState(() => _slash = list);
     }));
+  }
+
+  /// Looks for the files that match the `@` being typed, a moment after the last key (only where the chat runs on
+  /// the command line, which attaches `@path`).
+  void _askFiles(AppController app) {
+    _filesWait?.cancel();
+    final caret = _input.selection.isValid ? _input.selection.baseOffset : _input.text.length;
+    final mention = app.cliTurns == null ? null : AtMention.at(_input.text, caret);
+    if (mention == null) {
+      if (_mention != null || _files.isNotEmpty) {
+        setState(() {
+          _mention = null;
+          _files = const [];
+        });
+      }
+      return;
+    }
+    _mention = mention;
+    _filesWait = Timer(const Duration(milliseconds: 150), () async {
+      final files = await app.workingFolderFiles(mention.query);
+      if (!mounted || _mention?.start != mention.start) return;
+      setState(() => _files = files);
+    });
+  }
+
+  /// Puts `@path ` in place of the `@` being typed.
+  void _pickFile(String path) {
+    final mention = _mention;
+    if (mention == null) return;
+    final caret = _input.selection.isValid ? _input.selection.baseOffset : _input.text.length;
+    final (text, at) = mention.replace(_input.text, caret, path);
+    _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at));
+    _filesWait?.cancel();
+    setState(() {
+      _mention = null;
+      _files = const [];
+    });
+    _syncDraft();
+    _focus.requestFocus();
   }
 
   /// Puts `/name ` in the input (a command picked in the list under it).
@@ -467,6 +513,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                   if (SlashCommands.matching(_input.text, _slash) case final matches when matches.isNotEmpty)
                     _SlashList(commands: matches.take(8).toList(), onPick: _pickSlash),
+                  if (_mention != null && _files.isNotEmpty) _FileList(files: _files.take(8).toList(), onPick: _pickFile),
                   Focus(
                     onKeyEvent: (node, event) {
                       // Enter sends on desktop; Shift+Enter adds a line
@@ -491,6 +538,7 @@ class _ChatPageState extends State<ChatPage> {
                         setState(() {});
                         _syncDraft();
                         _askSlash(app);
+                        _askFiles(app);
                       },
                       style: ts(context, 15, height: 1.6),
                       decoration: InputDecoration(
@@ -774,6 +822,41 @@ class _SlashList extends StatelessWidget {
                     ),
                   ),
                 ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// The files of the working folder that match the `@` being typed, over the input: a tap puts `@path` there.
+class _FileList extends StatelessWidget {
+  const _FileList({required this.files, required this.onPick});
+
+  final List<String> files;
+  final void Function(String path) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      key: const ValueKey('at-list'),
+      padding: const EdgeInsets.fromLTRB(0, 6, 4, 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final path in files)
+          InkWell(
+            key: ValueKey('at-$path'),
+            borderRadius: BorderRadius.circular(ArceColors.radius),
+            onTap: () => onPick(path),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: context.touch(32)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('@$path', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(context, 13, color: c.ink, family: 'monospace')),
+                ),
               ),
             ),
           ),
