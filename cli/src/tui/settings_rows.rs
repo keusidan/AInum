@@ -67,7 +67,7 @@ const AGENTS: &[&str] = &["auto", "general", "coding", "research", "artifact", "
 const HTTP: &[&str] = &["always", "with_secrets", "never"];
 const THEMES: &[&str] = &["auto", "dark", "light", "none"];
 /// The ids of `arce_base::tokens::THEMES`, in its order (a test keeps the two the same).
-const THEME_NAMES: &[&str] = &["ainum", "tokyonight", "catppuccin", "nord", "gruvbox", "dracula", "solarized"];
+const THEME_NAMES: &[&str] = &["ainum", "universal", "contrast", "soft", "tokyonight", "catppuccin", "nord", "gruvbox", "dracula", "solarized"];
 const THINK: &[&str] = &["full", "summary", "hidden"];
 const NOTIFY: &[&str] = &["off", "bell", "osc9", "osc777"];
 

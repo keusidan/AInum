@@ -555,6 +555,7 @@ The settings screen: the list of the seven pages, the search over every row, the
 | SET-115 | The MCP server editor: 「いつも全部渡す」 | Off by default; on is saved (`alwaysLoad` in the server's settings, which the command line reads too) and shown on when edited again; that server's tools are then sent in full with every request; the switch row is 48 high on a phone and a screen reader says what it does |
 | SET-116 | 探して呼ぶ and 切り替える大きさ, the defaults | On and 「常に」 (0) by default; the chat sends every tool in full when it is off, and holds tools back only above the size when one is set; a save that still has the old default size (2000) takes 0, once |
 | SET-117 | The app's chats run on the command line: 探して呼ぶ and 切り替える大きさ | They show and write the command line's own keys `tools.on_demand` and `tools.on_demand_tokens` (on and 0 when the file says nothing), not the table `gui` |
+| SET-118 | 見た目 → テーマ | Every theme is offered; the app's own ユニバーサル, 高コントラスト and やわらか (checked for contrast on every surface and for telling the state colours apart with every colour vision) come right after AInum, with their Japanese names; AInum stays the default |
 
 ## SEC — secrets
 

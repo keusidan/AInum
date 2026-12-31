@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/agents.dart';
 import '../core/dangerous_commands.dart';
+import '../core/settings_spec.dart';
 import '../services/app_controller.dart';
 import '../services/desktop_shell.dart';
 import '../services/host.dart';
@@ -621,8 +622,10 @@ class LookSettings extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SectionTitle('見た目'),
             SettingsCard(children: [
-              rows.choice<String>('themeName', 'テーマ', s.themeName, {for (final t in tokens.ArceTheme.all) t.id: t.label}, (x, v) => x.copyWith(themeName: v),
-                  info: '画面の配色です。明るさ（下）に合わせてダーク版かライト版を使います（Dracula はダークだけです）。CLI では設定の「Color theme」で選びます。'),
+              rows.choice<String>('themeName', 'テーマ', s.themeName, {for (final t in tokens.ArceTheme.all) t.id: AgentSettings.specs['themeName']?.choiceLabels[t.id] ?? t.label}, (x, v) => x.copyWith(themeName: v),
+                  info: '画面の配色です。明るさ（下）に合わせてダーク版かライト版を使います（Dracula はダークだけです）。'
+                      'ユニバーサル・高コントラスト・やわらかは、文字の見やすさ（コントラスト）と色覚の違いでの見分けやすさを確かめた配色です。'
+                      'CLI では設定の「Color theme」で選びます。'),
               rows.choice<ThemeMode>('theme', '明るさ', s.theme, const {ThemeMode.system: '端末に合わせる', ThemeMode.light: 'ライト', ThemeMode.dark: 'ダーク'},
                   (x, v) => x.copyWith(theme: v), info: '画面の明るさです。AInum のダークは黒を基調にします。'),
               rows.percent('fontScale', '文字の大きさ', s.fontScale, const [85, 100, 115, 130, 150, 175, 200], (x, v) => x.copyWith(fontScale: v),

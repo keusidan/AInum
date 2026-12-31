@@ -440,7 +440,7 @@ impl Default for PhoneSettings {
 pub struct UiSettings {
     /// `auto`, `dark`, `light`, `none`
     pub theme: String,
-    /// the colour theme (`tokens::THEMES`: `ainum`, `tokyonight`, `catppuccin`, …); `theme` picks its dark or light side
+    /// the colour theme (`tokens::THEMES`: `ainum`, `universal`, `contrast`, `soft`, `tokyonight`, …); `theme` picks its dark or light side
     pub theme_name: String,
     pub markdown: bool,
     pub show_thinking: ShowThinking,

@@ -605,3 +605,98 @@ fn tokens_contrast_wcag_aa() {
         }
     }
 }
+
+/// The themes of AInum's own made for reading and for every colour vision (`universal`, `contrast`, `soft`):
+/// every text and state colour passes 4.5:1 (the high-contrast one 7:1 for its text and 6.5:1 for
+/// its state colours) on every surface, and the four state colours (accent, green, amber, red) stay apart for normal,
+/// protan, deutan and tritan vision (Machado et al. 2009, severity 1; CIEDE2000).
+#[test]
+fn own_themes_read_well_and_keep_their_states_apart_for_every_colour_vision() {
+    let v = read_spec("tokens.json");
+    for (id, text_floor, state_floor) in [("universal", 4.5, 4.5), ("contrast", 7.0, 6.5), ("soft", 4.5, 4.5)] {
+        for mode in ["dark", "light"] {
+            let p = v["themes"][id][mode].as_object().unwrap_or_else(|| panic!("{id}.{mode}"));
+            let col = |name: &str| p[name].as_str().unwrap();
+            let surfaces = ["bg", "surface", "surface2", "surface3"].map(col);
+            for (names, floor) in [(&["ink", "muted", "faint"][..], text_floor), (&["accent", "green", "amber", "red"][..], state_floor)] {
+                for name in names {
+                    let worst = surfaces.iter().map(|s| contrast_ratio(col(name), s)).fold(f64::MAX, f64::min);
+                    assert!(worst >= floor, "{id}.{mode}.{name}: {worst:.2} < {floor}");
+                }
+            }
+            // a light page leaves its state colours less room (all must be dark enough to read), so less apart
+            let apart = if mode == "dark" { 13.0 } else { 8.0 };
+            let states = ["accent", "green", "amber", "red"];
+            for vision in [None, Some(PROTAN), Some(DEUTAN), Some(TRITAN)] {
+                for (i, a) in states.iter().enumerate() {
+                    for b in &states[i + 1..] {
+                        let d = ciede2000(lab(seen(col(a), vision)), lab(seen(col(b), vision)));
+                        assert!(d >= apart, "{id}.{mode}: {a} and {b} are only {d:.1} apart ({vision:?})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+type Matrix = [[f64; 3]; 3];
+const PROTAN: Matrix = [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]];
+const DEUTAN: Matrix = [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]];
+const TRITAN: Matrix = [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]];
+
+/// The linear RGB of a colour as a kind of colour vision sees it (None: as it is).
+fn seen(hex: &str, vision: Option<Matrix>) -> [f64; 3] {
+    let (r, g, b) = hex_to_rgb(hex);
+    let rgb = [to_linear(r), to_linear(g), to_linear(b)];
+    match vision {
+        None => rgb,
+        Some(m) => m.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0.0, 1.0)),
+    }
+}
+
+/// CIELAB (D65) of a linear RGB.
+fn lab([r, g, b]: [f64; 3]) -> [f64; 3] {
+    let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+    let f = |t: f64| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
+    [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
+}
+
+/// The CIEDE2000 colour difference.
+fn ciede2000([l1, a1, b1]: [f64; 3], [l2, a2, b2]: [f64; 3]) -> f64 {
+    let c_mean = (a1.hypot(b1) + a2.hypot(b2)) / 2.0;
+    let g = 0.5 * (1.0 - (c_mean.powi(7) / (c_mean.powi(7) + 25f64.powi(7))).sqrt());
+    let (a1p, a2p) = ((1.0 + g) * a1, (1.0 + g) * a2);
+    let (c1p, c2p) = (a1p.hypot(b1), a2p.hypot(b2));
+    let hue = |b: f64, a: f64| b.atan2(a).to_degrees().rem_euclid(360.0);
+    let (h1p, h2p) = (hue(b1, a1p), hue(b2, a2p));
+    let mut dh = h2p - h1p;
+    if c1p * c2p == 0.0 {
+        dh = 0.0;
+    } else if dh > 180.0 {
+        dh -= 360.0;
+    } else if dh < -180.0 {
+        dh += 360.0;
+    }
+    let d_hp = 2.0 * (c1p * c2p).sqrt() * (dh / 2.0).to_radians().sin();
+    let (lpm, cpm) = ((l1 + l2) / 2.0, (c1p + c2p) / 2.0);
+    let hpm = if c1p * c2p == 0.0 {
+        h1p + h2p
+    } else if (h1p - h2p).abs() <= 180.0 {
+        (h1p + h2p) / 2.0
+    } else if h1p + h2p < 360.0 {
+        (h1p + h2p + 360.0) / 2.0
+    } else {
+        (h1p + h2p - 360.0) / 2.0
+    };
+    let cos = |d: f64| d.to_radians().cos();
+    let t = 1.0 - 0.17 * cos(hpm - 30.0) + 0.24 * cos(2.0 * hpm) + 0.32 * cos(3.0 * hpm + 6.0) - 0.20 * cos(4.0 * hpm - 63.0);
+    let dtheta = 30.0 * (-((hpm - 275.0) / 25.0).powi(2)).exp();
+    let rc = 2.0 * (cpm.powi(7) / (cpm.powi(7) + 25f64.powi(7))).sqrt();
+    let sl = 1.0 + 0.015 * (lpm - 50.0).powi(2) / (20.0 + (lpm - 50.0).powi(2)).sqrt();
+    let (sc, sh) = (1.0 + 0.045 * cpm, 1.0 + 0.015 * cpm * t);
+    let rt = -(2.0 * dtheta).to_radians().sin() * rc;
+    let (dl, dc, dhh) = ((l2 - l1) / sl, (c2p - c1p) / sc, d_hp / sh);
+    (dl * dl + dc * dc + dhh * dhh + rt * dc * dhh).sqrt()
+}

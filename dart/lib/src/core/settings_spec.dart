@@ -69,9 +69,12 @@ abstract final class AgentSettings {
       key: 'themeName',
       label: 'テーマ（配色）',
       kind: SettingKind.choice,
-      choices: ['ainum', 'tokyonight', 'catppuccin', 'nord', 'gruvbox', 'dracula', 'solarized'],
+      choices: ['ainum', 'universal', 'contrast', 'soft', 'tokyonight', 'catppuccin', 'nord', 'gruvbox', 'dracula', 'solarized'],
       choiceLabels: {
         'ainum': 'AInum',
+        'universal': 'ユニバーサル',
+        'contrast': '高コントラスト',
+        'soft': 'やわらか',
         'tokyonight': 'Tokyo Night',
         'catppuccin': 'Catppuccin',
         'nord': 'Nord',
