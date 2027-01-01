@@ -1,38 +1,84 @@
-//! The one way every HTTP client of AInum is made: [`client_builder`].
+//! The one way every HTTP and WebSocket TLS client of AInum is made: [`client_builder`] and
+//! [`tls_client_config`].
 //!
-//! On a PC it is reqwest's own builder, which checks a server's certificate with the operating
-//! system's verifier (rustls-platform-verifier). That verifier cannot work in the command line the
-//! Android app carries: on Android it must be set up from the app's Java side first, and the command
-//! line is a separate process without a JVM, so its first HTTPS request would stop the whole program.
-//! There the builder is given the root certificates itself ([`tls_certs_only`]), which keeps reqwest
-//! away from the platform verifier: the system's certificate folder when it can be read (the same
-//! roots the app trusts: Android's default network security configuration trusts the system store and
-//! not the user-added one, and the app does not change that for other hosts), else the Mozilla roots
-//! built into the program.
+//! All TLS connections enforce TLS 1.3 and hybrid post-quantum key exchange (`X25519MLKEM768`) by
+//! default. For unmanaged external services verified not to support ML-KEM yet (such as
+//! `api.github.com` / `github.com` during self-update), [`client_builder_unmanaged_fallback`]
+//! offers `X25519MLKEM768` first while permitting classical TLS 1.3 key-exchange fallback.
 //!
-//! [`tls_certs_only`]: reqwest::ClientBuilder::tls_certs_only
+//! On a PC, server certificates are verified with the operating system's verifier
+//! (`rustls-platform-verifier`). On Android, that verifier must be initialized from the JVM first,
+//! which the standalone CLI process does not have; there the system certificate folder (or the
+//! bundled Mozilla roots) is loaded directly into a `rustls::RootCertStore`.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use base64::Engine;
+use rustls::crypto::CryptoProvider;
 
 /// Where Android keeps the root certificates it trusts, best first. Since Android 14 the list is
 /// updated through the Conscrypt module (`/apex/...`); the folder under `/system` is the older one,
 /// which earlier versions use.
 pub const ANDROID_CERT_DIRS: &[&str] = &["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"];
 
-/// A builder for an HTTP client that works on every platform AInum runs on. Use it wherever a
-/// `reqwest::Client::builder()` was used.
-pub fn client_builder() -> reqwest::ClientBuilder {
+/// Build a `rustls` crypto provider restricted to TLS 1.3 cipher suites.
+///
+/// When `allow_unmanaged_fallback` is `false`, only `X25519MLKEM768` is offered.
+/// When `true`, `X25519MLKEM768` is offered first with `X25519` and `SECP256R1` fallback for
+/// unmanaged external endpoints that do not yet support ML-KEM.
+pub fn mlkem_crypto_provider(allow_unmanaged_fallback: bool) -> Arc<CryptoProvider> {
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups = if allow_unmanaged_fallback {
+        vec![
+            rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768,
+            rustls::crypto::aws_lc_rs::kx_group::X25519,
+            rustls::crypto::aws_lc_rs::kx_group::SECP256R1,
+        ]
+    } else {
+        vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768]
+    };
+    provider.cipher_suites.retain(|suite| suite.version() == &rustls::version::TLS13);
+    Arc::new(provider)
+}
+
+/// Build a `rustls::ClientConfig` enforcing TLS 1.3 and ML-KEM-768 (or ML-KEM-first fallback for
+/// unmanaged external services when `allow_unmanaged_fallback` is `true`).
+pub fn tls_client_config(allow_unmanaged_fallback: bool) -> rustls::ClientConfig {
+    let provider = mlkem_crypto_provider(allow_unmanaged_fallback);
+    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 is supported by aws-lc-rs");
+
     #[cfg(target_os = "android")]
     {
-        reqwest::Client::builder().tls_certs_only(android_roots().certs.iter().cloned())
+        let store = root_cert_store_from_ders(&android_root_ders());
+        builder.with_root_certificates(store).with_no_client_auth()
     }
     #[cfg(not(target_os = "android"))]
     {
-        reqwest::Client::builder()
+        let verifier = rustls_platform_verifier::Verifier::new(provider).expect("platform TLS verifier initialized");
+        builder.dangerous().with_custom_certificate_verifier(Arc::new(verifier)).with_no_client_auth()
     }
+}
+
+fn http_tls_client_config(allow_unmanaged_fallback: bool) -> rustls::ClientConfig {
+    let mut config = tls_client_config(allow_unmanaged_fallback);
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config
+}
+
+/// A builder for an HTTP client that works on every platform AInum runs on and strictly enforces
+/// TLS 1.3 + `X25519MLKEM768`. Use it wherever a `reqwest::Client::builder()` was used.
+pub fn client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().tls_backend_preconfigured(http_tls_client_config(false))
+}
+
+/// A builder for unmanaged external services verified not to support ML-KEM yet (e.g. GitHub
+/// Releases on `api.github.com` / `github.com`). Still enforces TLS 1.3 and offers
+/// `X25519MLKEM768` first.
+pub fn client_builder_unmanaged_fallback() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().tls_backend_preconfigured(http_tls_client_config(true))
 }
 
 /// Where the roots of a [`Roots`] came from.
@@ -58,6 +104,32 @@ pub fn android_roots() -> &'static Roots {
         let dirs: Vec<&Path> = ANDROID_CERT_DIRS.iter().map(Path::new).collect();
         roots_from(&dirs)
     })
+}
+
+#[cfg(any(target_os = "android", test))]
+fn android_root_ders() -> Vec<Vec<u8>> {
+    for dir in ANDROID_CERT_DIRS.iter().map(Path::new) {
+        if let Ok(ders) = read_cert_dir(dir)
+            && !ders.is_empty()
+        {
+            return ders;
+        }
+    }
+    bundled_ders()
+}
+
+#[cfg(any(target_os = "android", test))]
+fn root_cert_store_from_ders(ders: &[Vec<u8>]) -> rustls::RootCertStore {
+    let mut store = rustls::RootCertStore::empty();
+    for der in ders {
+        let _ = store.add(rustls_pki_types::CertificateDer::from(der.clone()));
+    }
+    if store.is_empty() {
+        for der in bundled_ders() {
+            let _ = store.add(rustls_pki_types::CertificateDer::from(der));
+        }
+    }
+    store
 }
 
 /// The roots of the first of [dirs] that holds usable certificates, else the bundled ones.
@@ -152,11 +224,113 @@ pub fn first_cert_dir(dirs: &[&Path]) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::{ClientConnection, NamedGroup, ProtocolVersion, ServerConfig, ServerConnection};
+    use rustls_pki_types::pem::PemObject;
+    use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+    use std::process::Command;
 
     fn pem_of(der: &[u8]) -> String {
         let b64 = base64::engine::general_purpose::STANDARD.encode(der);
         let lines: Vec<String> = b64.as_bytes().chunks(64).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
         format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", lines.join("\n"))
+    }
+
+    fn generate_test_ca_and_leaf() -> (CertificateDer<'static>, Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
+        let dir = tempfile::tempdir().unwrap();
+        let ca_cert_path = dir.path().join("ca.crt");
+        let ca_key_path = dir.path().join("ca.key");
+        let leaf_csr_path = dir.path().join("leaf.csr");
+        let leaf_cert_path = dir.path().join("leaf.crt");
+        let leaf_key_path = dir.path().join("leaf.key");
+        let ext_path = dir.path().join("leaf.ext");
+        std::fs::write(
+            &ext_path,
+            "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n",
+        )
+        .unwrap();
+        let out = Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-nodes",
+                "-subj",
+                "/CN=Test CA",
+                "-addext",
+                "basicConstraints=critical,CA:TRUE",
+                "-addext",
+                "keyUsage=critical,keyCertSign",
+                "-days",
+                "1",
+                "-keyout",
+            ])
+            .arg(&ca_key_path)
+            .arg("-out")
+            .arg(&ca_cert_path)
+            .output()
+            .expect("openssl req ca failed");
+        assert!(out.status.success(), "openssl req ca failed: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("openssl")
+            .args(["req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=localhost", "-keyout"])
+            .arg(&leaf_key_path)
+            .arg("-out")
+            .arg(&leaf_csr_path)
+            .output()
+            .expect("openssl req leaf failed");
+        assert!(out.status.success(), "openssl req leaf failed: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("openssl")
+            .args(["x509", "-req", "-CAcreateserial", "-days", "1", "-in"])
+            .arg(&leaf_csr_path)
+            .arg("-CA")
+            .arg(&ca_cert_path)
+            .arg("-CAkey")
+            .arg(&ca_key_path)
+            .arg("-extfile")
+            .arg(&ext_path)
+            .arg("-out")
+            .arg(&leaf_cert_path)
+            .output()
+            .expect("openssl x509 sign failed");
+        assert!(out.status.success(), "openssl x509 sign failed: {}", String::from_utf8_lossy(&out.stderr));
+        let ca_pem = std::fs::read(&ca_cert_path).unwrap();
+        let cert_pem = std::fs::read(&leaf_cert_path).unwrap();
+        let key_pem = std::fs::read(&leaf_key_path).unwrap();
+        let ca_cert = CertificateDer::from_pem_slice(&ca_pem).unwrap();
+        let certs = CertificateDer::pem_slice_iter(&cert_pem).collect::<Result<Vec<_>, _>>().unwrap();
+        let key = PrivateKeyDer::from_pem_slice(&key_pem).unwrap();
+        (ca_cert, certs, key)
+    }
+
+    fn drive_handshake(client: &mut ClientConnection, server: &mut ServerConnection) -> Result<(), rustls::Error> {
+        let mut buf = Vec::new();
+        while client.is_handshaking() || server.is_handshaking() {
+            buf.clear();
+            client.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                let mut slice = buf.as_slice();
+                while !slice.is_empty() {
+                    if server.read_tls(&mut slice).unwrap() == 0 {
+                        break;
+                    }
+                }
+                server.process_new_packets()?;
+            }
+            buf.clear();
+            server.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                let mut slice = buf.as_slice();
+                while !slice.is_empty() {
+                    if client.read_tls(&mut slice).unwrap() == 0 {
+                        break;
+                    }
+                }
+                client.process_new_packets()?;
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -216,8 +390,92 @@ mod tests {
     #[test]
     fn the_builder_builds_here() {
         client_builder().build().unwrap();
-        // what the Android path does, on this machine
-        reqwest::Client::builder().tls_certs_only(roots_from(&[]).certs).build().unwrap();
+        client_builder_unmanaged_fallback().build().unwrap();
+        let store = root_cert_store_from_ders(&android_root_ders());
+        assert!(!store.is_empty());
         assert!(android_cert_dir_env().is_none());
+    }
+
+    #[test]
+    fn strict_and_fallback_tls_policies_behave_as_required() {
+        let (ca_cert, certs, key) = generate_test_ca_and_leaf();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca_cert).unwrap();
+
+        let strict_client = Arc::new(
+            rustls::ClientConfig::builder_with_provider(mlkem_crypto_provider(false))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_root_certificates(roots.clone())
+                .with_no_client_auth(),
+        );
+        let fallback_client = Arc::new(
+            rustls::ClientConfig::builder_with_provider(mlkem_crypto_provider(true))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+
+        let mut mlkem_srv_provider = rustls::crypto::aws_lc_rs::default_provider();
+        mlkem_srv_provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+        let mlkem_srv = Arc::new(
+            ServerConfig::builder_with_provider(Arc::new(mlkem_srv_provider))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certs.clone(), key.clone_key())
+                .unwrap(),
+        );
+
+        let mut x25519_srv_provider = rustls::crypto::aws_lc_rs::default_provider();
+        x25519_srv_provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+        let x25519_srv = Arc::new(
+            ServerConfig::builder_with_provider(Arc::new(x25519_srv_provider))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certs.clone(), key.clone_key())
+                .unwrap(),
+        );
+
+        let tls12_srv = Arc::new(
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS12])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .unwrap(),
+        );
+
+        // Strict accepts X25519MLKEM768, rejects classical-only and TLS 1.2.
+        let mut c = ClientConnection::new(strict_client.clone(), ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(mlkem_srv.clone()).unwrap();
+        drive_handshake(&mut c, &mut s).expect("strict ML-KEM-768 handshake should succeed");
+        assert_eq!(c.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+        assert_eq!(c.negotiated_key_exchange_group().unwrap().name(), NamedGroup::X25519MLKEM768);
+
+        let mut c = ClientConnection::new(strict_client.clone(), ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(x25519_srv.clone()).unwrap();
+        assert!(drive_handshake(&mut c, &mut s).is_err());
+
+        let mut c = ClientConnection::new(strict_client, ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(tls12_srv.clone()).unwrap();
+        assert!(drive_handshake(&mut c, &mut s).is_err());
+
+        // Fallback prefers ML-KEM, allows classical TLS 1.3, and still rejects TLS 1.2.
+        let mut c = ClientConnection::new(fallback_client.clone(), ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(mlkem_srv).unwrap();
+        drive_handshake(&mut c, &mut s).expect("fallback prefers ML-KEM");
+        assert_eq!(c.negotiated_key_exchange_group().unwrap().name(), NamedGroup::X25519MLKEM768);
+
+        let mut c = ClientConnection::new(fallback_client.clone(), ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(x25519_srv).unwrap();
+        drive_handshake(&mut c, &mut s).expect("fallback allows classical TLS 1.3 for unmanaged hosts");
+        assert_eq!(c.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+
+        let mut c = ClientConnection::new(fallback_client, ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut s = ServerConnection::new(tls12_srv).unwrap();
+        assert!(drive_handshake(&mut c, &mut s).is_err());
     }
 }

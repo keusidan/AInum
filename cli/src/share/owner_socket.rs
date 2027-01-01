@@ -151,7 +151,8 @@ async fn session(
             request.headers_mut().insert(name, value);
         }
     }
-    let connect = tokio_tungstenite::connect_async(request);
+    let connector = tokio_tungstenite::Connector::Rustls(Arc::new(arce_base::http::tls_client_config(false)));
+    let connect = tokio_tungstenite::connect_async_tls_with_config(request, None, false, Some(connector));
     let ws = tokio::select! {
         _ = stop.cancelled() => return ended(false, "stopped"),
         r = tokio::time::timeout(cfg.connect_timeout, connect) => match r {

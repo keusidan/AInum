@@ -16,6 +16,8 @@ globset = "0.4.21"
 leanfran = { version = "=0.33.0", default-features = false }
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls-pki-types = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11"
@@ -25,6 +27,9 @@ tokio-util = "0.7"
 url = "2"
 # the Mozilla roots, for the command line on Android when the system's certificate folder cannot be read (http.rs)
 webpki-root-certs = "1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7"
 
 [build-dependencies]
 leanfran-build = "=0.33.0"

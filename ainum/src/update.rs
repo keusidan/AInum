@@ -403,7 +403,9 @@ pub fn bundled_message(bundle: &crate::gui::Bundle, os: crate::gui::Os) -> Strin
 // ---------------------------------------------------------------- network (never used by the tests)
 
 pub(crate) fn client() -> Result<reqwest::Client> {
-    Ok(arce_base::http::client_builder()
+    // GitHub (api.github.com / github.com) is an unmanaged external service that does not yet
+    // negotiate ML-KEM over HTTPS; offer X25519MLKEM768 first with TLS 1.3 classical fallback.
+    Ok(arce_base::http::client_builder_unmanaged_fallback()
         .user_agent(format!("ainum/{}", crate::VERSION))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
